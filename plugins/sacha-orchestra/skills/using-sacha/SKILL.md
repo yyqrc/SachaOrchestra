@@ -3,7 +3,8 @@ name: using-sacha
 description: >-
   需要澄清目标、范围或验收，比较会改变做法的方案，或安排完整 Spec、正式协调、独立评审、交接和恢复时使用。
   在进度里告知使用本技能时，显示短名 `using-sacha`。
-  用户明确调用，或继续、返修或验收已安排的工作时也使用。普通查询、定位、只读参考 Spec 和可直接完成的开发任务在当前任务处理。
+  用户直接要求用 CBC（CodeBuddy Code）或 Gemini 探索、review，明确调用本技能，或继续、返修或验收已安排的工作时也使用。
+  无需上述协作的普通查询、定位、只读参考 Spec 和可直接完成的开发任务在当前任务处理。
 ---
 
 # Using Sacha（智能入口）
@@ -14,4 +15,4 @@ description: >-
 
 - 准备方案、判断是否需要用户决定或补充授权时，读[交互规则第 3 节](../../core/human-interaction-contract.md#3-human-决定与对话同步)。需要等待时再读[第 4 节](../../core/human-interaction-contract.md#4-等待用户时的最后答复)。
 - 需要安排持续探索、正式规划、正式实施、协调或独立评审时，先读[工作流第 2.2–3 节](../../core/workflow-contract.md#22-下游-skill-读取)确定当前步骤，再读该步骤的技能及其直接引用。
-- 需要调用宿主协作工具、移交或恢复时，按[对应运行时适配器](../../README.md#运行规则)定位本次动作。
+- 需要调用宿主协作工具、外部 Agent、移交或恢复时，先读当前宿主的适配器中本次动作的规则：[Codex](../../adapters/codex/runtime-adapter.md)、[Claude Code](../../adapters/claudecode/runtime-adapter.md)或 [DeepSeek Harness](../../adapters/dsh/runtime-adapter.md)。用户直接要求 CBC 或 Gemini 探索、review 时也适用，按适配器规定的入口调用、保存回执并处理续接。

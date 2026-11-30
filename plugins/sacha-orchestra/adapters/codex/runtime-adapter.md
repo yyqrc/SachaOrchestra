@@ -200,9 +200,11 @@ Gemini 和 CBC 都承担只读探索和独立评审。先核对本次获准调�
 
 #### 调用和续接
 
+探索和评审通过本节规定的 ACP 客户端调用，用户直接要求 CBC 或 Gemini review 时也适用。不得自行以 `cbc --print` 等独立调用替代 ACP 入口，也不得关闭会话持久化。
+
 按[协调规则](../../core/coordination-contract.md#3-派发等待取消与单写入者)核对派发条件，准备获准材料并将输入写入 UTF-8 文件。评审范围、基线、证据和裁决按[验收规则](../../core/assurance-contract.md#1-范围)处理。收到 `completed` 后核对结论和证据，按[第 4 节](#4-进度与证据边界)展示。涉及副作用的验证由主任务按原授权处理。
 
-省略 `--prompt-file` 可核对会话和配置，成功时返回 `session_ready`。将调用的原始回执以 UTF-8 JSON 保存到任务记录。满足[续接条件](../../core/coordination-contract.md#2-评估拆分依赖与就绪判定)时，沿用原服务、目录、角色和确认的型号，传 `--resume-result <上一次成功返回的 JSON>`，只提供新增内容。
+省略 `--prompt-file` 可核对会话和配置，成功时返回 `session_ready`。每次调用返回后，立即将完整原始回执以 UTF-8 JSON 保存到任务记录，保留其中的会话标识、配置和回合及进程状态；只保存正文摘要或会话 ID 不足以续接。满足[续接条件](../../core/coordination-contract.md#2-评估拆分依赖与就绪判定)时，沿用原服务、目录、角色和确认的型号，传 `--resume-result <上一次成功返回的 JSON>`，只提供新增内容。
 
 #### 失败和恢复
 
