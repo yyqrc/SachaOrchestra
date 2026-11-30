@@ -157,6 +157,19 @@ def fake_agent():
                 continue
             if text == "permission":
                 consume_permission(session)
+            if text.startswith("read-files "):
+                directories = []
+                if codebuddy and "--add-dir" in sys.argv:
+                    for value in sys.argv[sys.argv.index("--add-dir") + 1:]:
+                        if value.startswith("--"):
+                            break
+                        directories.append(Path(value).resolve())
+                elif not codebuddy:
+                    directories = [Path(sys.argv[index + 1]).resolve()
+                                   for index, value in enumerate(sys.argv) if value == "--add-dir"]
+                files = [Path(value).resolve() for value in json.loads(text.removeprefix("read-files "))]
+                assert all(any(path.is_relative_to(directory) for directory in directories) for path in files)
+                text = "\n".join(path.read_text(encoding="utf-8") for path in files)
             previous = state.read_text(encoding="utf-8")
             if text.startswith("remember "):
                 state.write_text(previous + text.removeprefix("remember "), encoding="utf-8")
@@ -242,6 +255,45 @@ class AcpClientTests(unittest.TestCase):
         first["session"]["agent"] = "sacha-reviewer"
         code, mismatch = self.invoke("recall", first)
         self.assertEqual((2, "not_sent"), (code, mismatch["turn_state"]))
+
+    def test_source_directories_are_available_on_initial_review_and_continuation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sources = [Path(temp) / "source one", Path(temp) / "source two"]
+            files = []
+            extra = []
+            for index, directory in enumerate(sources):
+                directory.mkdir()
+                path = directory / "source.txt"
+                path.write_text(f"完整实现 {index}", encoding="utf-8")
+                files.append(path)
+                extra.extend(["--read-dir", str(directory)])
+            prompt = "read-files " + json.dumps([str(path) for path in files])
+            code, first = self.invoke(prompt, extra=extra)
+            self.assertEqual((0, "completed", 0), (code, first["status"], first["process_exit_code"]))
+            self.assertEqual([str(directory.resolve()) for directory in sources], first["invocation"]["read_dirs"])
+            self.assertEqual("完整实现 0\n完整实现 1", first["text"])
+            files[0].write_text("追加后的完整实现", encoding="utf-8")
+            code, resumed = self.invoke(prompt, first, extra=extra)
+            self.assertEqual((0, "session/resume", 0), (code, resumed["session_method"], resumed["process_exit_code"]))
+            self.assertEqual(first["session"], resumed["session"])
+            self.assertEqual(first["invocation"]["read_dirs"], resumed["invocation"]["read_dirs"])
+            self.assertEqual("追加后的完整实现\n完整实现 1", resumed["text"])
+            self.assertEqual("追加后的完整实现", files[0].read_text(encoding="utf-8"))
+            self.assertEqual("完整实现 1", files[1].read_text(encoding="utf-8"))
+            for directory in sources:
+                self.assertEqual(["source.txt"], sorted(path.name for path in directory.iterdir()))
+
+    def test_invalid_source_directory_fails_before_starting_agent(self):
+        for directory in (self.connection, self.root / "missing"):
+            with self.subTest(directory=directory):
+                code, refused = self.invoke("fixture prompt", extra=("--read-dir", str(directory)))
+                self.assertEqual((2, "error", "not_sent", 0),
+                                 (code, refused["status"], refused["turn_state"], self.process_starts))
+
+    def test_probe_rejects_source_directories(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            self.invoke(probe=True, extra=("--read-dir", str(self.root)))
+        self.assertEqual(2, raised.exception.code)
 
     def test_permissions_and_cancel_leave_no_side_effect(self):
         code, denied = self.invoke("permission")

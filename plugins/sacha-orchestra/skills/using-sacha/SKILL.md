@@ -15,4 +15,5 @@ description: >-
 
 - 准备方案、判断是否需要用户决定或补充授权时，读[交互规则第 3 节](../../core/human-interaction-contract.md#3-human-决定与对话同步)。需要等待时再读[第 4 节](../../core/human-interaction-contract.md#4-等待用户时的最后答复)。
 - 需要安排持续探索、正式规划、正式实施、协调或独立评审时，先读[工作流第 2.2–3 节](../../core/workflow-contract.md#22-下游-skill-读取)确定当前步骤，再读该步骤的技能及其直接引用。
-- 需要调用宿主协作工具、外部 Agent、移交或恢复时，先读当前宿主的适配器中本次动作的规则：[Codex](../../adapters/codex/runtime-adapter.md)、[Claude Code](../../adapters/claudecode/runtime-adapter.md)或 [DeepSeek Harness](../../adapters/dsh/runtime-adapter.md)。用户直接要求 CBC 或 Gemini 探索、review 时也适用，按适配器规定的入口调用、保存回执并处理续接。
+- 在 Codex 中通过 CBC 或 Gemini 探索、review 或续接时，直接读[外部 Agent 调用说明](../../adapters/codex/external-agents.md)的共用规则和所选服务章节，按其中的入口调用、保存回执并处理续接。
+- 需要调用其他宿主协作工具、移交或恢复时，先读当前宿主的适配器中本次动作的规则：[Codex](../../adapters/codex/runtime-adapter.md)、[Claude Code](../../adapters/claudecode/runtime-adapter.md)或 [DeepSeek Harness](../../adapters/dsh/runtime-adapter.md)。

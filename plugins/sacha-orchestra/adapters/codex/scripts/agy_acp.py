@@ -308,6 +308,16 @@ def open_session(client: AcpClient, identity: dict, capabilities: dict, *, previ
     return opened
 
 
+def resolve_read_dirs(directories: list[Path]) -> list[str]:
+    read_dirs = []
+    for directory in directories:
+        directory = directory.resolve(strict=True)
+        if not directory.is_dir():
+            raise AcpError(f"Read directory is not a directory: {directory}")
+        read_dirs.append(str(directory))
+    return read_dirs
+
+
 def connection_path() -> Path:
     return Path.home() / ".gemini" / "config" / "sacha-acp.json"
 
@@ -336,6 +346,7 @@ def run(args, report: dict, env: dict[str, str]):
     cwd = args.cwd.resolve(strict=True)
     if not cwd.is_dir():
         raise AcpError("ACP working directory must be a directory")
+    read_dirs = resolve_read_dirs(args.read_dir)
     executable = executable.expanduser()
     if not executable.is_absolute():
         raise AcpError("Use the verified official agy executable's absolute path")
@@ -359,10 +370,12 @@ def run(args, report: dict, env: dict[str, str]):
 
     identity = {"runtime": RUNTIME, "cwd": str(cwd), "agent": args.agent, "auth": auth_method}
     previous = load_resume_session(args.resume_result, identity)
-    report["invocation"] = {**identity, "executable": str(path)}
+    report["invocation"] = {**identity, "executable": str(path), "read_dirs": read_dirs}
     argv = [str(path), "acp", "--disable-telemetry"]
     if not args.probe:
         argv.extend(["--agent", args.agent, "--sandbox"])
+        for directory in read_dirs:
+            argv.extend(["--add-dir", directory])
     client = AcpClient(argv, cwd, env, report)
     try:
         hello = client.request("initialize", protocolVersion=1, clientCapabilities={})
@@ -392,6 +405,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agy", type=Path, help="Explicit official executable path for --probe")
     parser.add_argument("--cwd", type=Path, required=True)
+    parser.add_argument("--read-dir", type=Path, action="append", default=[],
+                        help="Approved source directory for read-only tools; repeat for multiple directories")
     operation = parser.add_mutually_exclusive_group(required=True)
     operation.add_argument("--probe", action="store_true", help="Only negotiate ACP, without a session")
     operation.add_argument("--agent", choices=ROLES)
@@ -400,7 +415,7 @@ def main() -> int:
     parser.add_argument("--set-config", action="append", default=[], metavar="ID=VALUE")
     parser.add_argument("--timeout", type=float, default=300, help="Prompt timeout in seconds")
     args = parser.parse_args()
-    if args.probe and (args.prompt_file or args.resume_result or args.set_config):
+    if args.probe and (args.prompt_file or args.resume_result or args.set_config or args.read_dir):
         parser.error("--probe does not accept session options")
     if args.probe and args.agy is None:
         parser.error("--probe requires the path to the official executable via --agy")

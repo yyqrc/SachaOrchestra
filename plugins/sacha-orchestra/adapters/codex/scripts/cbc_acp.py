@@ -9,7 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from agy_acp import ROLES, AcpClient, AcpError, RemoteError, configure, load_resume_session, open_session
+from agy_acp import (
+    ROLES, AcpClient, AcpError, RemoteError, configure, load_resume_session, open_session, resolve_read_dirs,
+)
 
 
 TOOLS = "Read,Glob,Grep"
@@ -56,6 +58,7 @@ def prepare_role(cwd: Path, role: str):
 def run(args, report):
     argv = launcher()
     cwd = args.cwd.resolve(strict=True)
+    read_dirs = resolve_read_dirs(args.read_dir)
     prompt = args.prompt_file.read_text(encoding="utf-8-sig") if args.prompt_file else None
     if prompt is not None and not prompt.strip():
         raise AcpError("Prompt file is empty")
@@ -71,7 +74,9 @@ def run(args, report):
                CODEBUDDY_DISABLE_AUTO_MEMORY="1", CODEBUDDY_CODE_DISABLE_AUTO_MEMORY="1")
     for key in ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN"):
         env.pop(key, None)
-    report["invocation"] = {**identity, "launcher": argv, "model": model}
+    report["invocation"] = {**identity, "launcher": argv, "model": model, "read_dirs": read_dirs}
+    if read_dirs:
+        argv = [*argv, "--add-dir", *read_dirs]
     client = AcpClient([*argv, "--acp", "--setting-sources", "project", "--strict-mcp-config",
                         "--permission-mode", "dontAsk", "--tools", TOOLS, "--allowedTools", "Read(./**)",
                         "--agent", args.agent, "--model", model], cwd, env, report)
@@ -107,6 +112,8 @@ def run(args, report):
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cwd", type=Path, required=True, help="Staging directory with approved material")
+    parser.add_argument("--read-dir", type=Path, action="append", default=[],
+                        help="Approved source directory for read-only tools; repeat for multiple directories")
     parser.add_argument("--agent", choices=ROLES, required=True)
     parser.add_argument("--prompt-file", type=Path)
     parser.add_argument("--resume-result", type=Path)
