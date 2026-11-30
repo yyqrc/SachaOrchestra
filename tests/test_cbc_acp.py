@@ -1,4 +1,6 @@
+import contextlib
 import importlib.util
+import io
 import json
 import sys
 import tempfile
@@ -17,6 +19,34 @@ with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
 
 
 class CodeBuddyDispatchTests(unittest.TestCase):
+    def test_real_client_entry_retains_usage_and_continues_with_read_only_tools(self):
+        fake = Path(__file__).with_name("test_agy_acp.py")
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            prompt = cwd / "prompt.txt"
+            prompt.write_text("usage", encoding="utf-8")
+            receipt = cwd / "receipt.json"
+            first = None
+            for resume in (False, True):
+                argv = [str(SCRIPT), "--cwd", str(cwd), "--agent", "sacha-reviewer",
+                        "--prompt-file", str(prompt)]
+                if resume:
+                    receipt.write_text(json.dumps(first), encoding="utf-8")
+                    argv.extend(["--resume-result", str(receipt)])
+                out = io.StringIO()
+                with patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+                        patch.object(cbc, "launcher", return_value=[sys.executable, "-B", str(fake), "--fake-agent"]):
+                    code = cbc.main()
+                result = json.loads(out.getvalue())
+                self.assertEqual((0, "completed", 0), (code, result["status"], result["process_exit_code"]))
+                self.assertEqual([1200, 1200], [update["used"] for update in result["usage_updates"]])
+                self.assertEqual(900, result["usage_updates"][0]["_meta"]["usage"]["cache_read_input_tokens"])
+                self.assertEqual("session/resume" if resume else "session/new", result["session_method"])
+                if resume:
+                    self.assertEqual(first["session"], result["session"])
+                else:
+                    first = result
+
     def test_role_model_and_default_effort_must_match_before_sending_prompt(self):
         with tempfile.TemporaryDirectory() as temp:
             cwd = Path(temp)

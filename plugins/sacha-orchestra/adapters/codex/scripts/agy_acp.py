@@ -44,6 +44,7 @@ class AcpClient:
         )
         self.report = report
         self.report["process_id"] = self.process.pid
+        self.report["usage_updates"] = []
         self.inbox = queue.Queue()
         self.outbox = queue.Queue()
         self.request_id = 0
@@ -157,6 +158,9 @@ class AcpClient:
                 self.chunks.append(content["text"])
         elif kind == "config_option_update":
             self.report["config_options"] = update.get("configOptions", [])
+        elif kind == "usage_update":
+            # Keep provider fields and repeated snapshots intact; they are not additive deltas.
+            self.report["usage_updates"].append(update)
         elif kind in {"tool_call", "tool_call_update"}:
             keys = ("sessionUpdate", "toolCallId", "title", "kind", "status", "locations")
             self.report["tool_updates"].append({key: update[key] for key in keys if key in update})

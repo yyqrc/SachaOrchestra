@@ -23,6 +23,14 @@ acp = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(acp)
 
 
+USAGE_UPDATE = {
+    "sessionUpdate": "usage_update", "used": 1200, "size": 1000000,
+    "cost": {"amount": 2.5, "currency": "credits"},
+    "_meta": {"usage": {"input_tokens": 1200, "cache_read_input_tokens": 900,
+                         "cache_creation_input_tokens": 200}},
+}
+
+
 def fake_agent():
     def send(**value):
         print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
@@ -49,29 +57,44 @@ def fake_agent():
         sys.stderr.buffer.write(warning.encode("utf-8"))
         raise SystemExit(7)
 
-    assert sys.argv[2:4] == ["acp", "--disable-telemetry"]
-    if "--agent" in sys.argv:
-        assert "--sandbox" in sys.argv
+    codebuddy = "--acp" in sys.argv
+    if codebuddy:
+        assert sys.argv[sys.argv.index("--tools") + 1] == "Read,Glob,Grep"
+        assert sys.argv[sys.argv.index("--allowedTools") + 1] == "Read(./**)"
+        assert sys.argv[sys.argv.index("--permission-mode") + 1] == "dontAsk"
+        assert "--no-session-persistence" not in sys.argv
+        assert "CODEBUDDY_API_KEY" not in os.environ
+        assert "CODEBUDDY_AUTH_TOKEN" not in os.environ
     else:
+        assert sys.argv[2:4] == ["acp", "--disable-telemetry"]
+    if "--agent" in sys.argv and not codebuddy:
+        assert "--sandbox" in sys.argv
+    elif not codebuddy:
         assert "GEMINI_API_KEY" not in os.environ
     assert "--dangerously-skip-permissions" not in sys.argv
     cached_login = os.environ.get("SACHA_TEST_CACHED_LOGIN")
     if cached_login:
         assert "GEMINI_API_KEY" not in os.environ
-    auth = False
+    auth = codebuddy
+    selected_model = sys.argv[sys.argv.index("--model") + 1] if codebuddy else "gemini-default"
     model = {
-        "id": "model", "type": "select", "currentValue": "gemini-default",
-        "options": [{"value": "gemini-default"}, {"value": "gemini-test"}],
+        "id": "model", "type": "select", "currentValue": selected_model,
+        "options": [{"value": selected_model}, {"value": "gemini-test"}],
     }
+    effort = {"id": "thought_level", "type": "select", "currentValue": "high",
+              "options": [{"value": "high"}]}
     session = None
     while line := sys.stdin.readline():
         request = json.loads(line)
         method, params = request["method"], request["params"]
         result = {}
         if method == "initialize":
-            assert params["clientCapabilities"] == {}
+            assert params["clientCapabilities"] == (
+                {"_meta": {"codebuddy.ai": {"mainAgentSupport": True}}} if codebuddy else {})
             capabilities = ({"loadSession": True} if os.environ.get("SACHA_TEST_LOAD") else
                             {"sessionCapabilities": {"resume": {}}})
+            if codebuddy:
+                capabilities["mainAgentSupport"] = True
             result = {
                 "protocolVersion": 1, "agentCapabilities": capabilities,
                 "authMethods": [{"id": "gemini-api-key"}, {"id": "oauth-personal"}],
@@ -80,6 +103,8 @@ def fake_agent():
             assert cached_login is None
             assert params == {"methodId": "gemini-api-key"}
             auth = True
+        elif method == "_codebuddy.ai/getAgents":
+            result = {"agents": [{"name": "sacha-reviewer"}]}
         elif method in {"session/new", "session/resume", "session/load"}:
             assert "--agent" in sys.argv
             assert params["cwd"] == str(Path.cwd().resolve()) and params["mcpServers"] == []
@@ -95,12 +120,17 @@ def fake_agent():
                 assert state.is_file()
                 if method == "session/load":
                     send(method="session/update", params={
+                        "sessionId": session, "update": {**USAGE_UPDATE, "used": 999999},
+                    })
+                    send(method="session/update", params={
                         "sessionId": session, "update": {
                             "sessionUpdate": "agent_message_chunk",
                             "content": {"type": "text", "text": "replayed"},
                         },
                     })
             result = {"sessionId": session, "configOptions": [model]}
+            if codebuddy:
+                result.update(currentAgentName="sacha-reviewer", configOptions=[model, effort])
         elif method == "session/set_config_option":
             assert params["sessionId"] == session
             model["currentValue"] = params["value"]
@@ -108,13 +138,19 @@ def fake_agent():
         elif method == "session/prompt":
             assert params["sessionId"] == session
             text = params["prompt"][0]["text"]
-            if text == "wait":
+            if text.startswith("usage"):
+                send(method="session/update", params={
+                    "sessionId": "different-session", "update": {**USAGE_UPDATE, "used": 888888},
+                })
+                for _ in range(2):
+                    send(method="session/update", params={"sessionId": session, "update": USAGE_UPDATE})
+            if text in {"wait", "usage-wait"}:
                 assert receive() == {
                     "jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session},
                 }
                 send(id=request["id"], result={"stopReason": "cancelled"})
                 continue
-            if text == "disconnect":
+            if text in {"disconnect", "usage-disconnect"}:
                 return
             if text == "quota":
                 send(id=request["id"], error={"code": 429, "message": "test quota exhausted"})
@@ -216,6 +252,25 @@ class AcpClientTests(unittest.TestCase):
         self.assertEqual((2, "timeout", "terminal", "cancelled", 0),
                          (code, cancelled["cancel_requested"], cancelled["turn_state"],
                           cancelled["stop_reason"], cancelled["process_exit_code"]))
+
+    def test_usage_preserves_raw_snapshots_without_counting_replay_or_other_sessions(self):
+        code, first = self.invoke("usage")
+        self.assertEqual((0, "completed"), (code, first["status"]))
+        self.assertEqual([USAGE_UPDATE, USAGE_UPDATE], first["usage_updates"])
+        code, resumed = self.invoke("usage", first, load=True)
+        self.assertEqual((0, "session/load"), (code, resumed["session_method"]))
+        self.assertEqual(first["session"], resumed["session"])
+        self.assertEqual([USAGE_UPDATE, USAGE_UPDATE], resumed["usage_updates"])
+        code, missing = self.invoke("no usage")
+        self.assertEqual((0, []), (code, missing["usage_updates"]))
+
+    def test_usage_already_received_survives_cancel_and_disconnect(self):
+        code, cancelled = self.invoke("usage-wait", extra=("--timeout", "0.25"))
+        self.assertEqual((2, "cancelled"), (code, cancelled["stop_reason"]))
+        self.assertEqual([USAGE_UPDATE, USAGE_UPDATE], cancelled["usage_updates"])
+        code, disconnected = self.invoke("usage-disconnect")
+        self.assertEqual((2, "unknown"), (code, disconnected["turn_state"]))
+        self.assertEqual([USAGE_UPDATE, USAGE_UPDATE], disconnected["usage_updates"])
 
     def test_remote_error_and_unknown_turn_have_distinct_evidence(self):
         code, quota = self.invoke("quota")
