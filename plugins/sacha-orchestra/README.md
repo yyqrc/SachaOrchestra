@@ -22,6 +22,17 @@ Codex 先根据 `$sacha-orchestra:using-sacha` 的简短说明判断当前任务
 
 入口不会扩大写入、安装、Git、发布、远程资源或高影响动作授权。
 
+## 一句话技能
+
+这四个技能可独立使用，正文各一句，不依赖工作流或角色切换。
+
+- [crazy](skills/crazy/SKILL.md)：大胆的方向和方案。
+- [mirror](skills/mirror/SKILL.md)：复述对目标和问题的理解。
+- [clear](skills/clear/SKILL.md)：帮助准确表达想法。
+- [immune](skills/immune/SKILL.md)：针对重复错误给出防错方案及验证方法。
+
+`crazy` 和 `immune` 只提供建议和方案。
+
 ## 运行规则
 
 - [入口规则](core/intake-contract.md)：入口接受/拒绝与重复抑制。
