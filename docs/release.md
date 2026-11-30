@@ -43,7 +43,7 @@ python -B scripts/release.py publish --version <version> --review reused|accepte
 
 安装、重装、刷新、市场注册或 cache parity 需要对应明确授权；来源直连和版本变化本身不触发安装。
 
-1. 需要安装证据时核对当前插件 PATH、版本和目标；PATH 指向仓库发布 root 表示源码直连，不等于新安装或运行通过。市场名称使用当前 read_marketplace_name.py 读取，不根据目录名猜测。
+1. 需要安装证据时核对当前插件 PATH、版本和目标；PATH 指向仓库发布 root 表示源码直连，不等于新安装或运行通过。市场名称由 `release.py install` 直接读取仓库 `.agents/plugins/marketplace.json` 的 `name` 字段，不根据目录名猜测。
 2. 目标、版本与授权明确后，按适配器或现有 `release.py install --version <version>` 执行。相同决定不重复询问，不改安装缓存、系统 PATH 或应用权限，不添加 cachebuster。
 3. 安装遇到拒绝访问时，先核对实际权限或进程占用。缓存已创建但登记未完成时保留状态和原始错误。处理实际阻塞后用同一 CLI 恢复，保留缓存现状。
 4. 安装结果只证明对应安装、发现和来源/缓存一致性；实际行为需要相应运行证据。发布成功不能代替安装后的发现和运行结果。

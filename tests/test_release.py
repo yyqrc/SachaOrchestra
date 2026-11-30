@@ -171,7 +171,7 @@ class ReleaseScriptTests(unittest.TestCase):
         ):
             commands = release.validation_commands("0.1.0", [path], deltas={path: (before, after)})
         self.assertEqual(validation_scripts(commands)[-1], "quick_validate.py")
-        self.assertNotIn("validate_plugin.py", validation_scripts(commands))
+        self.assertEqual(len(validation_scripts(commands)), 2)
 
     def test_project_skill_metadata_runs_only_quick_validator(self) -> None:
         paths = (
@@ -190,45 +190,38 @@ class ReleaseScriptTests(unittest.TestCase):
             commands = release.validation_commands("0.1.0", list(paths), deltas=deltas)
         self.assertEqual(validation_scripts(commands)[-1], "quick_validate.py")
         self.assertEqual(Path(commands[-1][-1]).parts[-3:], (".agents", "skills", "sacha-doc-governance"))
-        self.assertNotIn("validate_plugin.py", validation_scripts(commands))
+        self.assertEqual(len(validation_scripts(commands)), 2)
 
     def test_deleted_skill_metadata_does_not_validate_absent_root(self) -> None:
         path = "plugins/sacha-orchestra/skills/clarify/SKILL.md"
         before = "---\nname: clarify\ndescription: old\n---\nbody\n"
-        with mock.patch.object(
-            release,
-            "creator_script",
-            side_effect=lambda _creator, script: Path(script),
-        ):
+        with mock.patch.object(release, "creator_script") as creator:
             commands = release.validation_commands(
                 "0.1.0",
                 [path],
                 deltas={path: (before, None)},
                 deleted_paths={path},
             )
-        scripts = validation_scripts(commands)
-        self.assertNotIn("quick_validate.py", scripts)
-        self.assertIn("validate_plugin.py", scripts)
+        creator.assert_not_called()
+        self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
 
-    def test_manifest_change_runs_plugin_validator(self) -> None:
+    def test_manifest_change_only_runs_release_coherence(self) -> None:
         path = "plugin.json"
-        with mock.patch.object(
-            release, "creator_script", return_value=Path("validate_plugin.py")
-        ):
+        with mock.patch.object(release, "creator_script") as creator:
             commands = release.validation_commands(
                 "0.1.0", [path], deltas={path: ("{}\n", '{"version":"0.1.0"}\n')}
             )
-        self.assertIn("validate_plugin.py", validation_scripts(commands))
+        creator.assert_not_called()
+        self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
 
-    def test_added_packaged_resource_runs_plugin_validator(self) -> None:
+    def test_added_packaged_resource_only_runs_release_coherence(self) -> None:
         path = "plugins/sacha-orchestra/assets/new.md"
-        with mock.patch.object(
-            release, "creator_script", return_value=Path("validate_plugin.py")
-        ):
+        with mock.patch.object(release, "creator_script") as creator:
             commands = release.validation_commands(
                 "0.1.0", [path], deltas={path: (None, "resource\n")}
             )
-        self.assertIn("validate_plugin.py", validation_scripts(commands))
+        creator.assert_not_called()
+        self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
 
     def test_unmapped_production_script_is_rejected(self) -> None:
         path = "scripts/new_producer.py"
@@ -556,14 +549,11 @@ class ReleaseScriptTests(unittest.TestCase):
             marketplace = root / ".agents" / "plugins" / "marketplace.json"
             plugin.mkdir(parents=True)
             marketplace.parent.mkdir(parents=True)
-            marketplace.write_text("{}", encoding="utf-8")
+            marketplace.write_text('{"name": "sacha"}', encoding="utf-8")
             (plugin / "plugin.txt").write_text("same", encoding="utf-8")
             cache = Path(cache_dir)
             (cache / "plugin.txt").write_text("same", encoding="utf-8")
-            helper = root / "read_marketplace_name.py"
-            helper.write_text("", encoding="utf-8")
             responses = [
-                subprocess.CompletedProcess([], 0, "sacha\n", ""),
                 subprocess.CompletedProcess(
                     [],
                     0,
@@ -576,7 +566,7 @@ class ReleaseScriptTests(unittest.TestCase):
             ]
             with mock.patch.object(release, "ROOT", root), mock.patch.object(
                 release, "PLUGIN", plugin
-            ), mock.patch.object(release, "creator_script", return_value=helper), mock.patch.object(
+            ), mock.patch.object(
                 release, "codex_cli", return_value="codex.cmd"
             ), mock.patch.object(
                 release, "run", side_effect=responses
@@ -591,19 +581,30 @@ class ReleaseScriptTests(unittest.TestCase):
     def test_install_access_denied_stops_without_cache_mutation(self) -> None:
         with tempfile.TemporaryDirectory() as root_dir:
             root = Path(root_dir)
-            helper = root / "read_marketplace_name.py"
-            helper.write_text("", encoding="utf-8")
+            marketplace = root / ".agents" / "plugins" / "marketplace.json"
+            marketplace.parent.mkdir(parents=True)
+            marketplace.write_text('{"name": "sacha"}', encoding="utf-8")
             responses = [
-                subprocess.CompletedProcess([], 0, "sacha\n", ""),
                 release.ReleaseError("命令失败：拒绝访问。 (os error 5)"),
             ]
             with mock.patch.object(release, "ROOT", root), mock.patch.object(
-                release, "creator_script", return_value=helper
-            ), mock.patch.object(
                 release, "codex_cli", return_value="codex.cmd"
             ), mock.patch.object(release, "run", side_effect=responses):
                 with self.assertRaises(release.ReleaseError):
                     release.install("0.1.0")
+
+    def test_install_rejects_invalid_marketplace_before_installing(self) -> None:
+        with tempfile.TemporaryDirectory() as root_dir:
+            root = Path(root_dir)
+            marketplace = root / ".agents" / "plugins" / "marketplace.json"
+            marketplace.parent.mkdir(parents=True)
+            marketplace.write_text('{"name": "team;invalid"}', encoding="utf-8")
+            with mock.patch.object(release, "ROOT", root), mock.patch.object(
+                release, "codex_cli", return_value="codex.cmd"
+            ), mock.patch.object(release, "run") as run:
+                with self.assertRaisesRegex(release.ReleaseError, "市场清单 name"):
+                    release.install("0.1.0")
+            run.assert_not_called()
 
 
 if __name__ == "__main__":

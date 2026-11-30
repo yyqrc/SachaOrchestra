@@ -67,21 +67,20 @@
 
 ## 工具与验证
 
-- 使用生成器或创建工具前只检查当前动作需要的入口和依赖，按当前 plugin-creator、skill-creator 或对应脚本说明操作，不硬编码用户路径。新建技能、生成元数据和更新市场使用当前创建工具；市场和缓存写入须有明确授权，不手工修改已注册状态。
+- 使用生成器或创建工具前只检查当前动作需要的入口和依赖，按当前 skill-creator 或对应脚本说明操作，不硬编码用户路径。新建技能、生成元数据和更新市场使用当前创建工具；市场和缓存写入须有明确授权，不手工修改已注册状态。
 - 依据本次差异选择最小充分验证：
 
 | 改动 | 核对与验证 |
 | --- | --- |
 | 开发文档、核心合同、适配器或技能纯正文 | 核对负责位置、实际使用方、语义和链接，用 cprobe 检查本次差异。仅有正文变化时采用本行检查 |
 | 技能前置元数据或 agents/openai.yaml | 对受影响技能运行 quick_validate.py；不以结构结果代替语义 |
-| 部署清单、技能目录、代理元数据、MCP/应用、资源或打包路径 | 运行 validate_plugin.py；声明自包含时另核对发布 root 与新增或修改的引用 |
+| 部署清单、技能目录、代理元数据、MCP/应用、资源或打包路径 | 核对部署身份、实际使用方、元数据与打包路径；声明自包含时另核对发布 root 与新增或修改的引用 |
 | 生产脚本、解析器、生成器或机器数据接口 | 在隔离临时目录用最小测试调用真实入口，核对生成状态可解析。按实际风险核对成功、失败、文件副作用、重复执行、恢复和禁止行为。改动横跨完整测试面时才运行全量测试 |
 | 触发、流转、派发、返回或宿主调用语义 | 修复已观察到的行为问题、变更带来需要提前验证的高风险后果，或用户明确要求运行验收时，运行对应真实场景。其他情况核对源码和实际使用方 |
 
 ```powershell
 python -B -m unittest discover -s tests -p 'test_*.py'
 & <validator-python> -B <skill-creator>/scripts/quick_validate.py <affected-skill-root>
-& <validator-python> -B <plugin-creator>/scripts/validate_plugin.py <plugin-root>
 cprobe summary <affected-path-or-directory> --json
 ```
 

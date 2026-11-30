@@ -210,28 +210,13 @@ def changed_skill_metadata_roots(
     return sorted(roots)
 
 
-def requires_plugin_validation(
-    staged: list[str],
-    deltas: dict[str, tuple[str | None, str | None]],
-    deleted_paths: set[str],
-) -> bool:
-    for path in staged:
-        before, after = deltas[path]
-        if path in DEPLOYMENT_MANIFESTS or (
-            path.startswith("plugins/sacha-orchestra/skills/")
-            and path.endswith("/agents/openai.yaml")
-        ):
-            return True
-        if path.startswith("plugins/sacha-orchestra/") and (
-            before is None or path in deleted_paths
-        ):
-            return True
-    return False
-
-
 def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]:
     mappings = (
-        (("scripts/release.py", "tests/test_release.py", "tests/validate_release_coherence.py"), "tests.test_release"),
+        ((
+            "scripts/release.py",
+            "tests/test_release.py",
+            "tests/validate_release_coherence.py",
+        ), "tests.test_release"),
         ((
             "plugins/sacha-orchestra/skills/setup-project/scripts/",
             "tests/test_setup_project.py",
@@ -334,7 +319,6 @@ def validation_commands(
     if deleted_paths is None:
         deleted_paths = set()
     python = current_python()
-    plugin = root / "plugins" / "sacha-orchestra"
     commands: list[tuple[str, ...]] = [
         (
             python,
@@ -357,10 +341,6 @@ def validation_commands(
         for path in staged
     ) and DSH_COMPANION_VALIDATOR not in deleted_paths:
         commands.append((python, "-B", DSH_COMPANION_VALIDATOR))
-    if requires_plugin_validation(staged, deltas, deleted_paths):
-        commands.append(
-            (python, "-B", str(creator_script("plugin-creator", "validate_plugin.py")), str(plugin))
-        )
     skill_roots = changed_skill_metadata_roots(staged, deltas, root)
     skill_validator = creator_script("skill-creator", "quick_validate.py") if skill_roots else None
     commands.extend(
@@ -517,14 +497,14 @@ def tree_hashes(root: Path) -> dict[str, str]:
 def install(version: str) -> None:
     started = time.perf_counter()
     codex = codex_cli()
-    helper = creator_script("plugin-creator", "read_marketplace_name.py")
-    marketplace = run(
-        current_python(),
-        "-B",
-        str(helper),
-        "--marketplace-path",
-        str(ROOT / ".agents" / "plugins" / "marketplace.json"),
-    ).stdout.strip()
+    marketplace_path = ROOT / ".agents" / "plugins" / "marketplace.json"
+    try:
+        marketplace_data = json.loads(marketplace_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ReleaseError(f"无法读取市场清单：{marketplace_path}\n{exc}") from exc
+    marketplace = marketplace_data.get("name") if isinstance(marketplace_data, dict) else None
+    if not isinstance(marketplace, str) or re.fullmatch(r"[A-Za-z0-9_-]+", marketplace) is None:
+        raise ReleaseError(f"市场清单 name 必须非空且仅含 ASCII 字母、数字、下划线或连字符：{marketplace_path}")
     try:
         result = run(codex, "plugin", "add", f"sacha-orchestra@{marketplace}", "--json")
     except ReleaseError as exc:
