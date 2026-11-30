@@ -30,7 +30,7 @@
 | [验收规则](plugins/sacha-orchestra/core/assurance-contract.md) | 验收基线、由谁执行验收或提供条件、评审结论与复评 | 何时启动独立评审、实施方法、工具调用 |
 | [协调规则](plugins/sacha-orchestra/core/coordination-contract.md) | 怎样拆分和安排工作、判断何时派发和等待、只保留一个写入者、移交责任和避免重复处理 | 何时启动协调、角色职责、模型和工具参数 |
 | [工作记录规则](plugins/sacha-orchestra/core/artifact-protocol.md) | 何时记、最少记什么、如何标记 Spec 完成、采用什么依据及如何恢复 | 流程、保存路径、项目原始事实和共享术语的定义 |
-| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md) / [Claude Code 适配器](plugins/sacha-orchestra/adapters/claudecode/runtime-adapter.md) / [DeepSeek Harness 适配器](plugins/sacha-orchestra/adapters/dsh/runtime-adapter.md) | 各运行环境的工具调用、参数、回退、恢复、按需记录和取证方法 | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
+| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/external-agents.md) / [Claude Code 适配器](plugins/sacha-orchestra/adapters/claudecode/runtime-adapter.md) / [DeepSeek Harness 适配器](plugins/sacha-orchestra/adapters/dsh/runtime-adapter.md) | 各运行环境的工具调用、参数、回退、恢复、按需记录和取证方法；Codex 的 CBC、Gemini 调用在外部 Agent 调用说明中维护 | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
 | [DSH 配套包](integrations/dsh/sacha-companion) | 为一个 DSH 配置管理主会话的工具，支持查询、解锁和恢复。提供可接收后续指令的子代理工具、服务端状态接口和客户端面板 | Sacha 入口、角色、启动条件、就绪判定、范围、授权、实际模型、任务依赖和调度、评审结果、完成判断及其他运行环境 |
 
 技能内的 `scripts`、`assets`、`references` 只实现该技能已声明的能力。DSH 配套包独立于主插件构建和安装。工具阶段、恢复和面板见[配套包说明](integrations/dsh/sacha-companion/README.md)，调用和取证见 [DSH 适配器](plugins/sacha-orchestra/adapters/dsh/runtime-adapter.md)。部署与市场清单只保存版本、部署身份和插件入口。

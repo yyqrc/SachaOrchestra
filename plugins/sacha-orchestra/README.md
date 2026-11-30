@@ -43,5 +43,6 @@ Codex 先根据 `$sacha-orchestra:using-sacha` 的简短说明判断当前任务
 - [协调规则](core/coordination-contract.md)规定怎样安排依赖、派发、等待、接收结果和移交责任。
 - [工作记录规则](core/artifact-protocol.md)规定何时保存记录、以什么为准，以及怎样接手和恢复任务。
 - [Codex Adapter](adapters/codex/runtime-adapter.md)、[Claude Code Adapter](adapters/claudecode/runtime-adapter.md)与 [DeepSeek Harness Adapter](adapters/dsh/runtime-adapter.md)：各自 Runtime transport；DSH Adapter 另映射可选的 Sacha 可视化记录面。
+- [Codex 外部 Agent 调用说明](adapters/codex/external-agents.md)：通过 CBC 或 Gemini 发起只读探索、review 和会话续接。
 
 源码和文档用于核对规则与实现。需要确认插件是否已安装、新会话能否发现它、子代理能否派发或实际运行行为时，分别用对应场景的直接证据判断。
