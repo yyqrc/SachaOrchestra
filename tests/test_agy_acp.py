@@ -215,8 +215,11 @@ class AcpClientTests(unittest.TestCase):
             prompt.write_text(text, encoding="utf-8")
             args.extend(["--prompt-file", str(prompt)])
         if previous is not None:
-            receipt = self.root / "receipt.json"
-            receipt.write_text(json.dumps(previous), encoding="utf-8")
+            if isinstance(previous, Path):
+                receipt = previous
+            else:
+                receipt = self.root / "receipt.json"
+                receipt.write_text(json.dumps(previous), encoding="utf-8")
             args.extend(["--resume-result", str(receipt)])
         args.extend(extra)
 
@@ -255,6 +258,67 @@ class AcpClientTests(unittest.TestCase):
         first["session"]["agent"] = "sacha-reviewer"
         code, mismatch = self.invoke("recall", first)
         self.assertEqual((2, "not_sent"), (code, mismatch["turn_state"]))
+
+    def test_result_file_is_complete_utf8_and_can_be_resumed_without_rewriting(self):
+        first_path = self.root / "初评.json"
+        code, first = self.invoke("remember 原始上下文", extra=("--result-file", str(first_path)))
+        self.assertEqual((0, "completed"), (code, first["status"]))
+        original = first_path.read_bytes()
+        self.assertEqual(first, json.loads(original.decode("utf-8")))
+        self.assertEqual(self.raw_result, first_path.read_text(encoding="utf-8"))
+        second_path = self.root / "复评.json"
+        code, resumed = self.invoke("recall", first_path, extra=("--result-file", str(second_path)))
+        self.assertEqual((0, "session/resume", "原始上下文"),
+                         (code, resumed["session_method"], resumed["text"]))
+        self.assertEqual(first["session"], resumed["session"])
+        self.assertEqual(resumed, json.loads(second_path.read_text(encoding="utf-8")))
+        self.assertEqual(original, first_path.read_bytes())
+        self.assertEqual([], list(self.root.glob(".*.tmp")))
+
+        code, refused = self.invoke("recall", first_path, extra=("--result-file", str(first_path)))
+        self.assertEqual((4, "not_sent", 0), (code, refused["turn_state"], self.process_starts))
+        self.assertEqual(original, first_path.read_bytes())
+
+    def test_invalid_result_target_fails_before_starting_agent(self):
+        for target in (self.connection, self.root, self.root / "missing" / "receipt.json"):
+            with self.subTest(target=target):
+                code, refused = self.invoke("fixture prompt", extra=("--result-file", str(target)))
+                self.assertEqual((4, "error", "not_sent", 0),
+                                 (code, refused["status"], refused["turn_state"], self.process_starts))
+        self.assertFalse((self.root / "missing").exists())
+
+    def test_result_publish_failure_keeps_completed_stdout_and_cleans_temporary_file(self):
+        target = self.root / "receipt.json"
+        link = os.link
+        for raced in (False, True):
+            def publish(source, destination):
+                self.assertEqual("completed", json.loads(Path(source).read_text(encoding="utf-8"))["status"])
+                self.assertFalse(target.exists())
+                if raced:
+                    target.write_text("another caller's receipt", encoding="utf-8")
+                    return link(source, destination)
+                raise PermissionError("fixture publish denied")
+
+            err = io.StringIO()
+            with self.subTest(raced=raced), patch.object(acp.os, "link", side_effect=publish), \
+                    contextlib.redirect_stderr(err):
+                code, result = self.invoke("完成评审", extra=("--result-file", str(target)))
+            self.assertEqual((4, "completed", "end_turn", 0),
+                             (code, result["status"], result["stop_reason"], result["process_exit_code"]))
+            self.assertIn("Receipt save failed", err.getvalue())
+            self.assertEqual([], list(self.root.glob(".*.tmp")))
+            if raced:
+                self.assertEqual("another caller's receipt", target.read_text(encoding="utf-8"))
+            else:
+                self.assertFalse(target.exists())
+
+    def test_result_file_preserves_session_ready_and_remote_error(self):
+        for text, status, exit_code in ((None, "session_ready", 0), ("quota", "error", 2)):
+            with self.subTest(status=status):
+                target = self.root / f"{status}.json"
+                code, result = self.invoke(text, extra=("--result-file", str(target)))
+                self.assertEqual((exit_code, status), (code, result["status"]))
+                self.assertEqual(result, json.loads(target.read_text(encoding="utf-8")))
 
     def test_source_directories_are_available_on_initial_review_and_continuation(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -300,10 +364,12 @@ class AcpClientTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(["selected", "unsupported"], [request["outcome"] for request in denied["requests"]])
         self.assertFalse((self.root / "unapproved").exists())
-        code, cancelled = self.invoke("wait", extra=("--timeout", "0.25"))
+        target = self.root / "cancelled.json"
+        code, cancelled = self.invoke("wait", extra=("--timeout", "0.25", "--result-file", str(target)))
         self.assertEqual((2, "timeout", "terminal", "cancelled", 0),
                          (code, cancelled["cancel_requested"], cancelled["turn_state"],
                           cancelled["stop_reason"], cancelled["process_exit_code"]))
+        self.assertEqual(cancelled, json.loads(target.read_text(encoding="utf-8")))
 
     def test_usage_preserves_raw_snapshots_without_counting_replay_or_other_sessions(self):
         code, first = self.invoke("usage")
@@ -335,12 +401,14 @@ class AcpClientTests(unittest.TestCase):
         self.assertEqual((2, "not_sent"), (code, refused["turn_state"]))
 
     def test_startup_failure_keeps_a_bounded_and_readable_diagnostic(self):
+        target = self.root / "failed.json"
         with patch.dict(os.environ, {"SACHA_TEST_FAIL_START": "1"}):
-            code, failed = self.invoke("fixture prompt")
+            code, failed = self.invoke("fixture prompt", extra=("--result-file", str(target)))
         self.assertEqual((2, "not_sent", 7), (code, failed["turn_state"], failed["process_exit_code"]))
         self.assertLessEqual(len(failed["stderr"].encode("utf-8")), acp.STDERR_LIMIT)
         self.assertTrue(failed["stderr"].endswith("启动失败 [REDACTED]"))
         self.assertIn("启动失败", self.raw_result)
+        self.assertEqual(self.raw_result, target.read_text(encoding="utf-8"))
 
     def test_timeout_when_the_prompt_cannot_be_written_to_the_pipe(self):
         with patch.dict(os.environ, {"SACHA_TEST_STALLED_STDIN": "1"}), \
@@ -367,8 +435,10 @@ class AcpClientTests(unittest.TestCase):
 
     def test_saved_setup_drives_dispatch_without_a_separate_process(self):
         self.connection.unlink()
-        code, result = self.invoke("fixture prompt")
+        target = self.root / "not-configured.json"
+        code, result = self.invoke("fixture prompt", extra=("--result-file", str(target)))
         self.assertEqual((3, "not_configured", 0), (code, result["status"], self.process_starts))
+        self.assertEqual(result, json.loads(target.read_text(encoding="utf-8")))
         disabled = {**self.saved, "auth": None}
         self.connection.write_text(json.dumps(disabled), encoding="utf-8")
         code, result = self.invoke("fixture prompt")

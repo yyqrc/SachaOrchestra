@@ -35,14 +35,14 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             prompt = cwd / "prompt.txt"
             prompt.write_text("read-files " + json.dumps([str(path) for path in files]), encoding="utf-8")
             receipt = cwd / "receipt.json"
+            resumed_receipt = cwd / "resumed.json"
             first = None
             for resume in (False, True):
                 argv = [str(SCRIPT), "--cwd", str(cwd), "--agent", "sacha-reviewer",
-                        "--prompt-file", str(prompt)]
+                        "--prompt-file", str(prompt), "--result-file", str(resumed_receipt if resume else receipt)]
                 for directory in sources:
                     argv.extend(["--read-dir", str(directory)])
                 if resume:
-                    receipt.write_text(json.dumps(first), encoding="utf-8")
                     argv.extend(["--resume-result", str(receipt)])
                     files[0].write_text("追加后的完整实现", encoding="utf-8")
                 out = io.StringIO()
@@ -50,6 +50,8 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                         patch.object(cbc, "launcher", return_value=[sys.executable, "-B", str(fake), "--fake-agent"]):
                     code = cbc.main()
                 result = json.loads(out.getvalue())
+                saved = resumed_receipt if resume else receipt
+                self.assertEqual(out.getvalue(), saved.read_text(encoding="utf-8"))
                 self.assertEqual((0, "completed", 0), (code, result["status"], result["process_exit_code"]))
                 self.assertEqual([str(directory) for directory in sources], result["invocation"]["read_dirs"])
                 self.assertEqual("session/resume" if resume else "session/new", result["session_method"])
@@ -58,10 +60,57 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                     self.assertEqual(first["session"], result["session"])
                 else:
                     first = result
+            self.assertEqual(first, json.loads(receipt.read_text(encoding="utf-8")))
             self.assertEqual(["source.txt"], sorted(path.name for path in sources[0].iterdir()))
             self.assertEqual(["source.txt"], sorted(path.name for path in sources[1].iterdir()))
             self.assertEqual("追加后的完整实现", files[0].read_text(encoding="utf-8"))
             self.assertEqual("完整实现 1", files[1].read_text(encoding="utf-8"))
+
+    def test_result_file_refuses_existing_target_before_preparing_role(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            receipt = cwd / "receipt.json"
+            receipt.write_text("original receipt", encoding="utf-8")
+            argv = [str(SCRIPT), "--cwd", str(cwd), "--agent", "sacha-reviewer",
+                    "--result-file", str(receipt)]
+            out = io.StringIO()
+            with patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+                    patch.object(cbc, "run") as run:
+                code = cbc.main()
+            result = json.loads(out.getvalue())
+            self.assertEqual((4, "error", "not_sent"), (code, result["status"], result["turn_state"]))
+            run.assert_not_called()
+            self.assertEqual("original receipt", receipt.read_text(encoding="utf-8"))
+            self.assertFalse((cwd / ".codebuddy").exists())
+
+    def test_result_save_failure_preserves_call_outcome(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            target = cwd / "receipt.json"
+            argv = [str(SCRIPT), "--cwd", str(cwd), "--agent", "sacha-reviewer",
+                    "--result-file", str(target)]
+            err = io.StringIO()
+            for interrupted in (False, True):
+                def finish(args, report):
+                    if interrupted:
+                        raise KeyboardInterrupt
+                    report.update(status="completed", turn_state="terminal", stop_reason="end_turn",
+                                  process_exit_code=0, text="已完成")
+
+                out = io.StringIO()
+                with self.subTest(interrupted=interrupted), patch.object(sys, "argv", argv), \
+                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                        patch.object(cbc, "run", side_effect=finish), \
+                        patch("os.link", side_effect=PermissionError("denied")):
+                    code = cbc.main()
+                result = json.loads(out.getvalue())
+                self.assertEqual(4, code)
+                self.assertEqual("incomplete" if interrupted else "completed", result["status"])
+                if interrupted:
+                    self.assertEqual("Interrupted", result["error"])
+                self.assertFalse(target.exists())
+                self.assertEqual([], list(cwd.glob(".*.tmp")))
+            self.assertIn("Receipt save failed", err.getvalue())
 
     def test_invalid_source_directory_fails_before_creating_role_or_starting_agent(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -1,7 +1,6 @@
 """Dispatch a read-only Sacha role through the local CodeBuddy Code CLI."""
 
 import argparse
-import json
 import math
 import os
 import shutil
@@ -10,7 +9,8 @@ import sys
 from pathlib import Path
 
 from agy_acp import (
-    ROLES, AcpClient, AcpError, RemoteError, configure, load_resume_session, open_session, resolve_read_dirs,
+    ROLES, AcpClient, AcpError, RemoteError, check_result_file, configure, emit_result,
+    load_resume_session, open_session, resolve_read_dirs,
 )
 
 
@@ -117,6 +117,8 @@ def main() -> int:
     parser.add_argument("--agent", choices=ROLES, required=True)
     parser.add_argument("--prompt-file", type=Path)
     parser.add_argument("--resume-result", type=Path)
+    parser.add_argument("--result-file", type=Path,
+                        help="Save the complete receipt to a new UTF-8 JSON file; parent directory must exist")
     parser.add_argument("--model", help=f"Exact CodeBuddy model ID (new sessions default to {DEFAULT_MODEL})")
     parser.add_argument("--timeout", type=float, default=300, help="Prompt timeout in seconds")
     args = parser.parse_args()
@@ -125,6 +127,11 @@ def main() -> int:
 
     report = {"status": "error", "turn_state": "not_sent", "requests": [], "tool_updates": []}
     try:
+        check_result_file(args.result_file)
+    except OSError as exc:
+        report["error"] = str(exc)
+        return emit_result(report, None, 4)
+    try:
         run(args, report)
     except (AcpError, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
         report.update(status="error", error=str(exc))
@@ -132,8 +139,8 @@ def main() -> int:
             report["error_code"] = exc.code
     except KeyboardInterrupt:
         report.update(status="incomplete", error="Interrupted")
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if report["status"] in {"session_ready", "completed"} else 2
+    exit_code = 0 if report["status"] in {"session_ready", "completed"} else 2
+    return emit_result(report, args.result_file, exit_code)
 
 
 if __name__ == "__main__":

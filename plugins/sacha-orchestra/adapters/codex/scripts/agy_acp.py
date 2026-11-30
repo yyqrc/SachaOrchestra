@@ -9,6 +9,7 @@ import os
 import queue
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -401,6 +402,42 @@ def run(args, report: dict, env: dict[str, str]):
         client.close()
 
 
+def check_result_file(path: Path | None):
+    if path is None:
+        return
+    if os.path.lexists(path):
+        raise FileExistsError(f"Receipt target already exists: {path}")
+    if not path.parent.is_dir():
+        raise FileNotFoundError(f"Receipt parent directory does not exist: {path.parent}")
+
+
+def emit_result(result: dict, result_file: Path | None, exit_code: int, *, redact_key: str = "") -> int:
+    output = json.dumps(result, ensure_ascii=False, indent=2)
+    if redact_key:
+        output = output.replace(json.dumps(redact_key, ensure_ascii=False)[1:-1], "[REDACTED]")
+    if result_file is not None:
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=result_file.parent,
+                                             prefix=f".{result_file.name}.", suffix=".tmp", delete=False) as stream:
+                temporary = Path(stream.name)
+                stream.write(output + "\n")
+            # Publish a complete file without replacing a target created during the ACP call.
+            os.link(temporary, result_file)
+        except OSError as exc:
+            print(f"Receipt save failed for {result_file}: {exc}", file=sys.stderr)
+            exit_code = 4
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink()
+                except OSError as exc:
+                    print(f"Receipt temporary file cleanup failed for {temporary}: {exc}", file=sys.stderr)
+                    exit_code = 4
+    print(output)
+    return exit_code
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agy", type=Path, help="Explicit official executable path for --probe")
@@ -412,6 +449,8 @@ def main() -> int:
     operation.add_argument("--agent", choices=ROLES)
     parser.add_argument("--prompt-file", type=Path)
     parser.add_argument("--resume-result", type=Path)
+    parser.add_argument("--result-file", type=Path,
+                        help="Save the complete receipt to a new UTF-8 JSON file; parent directory must exist")
     parser.add_argument("--set-config", action="append", default=[], metavar="ID=VALUE")
     parser.add_argument("--timeout", type=float, default=300, help="Prompt timeout in seconds")
     args = parser.parse_args()
@@ -426,6 +465,11 @@ def main() -> int:
 
     result = {"status": "error", "turn_state": "not_sent", "requests": [], "tool_updates": []}
     try:
+        check_result_file(args.result_file)
+    except OSError as exc:
+        result["error"] = str(exc)
+        return emit_result(result, None, 4)
+    try:
         run(args, result, dict(os.environ))
     except (AcpError, OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
         result.update(status="error", error=str(exc))
@@ -433,15 +477,14 @@ def main() -> int:
             result["error_code"] = exc.code
     except KeyboardInterrupt:
         result.update(status="incomplete", error="Interrupted")
-    output = json.dumps(result, ensure_ascii=False, indent=2)
     # Redact an echo only for a session launched with the API key method.
+    redact_key = ""
     if result.get("invocation", {}).get("auth") == API_KEY_AUTH:
-        if key := os.environ.get("GEMINI_API_KEY"):
-            output = output.replace(json.dumps(key, ensure_ascii=False)[1:-1], "[REDACTED]")
-    print(output)
-    if result["status"] == "not_configured":
-        return 3
-    return 0 if result["status"] in {"initialized", "session_ready", "completed"} else 2
+        redact_key = os.environ.get("GEMINI_API_KEY", "")
+    exit_code = 3 if result["status"] == "not_configured" else (
+        0 if result["status"] in {"initialized", "session_ready", "completed"} else 2
+    )
+    return emit_result(result, args.result_file, exit_code, redact_key=redact_key)
 
 
 if __name__ == "__main__":
