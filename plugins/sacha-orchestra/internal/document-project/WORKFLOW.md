@@ -1,8 +1,3 @@
----
-name: document-project
-description: 用户明确要求新建或更新项目文档、Roadmap 交来完整正文，或工作流收尾的文档候选成立时使用。按目标、模板和项目策略安全写入项目文档。
----
-
 # Project Documentation（项目存档）
 
 ## 功能
@@ -31,7 +26,7 @@ description: 用户明确要求新建或更新项目文档、Roadmap 交来完�
    - 选定后只读取该 Profile 的 `template`。正文覆盖 `required_topics`，可选结构按 `generation_policy` 和已有样式处理。局部更新时保留范围外的原文和结构。
    - 未绑定模板目录时按文档类型使用插件内 `canonical-change-archive-v1`、`canonical-system-guide-v1` 或 `canonical-roadmap-v1` 内置模板。
 2. `project-context` 使用最终 Spec、真实证据、Review 和现有 `CONTEXT.md` 复核当前任务候选，不使用模板目录。
-3. `roadmap` 直接把[路线图文档输入](assets/roadmap.json)交给生成器校验并写入。章节语义和旧标题兼容沿用 [Roadmap 技能](../roadmap/SKILL.md)。
+3. `roadmap` 直接把[路线图文档输入](assets/roadmap.json)交给生成器校验并写入。章节语义和旧标题兼容沿用 [Roadmap 技能](../../skills/roadmap/SKILL.md)。
 4. 准备写入内容时，明确文档主题和使用方，保留项目要求的条件、约束与例外。正文说明项目当前状态，任务过程留在任务记录中。清除占位符和模板说明。局部更新遇到范围外的原文导致整篇校验失败时，保留原文并说明具体原因。
 5. 目标、内容和写入授权清楚时，直接运行 `python -B scripts/generate_project_document.py --project-root <root> --input-json <json> --write`。用户要求预览，或确需只读核对目标、冲突或影响时，去掉 `--write` 试跑。生成器在写入时仍校验目标、模板、授权和文件原有状态。
    - 显式发布文档目标沿用该请求的授权。自动存档在项目策略为 `required-at-closeout` 且 `bounded-closeout` 覆盖本次写入时，直接使用 `--write`。
@@ -50,7 +45,7 @@ description: 用户明确要求新建或更新项目文档、Roadmap 交来完�
 
 - 明确指定的发布文档只写项目根目录内的 Markdown 路径。其他文档按类型限于配置的项目文档目录、路线图目录或项目上下文受管区。任务记录和交接信息按[工作记录规则](../../core/artifact-protocol.md)处理。
 - 路线图的目标、阶段、依赖、完成信号和各阶段对应的实施规格由 Roadmap 技能确定。本技能只验证输入并安全写入，不补写或改写路线内容。
-- 用户明确请求存档时使用 `human-request`。Spec 完成及与存档的先后顺序见 [`closeout`](../closeout/SKILL.md)。
+- 用户明确请求存档时使用 `human-request`。Spec 完成及与存档的先后顺序见 [`closeout`](../closeout/WORKFLOW.md)。
 - 正文只使用可发布事实，不包含私有任务/线程引用或不可发布证据。普通 `spec.md` 文件名、项目 `cache` 目录和业务 UUID 本身不说明内容私有；调用方仍须复核真实来源和正文语义。
 - 生成器核对输入、授权、路径和文档结构。实际触发、正文含义和外部副作用各用对应证据判断。
 - 安装、Git、发布、外部消息及 root 外写入使用各自授权。

@@ -1,8 +1,3 @@
----
-name: closeout
-description: 用户明确要求把当前 Spec 标为已完成、存档项目文档，或同时执行两项时使用。兼容旧说法“收口”和“收口并存档”。只讨论这些动作时不执行。
----
-
 # 标记 Spec 完成和存档
 
 ## 功能
@@ -11,10 +6,10 @@ description: 用户明确要求把当前 Spec 标为已完成、存档项目文�
 
 ## 输入与首查
 
-收到明确请求后，按[工作流规则第 5 节](../../core/workflow-contract.md#5-标记-spec-完成和写入存档)执行。
+收到明确请求后，按[工作流规则第 5 节](../../core/workflow-contract.md#5-标记-spec-完成和写入存档)执行。兼容旧说法“收口”和“收口并存档”。只讨论这些动作时不执行。
 
 - 按[Spec 完成规则](../../core/artifact-protocol.md#3-spec-完成)把当前 Spec 标为已完成。
-- 存档以 `human-request` 调用 [`document-project`](../document-project/SKILL.md)。同时请求两项时，按上面的工作流顺序处理。
+- 存档以 `human-request` 调用 [`document-project`](../document-project/WORKFLOW.md)。同时请求两项时，按上面的工作流顺序处理。
 
 ## 输出
 

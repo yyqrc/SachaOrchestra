@@ -155,26 +155,28 @@ class ReleaseScriptTests(unittest.TestCase):
         path = "plugins/sacha-orchestra/skills/executor/SKILL.md"
         before = "---\nname: executor\ndescription: use\n---\nold body\n"
         after = "---\nname: executor\ndescription: use\n---\nnew body\n"
-        with mock.patch.object(release, "creator_script") as creator:
-            commands = release.validation_commands("0.1.0", [path], deltas={path: (before, after)})
-        creator.assert_not_called()
+        commands = release.validation_commands("0.1.0", [path], deltas={path: (before, after)})
         self.assertEqual(unittest_modules(commands), set())
         self.assertEqual(
             validation_scripts(commands), ["tests/validate_release_coherence.py"]
         )
 
-    def test_skill_frontmatter_change_runs_only_quick_validator(self) -> None:
+    def test_skill_frontmatter_change_runs_only_skill_validator(self) -> None:
         path = "plugins/sacha-orchestra/skills/executor/SKILL.md"
         before = "---\nname: executor\ndescription: old\n---\nbody\n"
-        after = "---\nname: executor\ndescription: new\n---\nbody\n"
-        with mock.patch.object(
-            release, "creator_script", return_value=Path("quick_validate.py")
-        ):
-            commands = release.validation_commands("0.1.0", [path], deltas={path: (before, after)})
-        self.assertEqual(validation_scripts(commands)[-1], "quick_validate.py")
+        after = "---\nname: executor\ndescription: old\ndisable-model-invocation: true\n---\nbody\n"
+        commands = release.validation_commands("0.1.0", [path], deltas={path: (before, after)})
+        self.assertEqual(validation_scripts(commands)[-1], "scripts/validate_skill.py")
         self.assertEqual(len(validation_scripts(commands)), 2)
 
-    def test_project_skill_metadata_runs_only_quick_validator(self) -> None:
+    def test_new_malformed_skill_is_selected_for_validation(self) -> None:
+        path = "plugins/sacha-orchestra/skills/stub/SKILL.md"
+        commands = release.validation_commands(
+            "0.1.0", [path], deltas={path: (None, "# No frontmatter\n")}
+        )
+        self.assertEqual(validation_scripts(commands)[-1], "scripts/validate_skill.py")
+
+    def test_project_skill_metadata_runs_only_skill_validator(self) -> None:
         paths = (
             ".agents/skills/sacha-doc-governance/SKILL.md",
             ".agents/skills/sacha-doc-governance/agents/openai.yaml",
@@ -183,28 +185,55 @@ class ReleaseScriptTests(unittest.TestCase):
             paths[0]: (None, "---\nname: sacha-doc-governance\ndescription: use\n---\nbody\n"),
             paths[1]: (None, "interface: {}\n"),
         }
-        with mock.patch.object(
-            release,
-            "creator_script",
-            side_effect=lambda _creator, script: Path(script),
-        ):
-            commands = release.validation_commands("0.1.0", list(paths), deltas=deltas)
-        self.assertEqual(validation_scripts(commands)[-1], "quick_validate.py")
+        commands = release.validation_commands("0.1.0", list(paths), deltas=deltas)
+        self.assertEqual(validation_scripts(commands)[-1], "scripts/validate_skill.py")
         self.assertEqual(Path(commands[-1][-1]).parts[-3:], (".agents", "skills", "sacha-doc-governance"))
         self.assertEqual(len(validation_scripts(commands)), 2)
 
     def test_deleted_skill_metadata_does_not_validate_absent_root(self) -> None:
         path = "plugins/sacha-orchestra/skills/clarify/SKILL.md"
         before = "---\nname: clarify\ndescription: old\n---\nbody\n"
-        with mock.patch.object(release, "creator_script") as creator:
-            commands = release.validation_commands(
-                "0.1.0",
-                [path],
-                deltas={path: (before, None)},
-                deleted_paths={path},
-            )
-        creator.assert_not_called()
+        commands = release.validation_commands(
+            "0.1.0",
+            [path],
+            deltas={path: (before, None)},
+            deleted_paths={path},
+        )
         self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
+
+    def test_release_skill_validation_accepts_antigravity_switch_and_rejects_bad_metadata(self) -> None:
+        relative = Path("plugins/sacha-orchestra/skills/sacha-test/SKILL.md")
+        before = "---\nname: sacha-test\ndescription: Example\n---\n# Instructions\n"
+        path = relative.as_posix()
+        cases = (
+            ("disable-model-invocation: true\n", None),
+            ("disable-model-invocation: 'true'\n", "must be the YAML boolean true"),
+            ("disable-model-invocation: yes\n", "must be the YAML boolean true"),
+            ("disable-model-invocation: false\n", "must be the YAML boolean true"),
+            ("disable-model-invocations: true\n", "unknown frontmatter keys"),
+            ("name: sacha-test\n", "duplicate frontmatter keys"),
+            ("metadata: [\n", "expected"),
+        )
+        with tempfile.TemporaryDirectory() as root_dir:
+            root = Path(root_dir)
+            skill = root / relative
+            skill.parent.mkdir(parents=True)
+            (root / "scripts").mkdir()
+            shutil.copyfile(SCRIPT.with_name("validate_skill.py"), root / "scripts" / "validate_skill.py")
+
+            for field, expected_error in cases:
+                with self.subTest(field=field):
+                    after = before.replace("description: Example\n", f"description: Example\n{field}")
+                    skill.write_text(after, encoding="utf-8")
+                    command = release.validation_commands(
+                        "0.1.0", [path], root=root, deltas={path: (before, after)}
+                    )[-1]
+                    result = subprocess.run(command, cwd=root, capture_output=True, encoding="utf-8")
+                    if expected_error is None:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertIn(expected_error, result.stdout)
 
     def test_deployment_metadata_change_only_runs_release_coherence(self) -> None:
         for path in (
@@ -212,20 +241,17 @@ class ReleaseScriptTests(unittest.TestCase):
             "plugins/sacha-orchestra/.codex-plugin/plugin.json",
             ".agents/plugins/marketplace.json",
         ):
-            with self.subTest(path=path), mock.patch.object(release, "creator_script") as creator:
+            with self.subTest(path=path):
                 commands = release.validation_commands(
                     "0.1.0", [path], deltas={path: ("{}\n", '{"version":"0.1.0"}\n')}
                 )
-                creator.assert_not_called()
                 self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
 
     def test_added_packaged_resource_only_runs_release_coherence(self) -> None:
         path = "plugins/sacha-orchestra/assets/new.md"
-        with mock.patch.object(release, "creator_script") as creator:
-            commands = release.validation_commands(
-                "0.1.0", [path], deltas={path: (None, "resource\n")}
-            )
-        creator.assert_not_called()
+        commands = release.validation_commands(
+            "0.1.0", [path], deltas={path: (None, "resource\n")}
+        )
         self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
 
     def test_real_release_coherence_checks_both_hosts_in_isolation(self) -> None:
@@ -269,6 +295,7 @@ class ReleaseScriptTests(unittest.TestCase):
             for path in (
                 "adapters/codex/scripts/agy_acp.py",
                 "adapters/codex/scripts/cbc_acp.py",
+                "internal/document-project/scripts/generate_project_document.py",
                 "skills/setup-project/scripts/resolve_provider_queries.py",
                 "scripts/template_catalog.py",
                 "scripts/project_integration.py",
@@ -302,9 +329,9 @@ class ReleaseScriptTests(unittest.TestCase):
 
     def test_production_schema_selects_its_direct_test(self) -> None:
         paths = [
-            "plugins/sacha-orchestra/skills/document-project/assets/project-context.json",
-            "plugins/sacha-orchestra/skills/document-project/assets/roadmap.json",
-            "plugins/sacha-orchestra/skills/document-project/assets/roadmap.md",
+            "plugins/sacha-orchestra/internal/document-project/assets/project-context.json",
+            "plugins/sacha-orchestra/internal/document-project/assets/roadmap.json",
+            "plugins/sacha-orchestra/internal/document-project/assets/roadmap.md",
         ]
         for path in paths:
             with self.subTest(path=path):
@@ -326,10 +353,10 @@ class ReleaseScriptTests(unittest.TestCase):
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-reviewer/agent.md": {
                 "tests.test_setup_agents", "tests.test_cbc_acp"
             },
-            "plugins/sacha-orchestra/skills/document-project/assets/change-archive.md": {
+            "plugins/sacha-orchestra/internal/document-project/assets/change-archive.md": {
                 "tests.test_document_project"
             },
-            "plugins/sacha-orchestra/skills/document-project/assets/system-guide.md": {
+            "plugins/sacha-orchestra/internal/document-project/assets/system-guide.md": {
                 "tests.test_document_project"
             },
             "plugins/sacha-orchestra/scripts/template_catalog.py": {

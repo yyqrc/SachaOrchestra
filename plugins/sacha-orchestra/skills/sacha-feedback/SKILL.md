@@ -1,6 +1,7 @@
 ---
-name: feedback
+name: sacha-feedback
 description: 仅在用户于另一个真实任务中明确调用插件反馈时使用，可提交流程问题、使用反馈或插件开发想法。普通报错、讨论建议及当前插件开发任务不自动转为反馈移交。
+disable-model-invocation: true
 ---
 
 # Feedback（插件反馈）

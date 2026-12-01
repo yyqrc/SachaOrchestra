@@ -10,7 +10,6 @@ import argparse
 import concurrent.futures
 import contextlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -30,9 +29,9 @@ DEPLOYMENT_MANIFESTS = {
     "plugins/sacha-orchestra/.codex-plugin/plugin.json",
 }
 PRODUCTION_TESTED_MARKDOWN = {
-    "plugins/sacha-orchestra/skills/document-project/assets/change-archive.md",
-    "plugins/sacha-orchestra/skills/document-project/assets/roadmap.md",
-    "plugins/sacha-orchestra/skills/document-project/assets/system-guide.md",
+    "plugins/sacha-orchestra/internal/document-project/assets/change-archive.md",
+    "plugins/sacha-orchestra/internal/document-project/assets/roadmap.md",
+    "plugins/sacha-orchestra/internal/document-project/assets/system-guide.md",
     "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-explorer/agent.md",
     "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-reviewer/agent.md",
 }
@@ -70,14 +69,6 @@ def git(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
 
 def current_python() -> str:
     return sys.executable
-
-
-def creator_script(creator: str, script: str) -> Path:
-    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    path = home / "skills" / ".system" / creator / "scripts" / script
-    if not path.is_file():
-        raise ReleaseError(f"未找到 Creator 脚本：{path}")
-    return path
 
 
 def codex_cli() -> str:
@@ -128,10 +119,10 @@ def require_staged_candidate(expected: list[str]) -> list[str]:
 
 
 def frontmatter(text: str | None) -> str | None:
-    if text is None or not text.startswith("---\n"):
+    if text is None:
         return None
-    end = text.find("\n---\n", 4)
-    return None if end < 0 else text[: end + 5]
+    match = re.match(r"\A---[ \t]*\n.*?\n---[ \t]*(?=\n|\Z)", text, re.DOTALL)
+    return match.group() if match else None
 
 
 def staged_text(path: str, revision: str) -> str | None:
@@ -188,7 +179,7 @@ def changed_skill_metadata_roots(
             if (
                 child == "SKILL.md"
                 and after is not None
-                and frontmatter(before) != frontmatter(after)
+                and (before is None or frontmatter(before) != frontmatter(after))
             ):
                 roots.add(skill_root / name)
             elif child == "agents/openai.yaml" and after is not None:
@@ -200,6 +191,7 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
     mappings = (
         ((
             "scripts/release.py",
+            "scripts/validate_skill.py",
             "tests/test_release.py",
             "tests/validate_release_coherence.py",
         ), "tests.test_release"),
@@ -210,17 +202,17 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             "plugins/sacha-orchestra/scripts/project_integration.py",
         ), "tests.test_setup_project"),
         ((
-            "plugins/sacha-orchestra/skills/document-project/scripts/",
+            "plugins/sacha-orchestra/internal/document-project/scripts/",
             "tests/test_document_project.py",
             "tests/project_test_support.py",
             "plugins/sacha-orchestra/scripts/project_integration.py",
         ), "tests.test_document_project"),
         ((
-            "plugins/sacha-orchestra/skills/document-project/assets/project-context.json",
-            "plugins/sacha-orchestra/skills/document-project/assets/roadmap.json",
-            "plugins/sacha-orchestra/skills/document-project/assets/roadmap.md",
-            "plugins/sacha-orchestra/skills/document-project/assets/change-archive.md",
-            "plugins/sacha-orchestra/skills/document-project/assets/system-guide.md",
+            "plugins/sacha-orchestra/internal/document-project/assets/project-context.json",
+            "plugins/sacha-orchestra/internal/document-project/assets/roadmap.json",
+            "plugins/sacha-orchestra/internal/document-project/assets/roadmap.md",
+            "plugins/sacha-orchestra/internal/document-project/assets/change-archive.md",
+            "plugins/sacha-orchestra/internal/document-project/assets/system-guide.md",
         ), "tests.test_document_project"),
         (("plugins/sacha-orchestra/scripts/template_catalog.py",), "tests.test_setup_project"),
         (("plugins/sacha-orchestra/scripts/template_catalog.py",), "tests.test_document_project"),
@@ -316,9 +308,8 @@ def validation_commands(
         for module in narrow_test_modules(staged, deleted_paths)
     )
     skill_roots = changed_skill_metadata_roots(staged, deltas, root)
-    skill_validator = creator_script("skill-creator", "quick_validate.py") if skill_roots else None
     commands.extend(
-        (python, "-B", str(skill_validator), str(skill_root))
+        (python, "-B", "scripts/validate_skill.py", str(skill_root))
         for skill_root in skill_roots
     )
     return commands

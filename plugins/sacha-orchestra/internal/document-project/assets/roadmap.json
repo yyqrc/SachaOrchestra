@@ -1,0 +1,11 @@
+{
+  "schema_version": "1",
+  "document_type": "roadmap",
+  "title": "<项目或目标> Roadmap",
+  "trigger": "human-request",
+  "output_path": "<YYYY-MM-DD>-<short-slug>-roadmap.md",
+  "mode": "create",
+  "expected_target_sha256": null,
+  "template_profile": "canonical-roadmap-v1",
+  "rendered_markdown": "# <项目或目标> Roadmap\n\n## 目标与预期结果\n\n<项目目标、适用范围，以及判断目标已达成的可观察结果>\n\n## 当前状态\n\n<由源码、配置、正式文档、实测或团队决定支撑的项目现状>\n\n## 路线原则\n\n<阶段划分和排序依据、验证方式、失败处理及必须保留的约束>\n\n## 阶段路线\n\n### 阶段 1：<阶段名称>\n\n<本阶段的目标能力、包含与排除范围、前置依赖、完成信号及已知风险>\n\n## 各阶段对应的实施规格\n\n<已有实施规格路径，或候选实施规格名称、覆盖阶段与分组依据>\n\n## 待决定事项\n\n<已能说清楚但尚未拍板、会影响后续路线的关键决定；无则写“当前无”>\n\n## 待查明的问题\n\n<信息不足、尚不能准确定义的问题及影响范围；无则写“当前无”>\n\n## 排除范围\n\n<明确不属于本路线图的工作及原因>\n\n## 主要项目位置与依据\n\n<关键源码、配置、正式文档、已有实施规格及实测依据>\n"
+}

@@ -24,9 +24,9 @@ SETUP_PROJECT_SCRIPT = (
 SETUP_AGENTS_SCRIPT = (
     PLUGIN / "skills" / "setup-agents" / "scripts" / "setup_agents.py"
 )
-DOCUMENTATION_SCRIPT = (
-    PLUGIN / "skills" / "document-project" / "scripts" / "generate_project_document.py"
-)
+INTERNAL = PLUGIN / "internal"
+DOCUMENTATION_ROOT = INTERNAL / "document-project"
+DOCUMENTATION_SCRIPT = DOCUMENTATION_ROOT / "scripts" / "generate_project_document.py"
 
 REQUIRED_ENTRYPOINTS = (
     SETUP_PROJECT_SCRIPT,
@@ -37,8 +37,13 @@ REQUIRED_ENTRYPOINTS = (
     SETUP_PROJECT_SCRIPT.with_name("resolve_provider_queries.py"),
     PLUGIN / "scripts" / "template_catalog.py",
     PLUGIN / "scripts" / "project_integration.py",
-    PLUGIN / "skills" / "document-project" / "assets" / "change-archive.md",
-    PLUGIN / "skills" / "document-project" / "assets" / "system-guide.md",
+    INTERNAL / "manager" / "WORKFLOW.md",
+    INTERNAL / "closeout" / "WORKFLOW.md",
+    DOCUMENTATION_ROOT / "WORKFLOW.md",
+    DOCUMENTATION_ROOT / "assets" / "change-archive.md",
+    DOCUMENTATION_ROOT / "assets" / "roadmap.json",
+    DOCUMENTATION_ROOT / "assets" / "roadmap.md",
+    DOCUMENTATION_ROOT / "assets" / "system-guide.md",
     PLUGIN / "adapters" / "codex" / "runtime-adapter.md",
     PLUGIN / "adapters" / "antigravity" / "runtime-adapter.md",
 )

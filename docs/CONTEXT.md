@@ -23,21 +23,21 @@
 | 可靠迁移信号 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、工作流规则、Planner 技能 | 核对提出迁移是否有具体收益，以及迁移是否仍取得用户明确批准。 |
 | 执行任务迁移前提 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、工作流规则、协调规则、运行环境适配器 | 核对实施任务迁移是否满足全部条件。Feedback 的负责人转移按它自己的条件判断。 |
 | `base` | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | setup-project 技能或脚本、能力提供方指南、Planner 技能 | 核对它是否是直接提供的输入目录。 |
-| `root` | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | setup-project、Planner、document-project 技能或脚本、插件 README | 核对它是否已从输入解析为实际生效的目录。 |
-| `path` | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作记录规则、Planner、Explore、Reviewer、setup-project 或 document-project 技能和脚本 | 核对直接文件位置是否使用 `path`，以及非文件引用是否被误写为文件路径。 |
+| `root` | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | setup-project、Planner 技能与 document-project 流程或脚本、插件 README | 核对它是否已从输入解析为实际生效的目录。 |
+| `path` | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作记录规则、Planner、Explore、Reviewer、setup-project 技能与 document-project 流程和脚本 | 核对直接文件位置是否使用 `path`，以及非文件引用是否被误写为文件路径。 |
 | `reference` | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 核心规则、角色或支持技能、运行环境适配器、工作记录与报告模板 | 核对非文件引用能否按其类型定位，以及是否混用文件 `path` 或引入 `locator` 别名。 |
-| 显式发布文档目标 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、入口规则、工作流规则、document-project 技能、插件 README | 核对用户是否直接提供类型符合要求的项目内文件路径。由配置派生的输出按项目接入策略处理。 |
+| 显式发布文档目标 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、入口规则、工作流规则、document-project 流程、插件 README | 核对用户是否直接提供类型符合要求的项目内文件路径。由配置派生的输出按项目接入策略处理。 |
 | Project Integration | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作流规则、setup-project、角色技能、document-project、roadmap | 核对接入配置是否只提供接入信息，以及任务状态和动作授权是否另有依据。 |
 | 规范技能 / canonical Skill | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作流规则、setup-project 技能与生成器、能力提供方接入指南 | 核对技能身份能否按当前目录唯一定位，以及别名或内部工作单元是否被误作技能身份。 |
 | 技能加载策略 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作流规则、setup-project 技能、Planner、Explore、Executor、Reviewer 技能、能力提供方接入指南 | 核对实际使用方能否读取四种策略的条件，以及动作是否另有授权并满足技能前置。 |
-| Project Context | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | setup-project、document-project 技能与生成器、工作流规则 | 检查是否只保存跨任务使用的项目术语和约束。任务进度、接入配置和 Spec 按各自位置维护。 |
+| Project Context | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | setup-project、document-project 流程与生成器、工作流规则 | 检查是否只保存跨任务使用的项目术语和约束。任务进度、接入配置和 Spec 按各自位置维护。 |
 | Artifact | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、入口规则、工作流规则、验收规则、协调规则、工作记录规则、角色或支持技能、运行环境适配器 | 核对是否仍能查到原始事实、用户授权和实际流程状态。 |
 | Spec Artifact | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作流规则、协调规则、工作记录规则、Planner、Executor、Reviewer 技能、运行环境适配器 | 核对同一份已批准的项目实施规格是否仍是实施与评审基线。 |
 | 界面草稿 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作记录规则、入口规则、交互规则、协调规则、Planner、Explore 与 Roadmap 技能、验收规则、插件 README | 核对必要决定是否进入 Spec。检查草稿是否被误作独立批准状态或生产行为证据。 |
-| Roadmap | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、setup-project、roadmap、document-project 技能和脚本、插件 README | 只看项目路线图能否理解计划。核对是否把它当成实施授权、实施规格、任务状态或流转指令。 |
-| Spec 完成 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、工作流规则、工作记录规则、closeout 技能 | 核对是否到达合法完成状态，以及是否只在原规格内更新状态行。检查有无移动规格或另建完成记录。 |
+| Roadmap | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、setup-project、roadmap、document-project 流程和脚本、插件 README | 只看项目路线图能否理解计划。核对是否把它当成实施授权、实施规格、任务状态或流转指令。 |
+| Spec 完成 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、工作流规则、工作记录规则、closeout 流程 | 核对是否到达合法完成状态，以及是否只在原规格内更新状态行。检查有无移动规格或另建完成记录。 |
 | 探索决定记录 | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作记录规则、Explore 或 Planner 技能 | 核对记录是否只支持规划和恢复，以及有无被当成已批准规格或实施授权。 |
-| Execution Report | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作流规则、工作记录规则、Executor、Reviewer、document-project 技能 | 核对报告能否指回原始证据，以及评审判断是否仍由评审者作出。 |
+| Execution Report | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 工作流规则、工作记录规则、Executor、Reviewer、document-project 流程 | 核对报告能否指回原始证据，以及评审判断是否仍由评审者作出。 |
 | Review Artifact | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | 验收规则、工作记录规则、Reviewer 技能 | 核对是否保存独立评审判断和下一步，以及有无被实施报告替代。 |
 | Handoff | [术语定义](../plugins/sacha-orchestra/core/terminology-contract.md) | `PLUGIN_DESIGN.md`、入口规则、工作流规则、验收规则、协调规则、工作记录规则、角色或支持技能、运行环境适配器 | 核对是否只传递接手所需的信息，有无被当作流程节点、授权或完成证据。 |
 

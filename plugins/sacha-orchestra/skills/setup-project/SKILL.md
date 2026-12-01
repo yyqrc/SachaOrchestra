@@ -1,5 +1,6 @@
 ---
 name: setup-project
+disable-model-invocation: true
 description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用。普通开发、读取项目规则或缺少接入配置不自动触发；用户级代理配置由 setup-agents 处理。
 ---
 
@@ -24,7 +25,7 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
    - 首次 Spec storage root 默认 `docs/plan`。
    - 沿用已配置的 Spec base、Roadmap root 和 Project Documentation root。需要新增或改变位置时使用已明确的项目约定或用户决定。Setup 派生 `<spec-base>/plan` 和 `<spec-base>/CONTEXT.md`，原样保存 Roadmap root，并生成 `<YYYY-MM-DD>-<short-slug>-roadmap.md` 文件模式。
    - 外部 path 标记 `non-portable`；文件系统根无效。
-3. 模板目录可选。生成器校验 `profiles.json`，项目接入配置只保存其目录类型和路径。模板选择见 [`document-project`](../document-project/SKILL.md#动作顺序)。
+3. 模板目录可选。生成器校验 `profiles.json`，项目接入配置只保存其目录类型和路径。模板选择见 [`document-project`](../../internal/document-project/WORKFLOW.md#动作顺序)。
 4. 读取受管块，按归属标记保留适用项、刷新同源资源、合并新来源。替换来源不明的旧段须有用户明确指定的来源，并核对原始资源。旧 `SOURCE SHA-256` 随对应内容刷新移除。
 5. 刷新时让生成器复用已有配置，只提供本次需要更改的设置。必须整组提交的绑定列表保留原有的其他项。试运行取得 `delta` 和 `planned_delta_sha256` 后，在已有授权内将该值传给 `--confirmed-planned-delta-sha256` 写入。
 6. 计划变化时重新试运行。只有变化会影响权限、写入位置或实际行为，而且从已有配置、项目规则和用户决定中仍无法确定做法时，才询问需要用户决定的部分。

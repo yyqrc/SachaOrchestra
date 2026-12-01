@@ -27,7 +27,7 @@ DOCUMENT_SCRIPT = (
     ROOT
     / "plugins"
     / "sacha-orchestra"
-    / "skills"
+    / "internal"
     / "document-project"
     / "scripts"
     / "generate_project_document.py"

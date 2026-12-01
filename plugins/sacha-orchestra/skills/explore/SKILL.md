@@ -1,5 +1,6 @@
 ---
 name: explore
+disable-model-invocation: true
 description: 用户明确请求探索、讨论、解释或调查时使用。Planner 需要持续探索、比较候选或处理相互依赖的问题，或 Roadmap 缺会改变路线的事实或用户决定时也使用。Planner 自行处理局部核对和明确的决定。
 ---
 

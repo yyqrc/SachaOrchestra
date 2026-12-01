@@ -39,7 +39,7 @@
 
 ### 2.2 下游 Skill 读取
 
-需要安排正式步骤时，先读本节和第 3 节，再只按下表的路径定位并完整读取当前步骤的正式技能。领域技能加载策略、标记 Spec 完成和项目文档分别在需要时读第 2.1、5、6 节。实际请求或处理实施批准时才读第 4.1 节。确需判断或处理任务迁移时才读第 4.2 节。
+需要安排正式步骤时，先读本节和第 3 节，再按下表完整读取当前步骤的技能或内部流程。领域技能加载策略、标记 Spec 完成和项目文档分别在需要时读第 2.1、5、6 节。实际请求或处理实施批准时才读第 4.1 节。确需判断或处理任务迁移时才读第 4.2 节。
 
 | 路由目标 | 正式入口 |
 | --- | --- |
@@ -47,13 +47,13 @@
 | Explore | [explore/SKILL.md](../skills/explore/SKILL.md) |
 | Executor | [executor/SKILL.md](../skills/executor/SKILL.md) |
 | Reviewer | [reviewer/SKILL.md](../skills/reviewer/SKILL.md) |
-| Manager | [manager/SKILL.md](../skills/manager/SKILL.md) |
+| Manager | [协调流程](../internal/manager/WORKFLOW.md) |
 | Roadmap | [roadmap/SKILL.md](../skills/roadmap/SKILL.md) |
-| document-project | [document-project/SKILL.md](../skills/document-project/SKILL.md) |
-| closeout | [closeout/SKILL.md](../skills/closeout/SKILL.md) |
-| Feedback | [feedback/SKILL.md](../skills/feedback/SKILL.md) |
+| document-project | [项目文档流程](../internal/document-project/WORKFLOW.md) |
+| closeout | [标记完成和存档流程](../internal/closeout/WORKFLOW.md) |
+| Feedback | [sacha-feedback/SKILL.md](../skills/sacha-feedback/SKILL.md) |
 
-Human 显式调用上述 Skill 或 `setup-project`、`setup-agents` 时，Runtime 使用正式显式调用机制加载正文；显式可达不要求其进入初始隐式目录。
+Human 显式调用已发布的 Skill 时，Runtime 使用正式显式调用机制加载正文。Manager、closeout 和 document-project 由当前任务按上表直接读取；用户明确要求标记完成、存档或写项目文档时，由 `using-sacha` 进入对应内部流程。
 
 ## 3. 角色职责和启动条件
 
@@ -137,7 +137,7 @@ Roadmap 完成后，候选 Spec 已有明确目标、来源和后续使用方，
 
 ## 6. 项目文档
 
-用户明确调用 [`document-project`](../skills/document-project/SKILL.md) 时，直接使用当前请求作为技能输入。显式发布文档目标按[入口规则](intake-contract.md#41-用户明确调用)判断授权，再按该技能的参数和写入规则处理。其他请求继续遵循已确认的项目接入配置。Roadmap 调用该技能时，使用当前显式 Roadmap 请求和已形成的正文作为输入。
+用户明确要求写入项目文档时，直接使用当前请求作为 [`document-project`](../internal/document-project/WORKFLOW.md) 的输入。显式发布文档目标按[入口规则](intake-contract.md#41-用户明确调用)判断授权，再按项目文档流程的参数和写入规则处理。其他请求继续遵循已确认的项目接入配置。Roadmap 调用该流程时，使用当前显式 Roadmap 请求和已形成的正文作为输入。
 
 `on-request` 只响应明确的文档请求。项目配置为 `required-at-closeout`、本次唯一已批准的 Spec 已按第 5 节核实为“已完成”，且已有写入授权时，主任务才考虑自动存档。至少满足一项：
 

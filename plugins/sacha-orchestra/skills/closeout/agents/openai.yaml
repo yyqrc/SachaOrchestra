@@ -1,7 +1,0 @@
-interface:
-  display_name: "标记 Spec 完成"
-  short_description: "把当前实施规格标为已完成，也可以存档项目文档，或按顺序完成两项"
-  default_prompt: "使用 $sacha-orchestra:closeout 把当前 Spec 标为已完成。"
-
-policy:
-  allow_implicit_invocation: false

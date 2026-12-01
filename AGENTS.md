@@ -4,7 +4,7 @@
 
 ## 工作区与发布边界
 
-- 本仓库只发布 `plugins/sacha-orchestra`，以 Codex 与 Antigravity（反重力）为双优先运行环境。发布 root 内的 `plugin.json`（Antigravity 与开放标准）和 `.codex-plugin/plugin.json`（Codex）是两份部署清单。
+- 本仓库只发布 `plugins/sacha-orchestra`，以 Codex 与 Antigravity（反重力）为双优先运行环境。发布 root 内的 `plugin.json`（Antigravity 与开放标准）和 `.codex-plugin/plugin.json`（Codex）是两份部署清单。Codex 支持原生子代理派发；Antigravity 由主会话直接推进，独立评审按各自适配器办理。
 - 根 AGENTS.md、README.md、PLUGIN_DESIGN.md、EVOLUTION.md、.agents/skills/**、docs/** 与 tests/** 仅供开发维护使用；发布插件的运行语义与本地引用必须在发布 root 内完整可达。开发决定需要安装后使用时，写入插件内相应负责文件，不能以开发文档链接替代。
 - 全局授权、安全、用户改动保护和证据底线持续生效。以 GPT-6 Astra 为主要开发使用对象，按实际风险选择方法，避免重复确认、提前停止和无收益机制；不据模型能力放宽产品边界。
 
@@ -30,6 +30,7 @@
 | `plugins/sacha-orchestra/core/artifact-protocol.md` | 工作记录（Artifact）的生成条件、最小内容、Spec 完成、权威关系与恢复规则；术语定义归插件内术语合同 |
 | `plugins/sacha-orchestra/adapters/<runtime>/runtime-adapter.md` | 单一运行环境的传输、自动模型和强度选择、精确调用参数、回退、恢复与验证映射；Codex 的 CBC、Gemini 调用由同目录 `external-agents.md` 负责；不得反向定义决策关口或就绪条件 |
 | `plugins/sacha-orchestra/skills/*` | 不绑定具体运行环境的节点职责、局部工作流与边界；不增加流程节点，不复制核心合同判断或适配器参数 |
+| `plugins/sacha-orchestra/internal/*` | 由现有入口按路径读取的协调、收尾和项目文档流程及其资源，不进入宿主的技能发现目录 |
 
 ## 按任务读取
 
@@ -56,7 +57,7 @@
 ## 内容归属与同步
 
 - 按本文件的入口表定位负责文件。每项事实只在负责文件完整定义。使用方保留链接和本处需要的说明。顶层设计给出全流程，工作流合同决定流转，其他核心合同各自负责相应判断。技能说明本角色的做法，适配器说明如何调用宿主。
-- 顶层设计画出 Manager 的完整协调过程。按工作流合同进入和返回，按协调合同评估工作、安排依赖并决定何时派发。Manager 技能执行这些规则，适配器组装宿主参数。遇到重复定义时，删除越过职责的副本。
+- 顶层设计画出 Manager 的完整协调过程。按工作流合同进入和返回，按协调合同评估工作、安排依赖并选择适配器支持的执行方式。Manager 内部流程执行这些规则，适配器组装宿主参数。遇到重复定义时，删除越过职责的副本。
 - Codex 型号、强度、创建参数和回退只在 Codex 适配器维护；其他现行文档不复制型号表。参数说明由负责文件和实际使用方核对，行为声明按下节取证，不做逐型号或参数组合的文字测试。
 - 角色技能保留职责、流程和禁止边界；控制或支持技能只能实现顶层设计已声明的功能，主流程外技能说明功能与副作用。局部迭代是否越过既有职责，按上节判断。
 - 单任务决定留在本任务记录，不为对称新增字段、状态或术语分类。
@@ -73,14 +74,14 @@
 | 改动 | 核对与验证 |
 | --- | --- |
 | 开发文档、核心合同、适配器或技能纯正文 | 核对负责位置、实际使用方、语义和链接，用 cprobe 检查本次差异。仅有正文变化时采用本行检查 |
-| 技能前置元数据或 agents/openai.yaml | 对受影响技能运行 quick_validate.py；不以结构结果代替语义 |
+| 技能前置元数据或 agents/openai.yaml | 对受影响技能运行 `scripts/validate_skill.py`；不以结构结果代替语义 |
 | 部署清单、技能目录、代理元数据、MCP/应用、资源或打包路径 | 核对部署身份、实际使用方、元数据与打包路径；声明自包含时另核对发布 root 与新增或修改的引用 |
 | 生产脚本、解析器、生成器或机器数据接口 | 在隔离临时目录用最小测试调用真实入口，核对生成状态可解析。按实际风险核对成功、失败、文件副作用、重复执行、恢复和禁止行为。改动横跨完整测试面时才运行全量测试 |
 | 触发、流转、派发、返回或宿主调用语义 | 修复已观察到的行为问题、变更带来需要提前验证的高风险后果，或用户明确要求运行验收时，运行对应真实场景。其他情况核对源码和实际使用方 |
 
 ```powershell
 python -B -m unittest discover -s tests -p 'test_*.py'
-& <validator-python> -B <skill-creator>/scripts/quick_validate.py <affected-skill-root>
+python -B scripts/validate_skill.py <affected-skill-root>
 cprobe summary <affected-path-or-directory> --json
 ```
 

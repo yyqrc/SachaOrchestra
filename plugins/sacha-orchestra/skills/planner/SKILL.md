@@ -1,5 +1,6 @@
 ---
 name: planner
+disable-model-invocation: true
 description: 用户明确要求规划，或工作流需要确定关键方案、范围、验收或完整实施规格时使用。把事实和决定写成可执行的方案与验收要求。
 ---
 

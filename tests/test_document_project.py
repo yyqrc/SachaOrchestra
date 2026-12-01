@@ -145,7 +145,7 @@ class DocumentProjectTests(ProjectTestCase):
         entry_paths = (
             "scripts/template_catalog.py",
             "skills/setup-project/scripts/generate_project_integration.py",
-            "skills/document-project/scripts/generate_project_document.py",
+            "internal/document-project/scripts/generate_project_document.py",
             "scripts/project_integration.py",
         )
         for relative in entry_paths:

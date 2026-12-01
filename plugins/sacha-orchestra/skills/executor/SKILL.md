@@ -1,5 +1,6 @@
 ---
 name: executor
+disable-model-invocation: true
 description: 用户直接调用 Executor，或工作流已安排正式实施且具备所需决定和授权时使用。普通开发可在当前任务直接完成，不因请求修改就自动切换角色；探索、规划和评审不授予实施权限。
 ---
 

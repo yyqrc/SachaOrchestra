@@ -83,7 +83,7 @@ Planner 读取决定记录形成 Spec 并沿用已确认术语。项目上下文
 一个事实只写一次。Spec 按第 2.1 节保存项目内容。工作流中的目标、范围、验收与交接信息引用 Spec 对应位置。Review Artifact 引用 Baseline、Execution Report 与原始证据，不得另行定义 `delta`。按[交互规则](human-interaction-contract.md#2-信息顺序与可见性)向用户直接交付审阅重点和本轮最终建议。
 长度按风险和恢复需要自适应，不为格式拆文件。各 Artifact 的失败、未验证、授权、风险、证据与进入条件只由其直接消费者和本协议的内容边界决定，不得因压缩丢失，也不得为形式完整复制到无消费者的 Artifact。
 
-Execution Report 保存在 Spec 或任务约定的 Artifact 位置。收尾时的项目文档由[工作流规则](workflow-contract.md#6-项目文档)与 [`document-project`](../skills/document-project/SKILL.md)处理候选和授权，目标位置由 Project Integration 决定。
+Execution Report 保存在 Spec 或任务约定的 Artifact 位置。收尾时的项目文档由[工作流规则](workflow-contract.md#6-项目文档)与 [`document-project`](../internal/document-project/WORKFLOW.md)处理候选和授权，目标位置由 Project Integration 决定。
 
 ## 3. Spec 完成
 

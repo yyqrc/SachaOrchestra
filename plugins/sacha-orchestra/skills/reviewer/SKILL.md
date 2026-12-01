@@ -1,5 +1,6 @@
 ---
 name: reviewer
+disable-model-invocation: true
 description: 用户直接调用 Reviewer，或工作流需要独立评审正式方案、实施结果或其修订时使用。参加过当前方案或实施的代理只做自检。
 ---
 

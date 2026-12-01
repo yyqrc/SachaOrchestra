@@ -1,7 +1,0 @@
-interface:
-  display_name: "Sacha Orchestra Document Project（项目文档）"
-  short_description: "按项目模板新建或更新文档，并核对目标文件、授权和写入结果"
-  default_prompt: "使用 $sacha-orchestra:document-project 按项目模板新建或更新这份文档。"
-
-policy:
-  allow_implicit_invocation: false

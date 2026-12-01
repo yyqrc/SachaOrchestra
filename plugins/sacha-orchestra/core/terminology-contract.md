@@ -22,7 +22,7 @@
 | `root` | 从 `base`、配置或发现结果解析、派生并实际生效的目录；不得代指任意输入目录。 |
 | `path` | 文件或目录在文件系统中的位置；用于可直接读取、写入或解析的文件系统目标。 |
 | `reference` | 非文件形式的证据、负责位置、运行环境标识或间接指向；不得代替本应明确的文件 `path`，也不得另建 `locator` 作为同义术语。 |
-| 显式发布文档目标 | 用户在明确的 `document-project` 请求中直接提供项目 `root` 内的 Markdown `path`，且文档类型为 `change-archive` 或 `system-guide`；不包括 Roadmap、Project Context、目录或 `root`，也不包括由项目接入（Project Integration）派生的目标。该术语只标识输入类别，授权、流转和写入动作仍归相应负责文件。 |
+| 显式发布文档目标 | 用户在明确的项目文档写入请求中直接提供项目 `root` 内的 Markdown `path`，且文档类型为 `change-archive` 或 `system-guide`；不包括 Roadmap、Project Context、目录或 `root`，也不包括由项目接入（Project Integration）派生的目标。该术语只标识输入类别，授权、流转和写入动作仍归相应负责文件。 |
 | Project Integration（项目接入配置） | 保存项目已确认规则入口、技能加载策略和相关文档位置等接入信息的配置，供角色定位项目约束与能力；不保存任务进度，也不替代具体动作授权。配置生成与更新由 setup-project 负责。 |
 | 规范技能（canonical Skill） | 以当前运行环境技能目录中的 `name`、`description` 和 `path` 确定的唯一技能身份；不是别名、能力编号或技能内部工作单元。选择与加载规则由工作流规则和 setup-project 负责。 |
 | 技能加载策略 | 项目接入中为规范技能确认的加载条件；只决定何时读取并采用技能，不表示已经获得授权、满足前置条件或执行动作。 |

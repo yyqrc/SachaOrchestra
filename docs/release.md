@@ -23,7 +23,7 @@
 python -B scripts/release.py prepare --version <version> --candidate-path <path> [--candidate-path <path> ...]
 ```
 
-prepare 按暂存文件选择检查并导出隔离快照，它不自动复用过去测试结果。两份部署清单与 Codex 本地市场入口由发布一致性检查核对；适配器正文按负责位置、使用方、语义和链接检查。缺少依赖时不得借验证自动安装。
+prepare 按暂存文件选择检查并导出隔离快照，它不自动复用过去测试结果。两份部署清单与 Codex 本地市场入口由发布一致性检查核对。技能元数据使用仓库内 `scripts/validate_skill.py`（依赖 PyYAML），支持 Antigravity 的 `disable-model-invocation: true`。适配器正文按负责位置、使用方、语义和链接检查。缺少依赖时不得借验证自动安装。
 
 ## 提交与发布
 

@@ -30,7 +30,7 @@
 | [验收规则](plugins/sacha-orchestra/core/assurance-contract.md) | 验收基线、由谁执行验收或提供条件、评审结论与复评 | 何时启动独立评审、实施方法、工具调用 |
 | [协调规则](plugins/sacha-orchestra/core/coordination-contract.md) | 怎样拆分和安排工作、判断何时派发和等待、只保留一个写入者、移交责任和避免重复处理 | 何时启动协调、角色职责、模型和工具参数 |
 | [工作记录规则](plugins/sacha-orchestra/core/artifact-protocol.md) | 何时记、最少记什么、如何标记 Spec 完成、采用什么依据及如何恢复 | 流程、保存路径、项目原始事实和共享术语的定义 |
-| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/external-agents.md) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md) | 两个优先运行环境的发现、交互、子代理派发、模型选择、独立任务迁移与反馈、恢复和取证映射；Codex 的 CBC、Gemini 调用在外部 Agent 调用说明中维护 | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
+| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/external-agents.md) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md) | 各宿主的发现、交互、独立任务、恢复和取证。Codex 负责本机子代理派发和逐次选模，CBC、Gemini 调用见其外部 Agent 说明；Antigravity 采用主会话直接执行，正式独立评审沿用授权内的本机 Codex CLI 或新的独立顶层会话 | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
 
 技能内的 `scripts`、`assets`、`references` 只实现该技能已声明的能力。Codex 与 Antigravity 共用 Core 和技能，各自的调用与能力缺口由适配器负责。发布 root 内只保留开放标准 `plugin.json` 与 Codex `.codex-plugin/plugin.json` 两份部署清单；部署与市场清单只保存版本、部署身份和插件入口。
 
@@ -39,10 +39,10 @@
 - `using-sacha` 是默认入口，按[入口规则](plugins/sacha-orchestra/core/intake-contract.md)判断直接处理、按需探索或规划、恢复已有工作。只问实际缺少的决定或授权。
 - 可明确调用规划 `planner`、实施 `executor`、评审 `reviewer` 和只读探索 `explore`。各入口按本次请求的范围工作。
 - `roadmap` 是独立的路线图入口。按需探索并补齐事实和决定，再由 `document-project` 写入项目配置指定的位置。何时推荐另开规划任务见[工作流规则](plugins/sacha-orchestra/core/workflow-contract.md#4-生命周期与-human-路由)。
-- `document-project` 处理用户的[显式文档请求](plugins/sacha-orchestra/core/intake-contract.md#4-入口决定)和符合项目配置的[自动存档](plugins/sacha-orchestra/core/workflow-contract.md#6-项目文档)。
-- `closeout` 处理把 Spec 标为已完成、存档或同时执行两项的明确请求。组合请求先标记完成，再存档。
-- `manager` 只由主任务按协调启动条件调用。
-- `feedback` 只由用户在另一个真实任务手动调用。按[入口规则](plugins/sacha-orchestra/core/intake-contract.md#4-入口决定)核对授权，按[协调规则](plugins/sacha-orchestra/core/coordination-contract.md#6-完成返回与偏差)把反馈交给唯一的处理任务。
+- `using-sacha` 把用户的[显式文档请求](plugins/sacha-orchestra/core/intake-contract.md#4-入口决定)直接交给内部 `document-project` 流程。符合项目配置的[自动存档](plugins/sacha-orchestra/core/workflow-contract.md#6-项目文档)也由该流程处理。
+- `using-sacha` 把标记 Spec 完成、存档或组合请求直接交给内部 `closeout` 流程。组合请求先标记完成，再存档。
+- 内部 `manager` 流程只由主任务按协调启动条件读取。
+- `sacha-feedback` 只由用户在另一个真实任务手动调用。按[入口规则](plugins/sacha-orchestra/core/intake-contract.md#4-入口决定)核对授权，按[协调规则](plugins/sacha-orchestra/core/coordination-contract.md#6-完成返回与偏差)把反馈交给唯一的处理任务。
 - `setup-project` 和 `setup-agents` 只在用户明确要求时配置项目接入和代理。
 
 ## 3. 日常工作流程
@@ -93,7 +93,7 @@ flowchart TD
 
 - 总图展示日常主线。各项动作的完整条件以负责规则、协调图和迁移图为准。只有满足下一步所需的事实和授权才继续。
 - 主任务协调后回到发起协调的步骤，任务负责人不变。迁移、变更负责人或确需恢复时才交付接手者需要的信息。交接信息本身不改变任务状态。
-- 只有主任务能派发工作，且只派给直接子代理。子代理可交换与各自任务有关的事实。需要改变依赖、拆分或调度时，交回主任务。任务迁移完成后，接手任务负责派发。
+- 在支持派发的宿主中，只有主任务能派发工作，且只派给直接子代理。子代理可交换与各自任务有关的事实。需要改变依赖、拆分或调度时，交回主任务。任务迁移完成后，由接手任务按其宿主能力调度。
 - 主任务负责方案、跨项协调、核对授权、处理冲突、集成和最后验收。可以委派独立的实施、集成和验证，也可以直接做委派成本更高的短小改动。怎样拆分和复用见协调规则，模型选择见适配器。
 - 只有实际需要统一安排依赖、并发写入或工作归属时才启动协调。单个独立任务由主任务直接管理。普通顺序步骤、多个想法和理论上可以拆分的工作，都无须先试着拆分。
 - 用户显式调用反馈时，来源任务可在限定范围内调查。查找目标、复用授权和移交按协调规则及适配器处理，无须套用执行迁移前提。目标接管后按普通任务从入口重新判断。
@@ -103,13 +103,13 @@ flowchart TD
 
 ### 怎样协调多项工作
 
-下图也适用于主任务直接管理一个委派单元。执行、派发和接收结果所需的检查随动作完成。依赖、复用及结果返回见[协调规则](plugins/sacha-orchestra/core/coordination-contract.md)，查询进度和核实停写见当前适配器。
+下图也适用于主任务直接管理一个委派单元。Antigravity 走图中的主任务执行路线，正式独立评审按适配器另行安排。执行、派发和接收结果所需的检查随动作完成。依赖、复用及结果返回见[协调规则](plugins/sacha-orchestra/core/coordination-contract.md)，查询进度和核实停写见当前适配器。
 
 ```mermaid
 flowchart TD
     C_START["当前目标、授权与完成条件"] --> C_ARRANGE["安排当前工作：按依赖、归属与实际收益选择执行方式"]
     C_ARRANGE -->|适合本地完成| C_LOCAL["主任务执行"]
-    C_ARRANGE -->|委派有实际收益| C_DISPATCH["派发：核对输入、授权、负责人和完成条件<br/>按协调规则复用或新建直接子代理"]
+    C_ARRANGE -->|宿主支持派发且委派有实际收益| C_DISPATCH["派发：核对输入、授权、负责人和完成条件<br/>按协调规则复用或新建直接子代理"]
     C_ARRANGE -->|缺少必要前提| C_CONVERGE["补齐事实、明确接口或合并相互依赖的工作"]
     C_DISPATCH -->|输入或依赖不足，暂不启动| C_CONVERGE
     C_CONVERGE -->|可补齐| C_ARRANGE
@@ -172,21 +172,21 @@ flowchart TD
 
 角色技能只保留各自所需的输入、做法、交付和边界。工作流负责步骤衔接，协调规则负责派发条件，工作记录和验收规则负责材料及证据。职责调整按[项目开发规则](AGENTS.md#开发改动与决定)处理。
 
-## 5. 其他技能
+## 5. 其他技能与内部流程
 
-第 4 节列出三个主要角色，下表列出其余技能。新增技能前，先在对应表中明确用途和职责。
+第 4 节列出三个主要角色，下表列出其余技能与内部流程。新增技能前，先在对应表中明确用途和职责。
 
-| 用途 | 技能标识 | 职责 | 工作步骤 | 使用条件和影响 |
+| 用途 | 技能或流程入口 | 职责 | 工作步骤 | 使用条件和影响 |
 | --- | --- | --- | --- | --- |
 | 默认入口 | `using-sacha` | 判断直接处理、按需探索或规划、恢复现有工作 | 先核对当前请求和已有授权。只问确实缺少的决定或授权，再按工作流继续 | 不拆分、派发、实施、验收或扩大授权 |
 | 只读探索 | `explore` | 通过脑暴、方案质询或调查比较，明确会改变方案的事实与取舍 | 按当前问题组合做法。有独立视角且能影响方案时，主任务组织双向质询，核对简化依据和必须保留的约束。按需记录决定或提供界面草稿 | 用户可直接调用，规划和路线图也可按需调用。项目产品和外部状态保持只读 |
 | 项目路线图 | `roadmap` | 编写可独立使用的路线图，说明目标、现状、阶段、依赖、完成信号、对应 Spec、范围和未决事项 | 沿用项目事实，必要时探索。正文由 `document-project` 写入并回读 | 只写配置的路线图目录。路线图本身不授权实施、创建 Spec 或另开任务 |
-| 内部协调 | `manager` | 为主任务安排依赖、执行方式和结果接收 | 按协调规则本地处理、串行执行或派发，收到必需结果后交回原步骤 | 仅由主任务按工作流调用 |
-| 插件反馈 | `feedback` | 在另一个任务查明反馈，并交给唯一的处理任务 | 按适配器查找和移交，先用已有授权和任务引用 | 目标任务按自身请求核对写入和外部动作授权 |
-| 标记完成和存档 | `closeout` | 处理把 Spec 标为完成或存档的明确请求 | 组合请求先标记完成，再交 `document-project` 写入存档，分别报告结果 | 改动限于当前 Spec 的状态或本次存档，不移动 Spec 或创建 `docs/done` |
-| 项目文档 | `document-project` | 处理明确的文档请求和符合条件的自动存档 | 按已有授权选择目标及模板，写入后回读 | 写入范围随文档类型确定。不代写路线内容或 Spec，也不启动主要角色 |
+| 内部协调 | [manager](plugins/sacha-orchestra/internal/manager/WORKFLOW.md) | 为主任务安排依赖、执行方式和结果接收 | 按协调规则及当前适配器直接推进或派发，收到必需结果后交回原步骤 | 仅由主任务按工作流读取 |
+| 插件反馈 | `sacha-feedback` | 在另一个任务查明反馈，并交给唯一的处理任务 | 按适配器查找和移交，先用已有授权和任务引用 | 目标任务按自身请求核对写入和外部动作授权 |
+| 标记完成和存档 | [closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md) | 处理把 Spec 标为完成或存档的明确请求 | 组合请求先标记完成，再交 `document-project` 写入存档，分别报告结果 | 改动限于当前 Spec 的状态或本次存档，不移动 Spec 或创建 `docs/done` |
+| 项目文档 | [document-project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 处理明确的文档请求和符合条件的自动存档 | 按已有授权选择目标及模板，写入后回读 | 写入范围随文档类型确定。不代写路线内容或 Spec，也不启动主要角色 |
 | 项目接入 | `setup-project` | 配置项目规则、技能加载和文档位置 | 沿用已有设置。试运行得到改动摘要，再按已有授权写入和核验 | 只写获准的项目配置 |
-| 代理配置 | `setup-agents` | 为用户选定的受支持工具创建、更新或核对 Sacha 管理的代理配置 | 配置时核实外部工具的角色发现，保存后续派发使用的配置。已有授权且目标明确时直接写入，按需试运行 | 只管理 Sacha 的用户配置。后续派发直接使用已保存配置，调用结果决定当前会话是否可用 |
+| 代理配置 | `setup-agents` | 为用户选定的受支持工具创建、更新或核对 Sacha 管理的代理配置 | 配置 Codex 能力代理，或核实 Codex 通过 ACP 调用 Antigravity 所需的角色与连接。已有授权且目标明确时直接写入，按需试运行 | 只管理 Sacha 的用户配置。实际能力以宿主调用结果为准 |
 | 大胆建议 | [crazy](plugins/sacha-orchestra/skills/crazy/SKILL.md) | 提出大胆的方向和方案 | 围绕当前目标发散建议 | 独立的一句话技能，只提供建议，不执行方案 |
 | 复述理解 | [mirror](plugins/sacha-orchestra/skills/mirror/SKILL.md) | 复述对用户目标和问题的理解 | 用自己的话说明当前理解 | 独立的一句话技能，交付复述 |
 | 理清表达 | [talking](plugins/sacha-orchestra/skills/talking/SKILL.md) | 帮助用户准确表达想法 | 补齐描述想法所需的词汇和表达 | 独立的一句话技能，交付清晰表达 |
