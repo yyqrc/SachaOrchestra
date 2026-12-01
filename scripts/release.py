@@ -25,11 +25,8 @@ from typing import Iterator
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "sacha-orchestra"
 DEPLOYMENT_MANIFESTS = {
-    "plugin.json",
     ".agents/plugins/marketplace.json",
-    ".claude-plugin/marketplace.json",
     "plugins/sacha-orchestra/plugin.json",
-    "plugins/sacha-orchestra/.claude-plugin/plugin.json",
     "plugins/sacha-orchestra/.codex-plugin/plugin.json",
 }
 PRODUCTION_TESTED_MARKDOWN = {
@@ -39,17 +36,6 @@ PRODUCTION_TESTED_MARKDOWN = {
     "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-explorer/agent.md",
     "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-reviewer/agent.md",
 }
-DSH_COMPANION_ROOT = "integrations/dsh/sacha-companion/"
-DSH_COMPANION_VALIDATOR = "tests/validate_dsh_companion.py"
-DSH_RETIRED_ROOTS = (
-    "integrations/dsh/sacha-visualizer/",
-    "integrations/dsh/sacha-subagents/",
-)
-DSH_RETIRED_TEST_PATHS = (
-    "tests/test_dsh_subagents.py",
-    "tests/validate_dsh_subagents.py",
-    "tests/validate_dsh_visualizer.py",
-)
 
 
 class ReleaseError(RuntimeError):
@@ -221,11 +207,13 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             "plugins/sacha-orchestra/skills/setup-project/scripts/",
             "tests/test_setup_project.py",
             "tests/project_test_support.py",
+            "plugins/sacha-orchestra/scripts/project_integration.py",
         ), "tests.test_setup_project"),
         ((
             "plugins/sacha-orchestra/skills/document-project/scripts/",
             "tests/test_document_project.py",
             "tests/project_test_support.py",
+            "plugins/sacha-orchestra/scripts/project_integration.py",
         ), "tests.test_document_project"),
         ((
             "plugins/sacha-orchestra/skills/document-project/assets/project-context.json",
@@ -245,9 +233,11 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/",
             "tests/test_cbc_acp.py",
         ), "tests.test_cbc_acp"),
-        (("plugins/sacha-orchestra/skills/setup-project/scripts/resolve_provider_queries.py", "tests/test_skill_loading.py"), "tests.test_skill_loading"),
-        ((DSH_COMPANION_VALIDATOR,), "tests.test_release"),
-        ((DSH_COMPANION_ROOT, "tests/test_dsh_companion.py", *DSH_RETIRED_TEST_PATHS), "tests.test_dsh_companion"),
+        ((
+            "plugins/sacha-orchestra/skills/setup-project/scripts/resolve_provider_queries.py",
+            "plugins/sacha-orchestra/scripts/project_integration.py",
+            "tests/test_skill_loading.py",
+        ), "tests.test_skill_loading"),
         (
             (
                 "tests/test_runtime_scenario_verifiers.py",
@@ -271,7 +261,6 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             ("tests/test_agy_acp.py", "tests.test_agy_acp"),
             ("tests/test_cbc_acp.py", "tests.test_cbc_acp"),
             ("tests/test_skill_loading.py", "tests.test_skill_loading"),
-            ("tests/test_dsh_companion.py", "tests.test_dsh_companion"),
             ("tests/test_runtime_scenario_verifiers.py", "tests.test_runtime_scenario_verifiers"),
         )
         if test_path in deleted_paths
@@ -288,14 +277,6 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
         and not path.endswith("/agents/openai.yaml")
     ]
     for path in machine_paths:
-        if (
-            path.startswith(DSH_COMPANION_ROOT)
-            or any(path.startswith(prefix) for prefix in DSH_RETIRED_ROOTS)
-            or path in DSH_RETIRED_TEST_PATHS
-        ):
-            if "tests.test_dsh_companion" not in deleted_modules:
-                modules.add("tests.test_dsh_companion")
-            continue
         matched = False
         for prefixes, module in mappings:
             if any(path == prefix or path.startswith(prefix) for prefix in prefixes):
@@ -334,13 +315,6 @@ def validation_commands(
         (python, "-B", "-m", "unittest", module)
         for module in narrow_test_modules(staged, deleted_paths)
     )
-    if any(
-        path.startswith(DSH_COMPANION_ROOT)
-        or any(path.startswith(prefix) for prefix in DSH_RETIRED_ROOTS)
-        or path in DSH_RETIRED_TEST_PATHS
-        for path in staged
-    ) and DSH_COMPANION_VALIDATOR not in deleted_paths:
-        commands.append((python, "-B", DSH_COMPANION_VALIDATOR))
     skill_roots = changed_skill_metadata_roots(staged, deltas, root)
     skill_validator = creator_script("skill-creator", "quick_validate.py") if skill_roots else None
     commands.extend(

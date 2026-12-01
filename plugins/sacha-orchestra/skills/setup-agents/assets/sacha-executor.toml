@@ -1,6 +1,6 @@
 # managed-by: sacha-orchestra/setup-agents
-# source: assets/sacha-executer.toml
-name = "sacha_executer"
+# source: assets/sacha-executor.toml
+name = "sacha_executor"
 description = "承载输入自足且已获授权的实施与验证单元；模型和推理强度由每次派发决定。"
 
 developer_instructions = """

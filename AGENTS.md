@@ -4,7 +4,7 @@
 
 ## 工作区与发布边界
 
-- 本仓库只发布 `plugins/sacha-orchestra`，三个部署清单均以它为发布 `root`。独立构建、安装的 DSH 配套包在 `integrations/dsh/sacha-companion`，不进入插件市场或主插件发布范围。
+- 本仓库只发布 `plugins/sacha-orchestra`，以 Codex 与 Antigravity（反重力）为双优先运行环境。发布 root 内的 `plugin.json`（Antigravity 与开放标准）和 `.codex-plugin/plugin.json`（Codex）是两份部署清单。
 - 根 AGENTS.md、README.md、PLUGIN_DESIGN.md、EVOLUTION.md、.agents/skills/**、docs/** 与 tests/** 仅供开发维护使用；发布插件的运行语义与本地引用必须在发布 root 内完整可达。开发决定需要安装后使用时，写入插件内相应负责文件，不能以开发文档链接替代。
 - 全局授权、安全、用户改动保护和证据底线持续生效。以 GPT-6 Astra 为主要开发使用对象，按实际风险选择方法，避免重复确认、提前停止和无收益机制；不据模型能力放宽产品边界。
 
@@ -17,8 +17,8 @@
 | `docs/CONTEXT.md` | 开发文档侧提炼术语与规则的统一入口，定义多个开发文档共用的开发专用术语，也可收录其他仅供开发、维护或评审使用的术语；保存插件内共享术语的定义链接、使用方和核验方法；`PLUGIN_DESIGN.md` 引用它，发布插件不读取它 |
 | `docs/release.md` | 用户明确要求快速发版、普通发版或安装时读取的开发期操作指南；机械执行仍由 `scripts/release.py` 负责 |
 | `EVOLUTION.md` | 当前发布版本、待发布范围、破坏性变更边界、成熟度与长期方向。Git 标签标记已发布版本。现行流程、实施授权和历次工作记录各有自己的来源 |
-| 三个部署清单 | 当前源码版本与部署接口元数据。根 `plugin.json` 使用 Agent Plugins 开放标准，供 DSH 加载 |
-| `.agents/plugins/marketplace.json`、`.claude-plugin/marketplace.json` | 各运行环境的仓库本地市场入口；只保存部署路径，不定义流程语义 |
+| `plugins/sacha-orchestra/plugin.json`、`plugins/sacha-orchestra/.codex-plugin/plugin.json` | 当前源码版本与部署接口元数据；前者使用 Agent Plugins 开放标准，供 Antigravity 加载，后者供 Codex 加载 |
+| `.agents/plugins/marketplace.json` | Codex 的仓库本地市场入口；只保存部署路径，不定义流程语义 |
 | `plugins/sacha-orchestra/core/intake-contract.md` | 工作方式、入口判断、已有授权及确需补齐的决定 |
 | `plugins/sacha-orchestra/core/terminology-contract.md` | 负责定义多个发布插件使用、且不属于单一运行环境的共享术语；完整定义只在此维护，`docs/CONTEXT.md` 保留对应引用 |
 | `PLUGIN_DESIGN.md` | 与本文件并列的插件开发和评审顶层设计：完整流程骨架、角色和技能职责、核心合同归属及自上而下的修改顺序；不随插件发布，也不是安装后的依赖 |
@@ -29,7 +29,6 @@
 | `plugins/sacha-orchestra/core/coordination-contract.md` | 负责定义 Manager 的评估、拆分、依赖、就绪判定、流转要求、派发与返回、身份与去重及偏差处理 |
 | `plugins/sacha-orchestra/core/artifact-protocol.md` | 工作记录（Artifact）的生成条件、最小内容、Spec 完成、权威关系与恢复规则；术语定义归插件内术语合同 |
 | `plugins/sacha-orchestra/adapters/<runtime>/runtime-adapter.md` | 单一运行环境的传输、自动模型和强度选择、精确调用参数、回退、恢复与验证映射；Codex 的 CBC、Gemini 调用由同目录 `external-agents.md` 负责；不得反向定义决策关口或就绪条件 |
-| `integrations/dsh/sacha-companion` | 唯一 DSH 配套包。按任务阶段管理主会话可用的工具，支持查询、解锁和恢复，提供可接收后续指令的子代理工具。负责服务端状态接口、客户端面板和构建，只显示现有任务、角色和已提交事实。入口、决策关口、就绪判定、授权、调度、评审、完成和发布插件的运行规则仍归各自负责文件 |
 | `plugins/sacha-orchestra/skills/*` | 不绑定具体运行环境的节点职责、局部工作流与边界；不增加流程节点，不复制核心合同判断或适配器参数 |
 
 ## 按任务读取
@@ -50,6 +49,7 @@
 - 只调整既有职责内的做法、需要读取的事实或文字表达时，在负责文件中修改。顶层设计只随它负责的内容变化而更新。
 - 默认使用现有通用流程。新增特殊路线须先说明真实失败、现有流程的缺口、拟新增节点或连线及影响；不增加隐藏旁路、第二套状态或生命周期。新增 Hook、MCP、应用、外部服务或权限字段仍需明确批准。Hook 只准备获准环境，入口、授权和恢复仍按各自规则处理。
 - 优先补强已有内容。新增规则、抽象、工作记录、字段、模板或校验器前，说明它解决的真实问题或显著重复成本。确认唯一负责位置、实际使用方、会改变的判断和失效条件。记录支撑决定的事实即可，禁止为此强制增加表单或重复确认。交付前核对依据和相邻边界，依据变化时修正受影响内容。产品范围以用户目标为准。
+- 在 `plugins/sacha-orchestra/core/` 新增条文前，先核对能否在负责文件原位合并或替换既有条文。单次偶发误操作按现有规则纠正，不为此追加重复的免责段落。面向 GPT 的表达引导受保护，不得仅为缩短文本而删除或削弱。
 - 脆弱且反复执行的机械步骤使用脚本并验证真实入口；需要用户或环境选择的稳定参数放入现有配置，无需调整的实现常量保留在代码。不要仅因步骤多就新增包装层或配置。
 - 项目接入、领域知识和特定命令归使用项目或领域技能；核心合同不收项目特例。目标项目的方案与交付物应在不依赖 Sacha 内部角色、Gate 或 Handoff 叙述时仍可理解和执行。
 

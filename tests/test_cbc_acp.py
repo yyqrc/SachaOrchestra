@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -17,8 +18,206 @@ cbc = importlib.util.module_from_spec(SPEC)
 with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
     SPEC.loader.exec_module(cbc)
 
+DEFAULT_MODEL = "test-default-model"
+
 
 class CodeBuddyDispatchTests(unittest.TestCase):
+    def setUp(self):
+        config_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(config_dir.cleanup)
+        self.codex_home = Path(config_dir.name).resolve()
+        self.config = self.codex_home / "sacha-cbc.json"
+        self.enterContext(patch.dict(cbc.os.environ, {
+            "CODEX_HOME": str(self.codex_home), "SACHA_CBC_CONFIG": "",
+            "SACHA_CBC_MODEL": DEFAULT_MODEL, "SACHA_CBC_ENTRY": "",
+        }))
+
+    def invoke(self, cwd, *extra, client_module=cbc):
+        argv = [client_module.__file__, "--cwd", str(cwd), "--agent", "sacha-reviewer", *extra]
+        out = io.StringIO()
+        fake = Path(__file__).with_name("test_agy_acp.py")
+        command = [sys.executable, "-B", str(fake), "--fake-agent"]
+        with patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+                patch.object(client_module, "launcher", return_value=command) as launch:
+            code = client_module.main()
+        return code, json.loads(out.getvalue()), launch
+
+    def test_source_and_cache_share_user_level_config(self):
+        plugin = SCRIPT.parents[3]
+        cache = self.codex_home / "plugins" / "cache" / plugin.name
+        shutil.copytree(plugin, cache)
+        cached_script = cache / SCRIPT.relative_to(plugin)
+        cached_spec = importlib.util.spec_from_file_location("cached_cbc_acp", cached_script)
+        cached_cbc = importlib.util.module_from_spec(cached_spec)
+        cached_spec.loader.exec_module(cached_cbc)
+
+        content = b'{"model": "shared-model"}'
+        self.config.write_bytes(content)
+        expected_files = {path.relative_to(cache) for path in cache.rglob("*") if path.is_file()}
+        with patch.dict(cbc.os.environ, {"SACHA_CBC_MODEL": ""}):
+            for index, module in enumerate((cbc, cached_cbc)):
+                cwd = self.codex_home / f"session-{index}"
+                cwd.mkdir()
+                code, result, _ = self.invoke(cwd, client_module=module)
+                self.assertEqual((0, "session_ready", "shared-model"), (
+                    code, result["status"], result["session"]["confirmed_model"],
+                ))
+        self.assertEqual(content, self.config.read_bytes())
+        self.assertEqual(expected_files, {path.relative_to(cache) for path in cache.rglob("*") if path.is_file()})
+
+    def test_home_fallback_and_absolute_config_override(self):
+        user_home = self.codex_home / "user"
+        fallback = user_home / ".codex" / self.config.name
+        fallback.parent.mkdir(parents=True)
+        fallback.write_text('{"model": "home-model"}', encoding="utf-8")
+        override = self.codex_home / "private config.json"
+        override.write_text('{"model": "override-model"}', encoding="utf-8")
+        cwd = self.codex_home / "session"
+        cwd.mkdir()
+        with patch.object(Path, "home", return_value=user_home), \
+                patch.dict(cbc.os.environ, {"CODEX_HOME": "", "SACHA_CBC_MODEL": ""}):
+            for location, model in (("", "home-model"), (str(override), "override-model")):
+                with patch.dict(cbc.os.environ, {"SACHA_CBC_CONFIG": location}):
+                    code, result, _ = self.invoke(cwd)
+                self.assertEqual((0, model), (code, result["session"]["confirmed_model"]))
+                self.assertNotIn(override.name, json.dumps(result))
+
+    def test_invalid_config_override_fails_without_launch_or_fallback(self):
+        self.config.write_text('{"model": "fallback-model"}', encoding="utf-8")
+        cwd = self.codex_home / "session"
+        cwd.mkdir()
+        for location, error in (("relative.json", "absolute path"),
+                                (str(self.codex_home / "missing.json"), "existing file")):
+            with self.subTest(location=location), patch.dict(cbc.os.environ, {"SACHA_CBC_CONFIG": location}):
+                code, result, launch = self.invoke(cwd)
+                self.assertEqual((2, "not_sent"), (code, result["turn_state"]))
+                self.assertIn(error, result["error"])
+                self.assertNotIn(Path(location).name, result["error"])
+                launch.assert_not_called()
+        self.assertFalse((cwd / ".codebuddy").exists())
+
+    def test_missing_model_fails_before_launch_or_role_creation(self):
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.dict(cbc.os.environ, {"SACHA_CBC_MODEL": ""}):
+            cwd = Path(temp).resolve()
+            code, result, launch = self.invoke(cwd)
+            self.assertEqual((2, "error", "not_sent"), (code, result["status"], result["turn_state"]))
+            self.assertIn("--model", result["error"])
+            self.assertIn("SACHA_CBC_MODEL", result["error"])
+            launch.assert_not_called()
+            self.assertFalse((cwd / ".codebuddy").exists())
+
+    def test_model_and_entry_overrides_use_cli_then_environment_then_private_config(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            file_entry = str(root / "file-entry.js")
+            env_entry = str(root / "env-entry.js")
+            self.config.write_text(json.dumps({"model": "file-model", "entry": file_entry}), encoding="utf-8")
+            for index, (explicit, env_model, selected, entry) in enumerate((
+                (None, "", "file-model", file_entry),
+                (None, "env-model", "env-model", env_entry),
+                ("explicit-model", "env-model", "explicit-model", env_entry),
+            )):
+                with self.subTest(selected=selected):
+                    cwd = root / str(index)
+                    cwd.mkdir()
+                    extra = ["--model", explicit] if explicit is not None else []
+                    with patch.dict(cbc.os.environ, {
+                        "SACHA_CBC_MODEL": env_model,
+                        "SACHA_CBC_ENTRY": env_entry if env_model else "",
+                    }):
+                        code, result, launch = self.invoke(cwd, *extra)
+                    self.assertEqual((0, "session_ready"), (code, result["status"]), result)
+                    self.assertEqual(selected, result["session"]["confirmed_model"])
+                    launch.assert_called_once_with(entry)
+                    receipt = json.dumps(result)
+                    self.assertNotIn(str(self.config), receipt)
+                    self.assertNotIn(file_entry, receipt)
+                    self.assertNotIn(env_entry, receipt)
+                    if explicit:
+                        self.assertNotIn("file-model", receipt)
+                        self.assertNotIn("env-model", receipt)
+
+    def test_private_config_errors_do_not_disclose_contents_or_start_agent(self):
+        secret = "synthetic-private-value"
+        cases = (
+            '{"model": "' + secret,
+            json.dumps({"model": "test-model", "api_key": secret}),
+            json.dumps({"model": [secret]}),
+            json.dumps({"model": ""}),
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            for index, content in enumerate(cases):
+                with self.subTest(case=index):
+                    self.config.write_text(content, encoding="utf-8")
+                    target = cwd / f"receipt-{index}.json"
+                    code, result, launch = self.invoke(cwd, "--result-file", str(target))
+                    self.assertEqual((2, "error", "not_sent"), (code, result["status"], result["turn_state"]))
+                    self.assertEqual(result, json.loads(target.read_text(encoding="utf-8")))
+                    self.assertNotIn(secret, target.read_text(encoding="utf-8"))
+                    self.assertNotIn(str(self.config), json.dumps(result))
+                    launch.assert_not_called()
+                    self.assertFalse((cwd / ".codebuddy").exists())
+
+    def test_incomplete_resume_model_does_not_silently_use_local_default(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            previous = cwd / "previous.json"
+            previous.write_text(json.dumps({
+                "status": "session_ready", "process_exit_code": 0,
+                "session": {"runtime": "cbc-acp", "cwd": str(cwd), "agent": "sacha-reviewer",
+                            "auth": "cached-login", "sessionId": "test-session"},
+            }), encoding="utf-8")
+            code, result, launch = self.invoke(cwd, "--resume-result", str(previous))
+            self.assertEqual(2, code)
+            self.assertIn("confirmed CodeBuddy model", result["error"])
+            launch.assert_not_called()
+
+    def test_windows_npm_shims_resolve_without_a_package_scope_or_shell(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            script = root / "any-package" / "bin" / "main.js"
+            script.parent.mkdir(parents=True)
+            script.write_text("// test fixture", encoding="utf-8")
+            shim = root / "codebuddy.cmd"
+            node = root / "node.exe"
+            for prefix in ("%dp0%", "%~dp0"):
+                for bundled in (False, True):
+                    with self.subTest(prefix=prefix, bundled=bundled):
+                        shim.write_text(f'@"node" "{prefix}\\any-package\\bin\\main.js" %*\n', encoding="utf-8")
+                        if bundled:
+                            node.touch()
+                        elif node.exists():
+                            node.unlink()
+                        node_command = str(node) if bundled else "node-from-path"
+                        with patch.object(cbc, "os", SimpleNamespace(name="nt")), \
+                                patch.object(cbc.shutil, "which", side_effect=lambda name: {
+                                    "codebuddy": str(shim), "node": "node-from-path",
+                                }.get(name)):
+                            self.assertEqual([node_command, str(script)], cbc.launcher())
+
+    def test_launcher_accepts_explicit_native_or_node_entry_and_rejects_unknown_shims(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            native, script, shim = (root / name for name in ("cbc.exe", "entry.cjs", "custom.cmd"))
+            native.touch()
+            script.touch()
+            with patch.object(cbc, "os", SimpleNamespace(name="nt")), \
+                    patch.object(cbc.shutil, "which", return_value="node-from-path"):
+                self.assertEqual([str(native)], cbc.launcher(str(native)))
+                self.assertEqual(["node-from-path", str(script)], cbc.launcher(str(script)))
+                with self.assertRaisesRegex(cbc.AcpError, "absolute"):
+                    cbc.launcher("relative-entry.cjs")
+                for body in ('@echo custom script\n',
+                             '@node "%dp0%\\one.js" %*\n@node "%dp0%\\two.js" %*\n'):
+                    shim.write_text(body, encoding="utf-8")
+                    with self.assertRaisesRegex(cbc.AcpError, "SACHA_CBC_ENTRY"):
+                        cbc.launcher(str(shim))
+            with patch.object(cbc.shutil, "which", return_value=None), \
+                    self.assertRaisesRegex(cbc.AcpError, "Node.js"):
+                cbc.launcher(str(script))
+
     def test_source_directories_are_available_on_initial_review_and_continuation(self):
         fake = Path(__file__).with_name("test_agy_acp.py")
         with tempfile.TemporaryDirectory() as temp:
@@ -47,6 +246,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                     files[0].write_text("追加后的完整实现", encoding="utf-8")
                 out = io.StringIO()
                 with patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+                        patch.dict(cbc.os.environ, {"SACHA_CBC_MODEL": "changed-local-default" if resume else DEFAULT_MODEL}), \
                         patch.object(cbc, "launcher", return_value=[sys.executable, "-B", str(fake), "--fake-agent"]):
                     code = cbc.main()
                 result = json.loads(out.getvalue())
@@ -168,9 +368,9 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             args = SimpleNamespace(cwd=cwd, agent=role, prompt_file=prompt, resume_result=None,
                                    model=None, timeout=30, read_dir=[])
             for current_role, offered_model, error in (
-                ("cli", cbc.DEFAULT_MODEL, "did not confirm the selected role"),
+                ("cli", DEFAULT_MODEL, "did not confirm the selected role"),
                 (role, "another-model", "Unavailable ACP config selection"),
-                (role, cbc.DEFAULT_MODEL, None),
+                (role, DEFAULT_MODEL, None),
             ):
                 with self.subTest(current_role=current_role, offered_model=offered_model):
                     client = Mock()
@@ -197,14 +397,14 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                             client.request.assert_called_with("session/set_config_option", sessionId="test-session",
                                                               configId="thought_level", value="high")
                             client.prompt.assert_called_once_with("Synthetic review input", 30)
-                            self.assertEqual(report["session"]["confirmed_model"], "claude-opus-5.5")
+                            self.assertEqual(report["session"]["confirmed_model"], DEFAULT_MODEL)
                     client.close.assert_called_once_with(accept_termination=True)
 
     def test_continuation_reuses_the_confirmed_nondefault_model_after_forced_shutdown(self):
         with tempfile.TemporaryDirectory() as temp:
             cwd = Path(temp).resolve()
             role = "sacha-reviewer"
-            previous_model = "claude-sonnet-5"
+            previous_model = "test-resumed-model"
             session_id = "test-session"
             session = {"runtime": "cbc-acp", "cwd": str(cwd), "agent": role, "auth": "cached-login",
                        "sessionId": session_id, "confirmed_model": previous_model}
@@ -217,7 +417,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             report = {"status": "error", "turn_state": "not_sent"}
             client.report = report
             option = {"id": "model", "type": "select", "currentValue": previous_model,
-                      "options": [{"value": previous_model}, {"value": cbc.DEFAULT_MODEL}]}
+                      "options": [{"value": previous_model}, {"value": DEFAULT_MODEL}]}
             client.request.side_effect = [
                 {"protocolVersion": 1, "agentCapabilities": {"mainAgentSupport": True, "loadSession": True}},
                 {"agents": [{"name": role}]},

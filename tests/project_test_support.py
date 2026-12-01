@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -33,7 +32,6 @@ DOCUMENT_SCRIPT = (
     / "scripts"
     / "generate_project_document.py"
 )
-TEMP_ROOT = ROOT / ".temp" / f"project-tests-{os.getpid()}"
 
 
 def fill_bundled_template(template: str, replacements: dict[str, str]) -> str:
@@ -78,16 +76,10 @@ def digest(path: Path) -> str:
 
 class ProjectTestCase(unittest.TestCase):
     def setUp(self) -> None:
-        TEMP_ROOT.mkdir(parents=True, exist_ok=True)
-        self.temp = tempfile.TemporaryDirectory(prefix="setup-minimal-", dir=TEMP_ROOT)
-        self.root = Path(self.temp.name)
-
-    def tearDown(self) -> None:
-        self.temp.cleanup()
-        try:
-            TEMP_ROOT.rmdir()
-        except OSError:
-            pass
+        # Standalone fixture projects must not inherit the plugin repository's Git marker.
+        temporary = tempfile.TemporaryDirectory(prefix="sacha-project-tests-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
 
     @staticmethod
     def config(project: Path, **overrides):

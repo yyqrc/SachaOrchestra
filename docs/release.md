@@ -6,7 +6,7 @@
 
 “发版”和“快速发版”使用同一路径：交付已经完成的改动，复用仍有效的测试和评审；只对新增未验证差异、失效证据或已知问题补验。发布动作本身不触发重新开发、全量 Review、回归、构建、安装或运行场景。
 
-- EVOLUTION.md 保存发布版本、待发布范围与破坏性边界；三个部署清单保存源码版本，annotated tag 标识已发布版本。README 只在入口、用法或其现有信息确实变化时更新，不为每次发版补一份总结。
+- EVOLUTION.md 保存发布版本、待发布范围与破坏性边界；发布 root 内的 `plugin.json`（Antigravity 与开放标准）和 `.codex-plugin/plugin.json`（Codex）两份部署清单保存源码版本，annotated tag 标识已发布版本。README 只在入口、用法或其现有信息确实变化时更新，不为每次发版补一份总结。
 - 明确发版请求授权当前确定范围的 commit、annotated tag 和 push；不授权安装、刷新缓存、市场注册、外部服务修改或 Runtime 验收。用户给出版本时使用该版本；未给出时沿用 patch 递增默认，存在未决定的破坏性版本边界时只澄清该决定。
 - 保护范围外 working/untracked 内容，不执行 stash、reset、clean、rebase、强制 checkout 或历史改写。发布范围或目标不唯一时，先核实能自行确认的事实。
 
@@ -23,7 +23,7 @@
 python -B scripts/release.py prepare --version <version> --candidate-path <path> [--candidate-path <path> ...]
 ```
 
-prepare 按暂存文件选择检查并导出隔离快照，它不自动复用过去测试结果。DSH 路径会触发配套包验证及 pnpm verify；主插件发版不自动等于独立 DSH 包的重新构建或安装，只有对应交付确需补证且前置满足时才执行。缺少依赖时不得借验证自动安装。
+prepare 按暂存文件选择检查并导出隔离快照，它不自动复用过去测试结果。两份部署清单与 Codex 本地市场入口由发布一致性检查核对；适配器正文按负责位置、使用方、语义和链接检查。缺少依赖时不得借验证自动安装。
 
 ## 提交与发布
 
@@ -41,9 +41,9 @@ python -B scripts/release.py publish --version <version> --review reused|accepte
 
 ## 安装与缓存核对
 
-安装、重装、刷新、市场注册或 cache parity 需要对应明确授权；来源直连和版本变化本身不触发安装。
+安装、重装、刷新、市场注册或 cache parity 需要对应宿主的明确授权；来源直连和版本变化本身不触发安装。`release.py install`、下述 marketplace 与缓存比对步骤仅用于 Codex，不是双宿主通用安装入口。
 
-1. 需要安装证据时核对当前插件 PATH、版本和目标；PATH 指向仓库发布 root 表示源码直连，不等于新安装或运行通过。市场名称由 `release.py install` 直接读取仓库 `.agents/plugins/marketplace.json` 的 `name` 字段，不根据目录名猜测。
-2. 目标、版本与授权明确后，按适配器或现有 `release.py install --version <version>` 执行。相同决定不重复询问，不改安装缓存、系统 PATH 或应用权限，不添加 cachebuster。
+1. 需要安装证据时核对宿主、当前插件 PATH、版本和目标；PATH 指向仓库发布 root 表示源码直连，不等于新安装或运行通过。Codex 市场名称由 `release.py install` 直接读取仓库 `.agents/plugins/marketplace.json` 的 `name` 字段，不根据目录名猜测。
+2. Codex 的目标、版本与安装授权明确后，使用 `release.py install --version <version>`。Antigravity 按其[适配器的发现入口](../plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md#1-边界与发现)核对发布 root、原生清单与宿主加载结果；只获 Antigravity 授权时不调用 Codex 安装脚本。相同决定不重复询问，不手工修改安装缓存、系统 PATH 或应用权限，不添加 cachebuster。
 3. 安装遇到拒绝访问时，先核对实际权限或进程占用。缓存已创建但登记未完成时保留状态和原始错误。处理实际阻塞后用同一 CLI 恢复，保留缓存现状。
 4. 安装结果只证明对应安装、发现和来源/缓存一致性；实际行为需要相应运行证据。发布成功不能代替安装后的发现和运行结果。

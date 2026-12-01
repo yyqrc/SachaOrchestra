@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -205,14 +206,18 @@ class ReleaseScriptTests(unittest.TestCase):
         creator.assert_not_called()
         self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
 
-    def test_manifest_change_only_runs_release_coherence(self) -> None:
-        path = "plugin.json"
-        with mock.patch.object(release, "creator_script") as creator:
-            commands = release.validation_commands(
-                "0.1.0", [path], deltas={path: ("{}\n", '{"version":"0.1.0"}\n')}
-            )
-        creator.assert_not_called()
-        self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
+    def test_deployment_metadata_change_only_runs_release_coherence(self) -> None:
+        for path in (
+            "plugins/sacha-orchestra/plugin.json",
+            "plugins/sacha-orchestra/.codex-plugin/plugin.json",
+            ".agents/plugins/marketplace.json",
+        ):
+            with self.subTest(path=path), mock.patch.object(release, "creator_script") as creator:
+                commands = release.validation_commands(
+                    "0.1.0", [path], deltas={path: ("{}\n", '{"version":"0.1.0"}\n')}
+                )
+                creator.assert_not_called()
+                self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
 
     def test_added_packaged_resource_only_runs_release_coherence(self) -> None:
         path = "plugins/sacha-orchestra/assets/new.md"
@@ -223,54 +228,77 @@ class ReleaseScriptTests(unittest.TestCase):
         creator.assert_not_called()
         self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
 
+    def test_real_release_coherence_checks_both_hosts_in_isolation(self) -> None:
+        source = SCRIPT.parents[1]
+        with tempfile.TemporaryDirectory() as root_dir:
+            root = Path(root_dir)
+            plugin = root / "plugins" / "sacha-orchestra"
+            shutil.copytree(source / "plugins" / "sacha-orchestra", plugin)
+            marketplace = root / ".agents" / "plugins" / "marketplace.json"
+            marketplace.parent.mkdir(parents=True)
+            shutil.copy2(source / ".agents" / "plugins" / "marketplace.json", marketplace)
+            validator = root / "tests" / "validate_release_coherence.py"
+            validator.parent.mkdir()
+            shutil.copy2(source / "tests" / validator.name, validator)
+            manifests = (plugin / "plugin.json", plugin / ".codex-plugin" / "plugin.json")
+            version = json.loads(manifests[0].read_text(encoding="utf-8"))["version"]
+
+            def validate() -> subprocess.CompletedProcess[str]:
+                return subprocess.run(
+                    [release.current_python(), "-B", str(validator), "--version", version,
+                     "--phase", "candidate"],
+                    cwd=root, capture_output=True, text=True, encoding="utf-8",
+                )
+
+            result = validate()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for manifest in manifests:
+                original = manifest.read_text(encoding="utf-8")
+                for field, value in (("version", "999.0.0"), ("name", "wrong-plugin"),
+                                     ("hooks", {})):
+                    with self.subTest(manifest=manifest.relative_to(root), field=field):
+                        data = json.loads(original)
+                        data[field] = value
+                        manifest.write_text(json.dumps(data), encoding="utf-8")
+                        try:
+                            result = validate()
+                            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                            self.assertIn("release_coherence_status=fail", result.stdout)
+                        finally:
+                            manifest.write_text(original, encoding="utf-8")
+            for path in (
+                "adapters/codex/scripts/agy_acp.py",
+                "adapters/codex/scripts/cbc_acp.py",
+                "skills/setup-project/scripts/resolve_provider_queries.py",
+                "scripts/template_catalog.py",
+                "scripts/project_integration.py",
+            ):
+                script = plugin / path
+                original = script.read_bytes()
+                try:
+                    with self.subTest(path=path, defect="missing"):
+                        script.unlink()
+                        result = validate()
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertIn("Required production entrypoint is missing", result.stdout)
+                        self.assertIn(script.name, result.stdout)
+                    with self.subTest(path=path, defect="invalid syntax"):
+                        script.write_bytes(b"def broken(:\n")
+                        result = validate()
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertIn(f"Python entrypoint syntax is invalid: {script.name}", result.stdout)
+                finally:
+                    script.write_bytes(original)
+            adapter = plugin / "adapters" / "antigravity" / "runtime-adapter.md"
+            adapter.unlink()
+            result = validate()
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("Required production entrypoint is missing", result.stdout)
+
     def test_unmapped_production_script_is_rejected(self) -> None:
         path = "scripts/new_producer.py"
         with self.assertRaises(release.ReleaseError):
             release.validation_commands("0.1.0", [path], deltas={path: (None, "print('x')\n")})
-
-    def test_dsh_companion_machine_files_select_package_validator(self) -> None:
-        paths = [
-            "integrations/dsh/sacha-companion/package.json",
-            "integrations/dsh/sacha-companion/cordis.patch.yml",
-            "integrations/dsh/sacha-companion/src/index.ts",
-        ]
-        commands = release.validation_commands(
-            "0.1.0",
-            paths,
-            deltas={path: (None, "candidate\n") for path in paths},
-        )
-        self.assertIn("tests.test_dsh_companion", unittest_modules(commands))
-        validator_command = (release.current_python(), "-B", release.DSH_COMPANION_VALIDATOR)
-        self.assertEqual(commands.count(validator_command), 1)
-
-    def test_dsh_companion_validator_change_runs_release_tests(self) -> None:
-        path = release.DSH_COMPANION_VALIDATOR
-        commands = release.validation_commands(
-            "0.1.0",
-            [path],
-            deltas={path: (None, "candidate\n")},
-        )
-        self.assertIn("tests.test_release", unittest_modules(commands))
-        self.assertNotIn((release.current_python(), "-B", path), commands)
-
-    def test_retired_dsh_companion_paths_select_migration_validation(self) -> None:
-        paths = [
-            "integrations/dsh/sacha-visualizer/package.json",
-            "integrations/dsh/sacha-visualizer/cordis.patch.yml",
-            "integrations/dsh/sacha-subagents/package.json",
-            "integrations/dsh/sacha-subagents/cordis.patch.yml",
-            "tests/test_dsh_subagents.py",
-            "tests/validate_dsh_subagents.py",
-            "tests/validate_dsh_visualizer.py",
-        ]
-        commands = release.validation_commands(
-            "0.1.0",
-            paths,
-            deltas={path: ("retired\n", None) for path in paths},
-        )
-        self.assertIn("tests.test_dsh_companion", unittest_modules(commands))
-        validator_command = (release.current_python(), "-B", release.DSH_COMPANION_VALIDATOR)
-        self.assertEqual(commands.count(validator_command), 1)
 
     def test_production_schema_selects_its_direct_test(self) -> None:
         paths = [
@@ -289,6 +317,9 @@ class ReleaseScriptTests(unittest.TestCase):
 
     def test_additional_production_assets_select_direct_tests(self) -> None:
         cases = {
+            "plugins/sacha-orchestra/skills/setup-agents/assets/sacha-executor.toml": {
+                "tests.test_setup_agents"
+            },
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-explorer/agent.md": {
                 "tests.test_setup_agents", "tests.test_cbc_acp"
             },
@@ -304,6 +335,11 @@ class ReleaseScriptTests(unittest.TestCase):
             "plugins/sacha-orchestra/scripts/template_catalog.py": {
                 "tests.test_setup_project",
                 "tests.test_document_project",
+            },
+            "plugins/sacha-orchestra/scripts/project_integration.py": {
+                "tests.test_setup_project",
+                "tests.test_document_project",
+                "tests.test_skill_loading",
             },
         }
         for path, expected in cases.items():

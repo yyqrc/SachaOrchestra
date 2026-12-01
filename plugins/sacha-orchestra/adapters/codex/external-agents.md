@@ -58,7 +58,22 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 
 客户端使用 `codebuddy --acp`，只开放 `Read/Glob/Grep`，多个源目录合并到一个 `--add-dir` 参数后。
 
-新会话默认 `claude-opus-5.5`，推理强度为 `high`。续接默认沿用回执中的型号。用户指定型号时传 `--model <CBC 模型 ID>`。
+模型按以下顺序选择：显式 `--model <CBC 模型 ID>`、续接回执中的 `confirmed_model`、环境变量 `SACHA_CBC_MODEL`、本机私有配置的 `model`。没有可用模型时，在启动 CLI 和生成角色配置前报错，不猜测默认型号。续接回执未记录确认型号时须显式传 `--model`，不自动改用本机默认值。新会话使用本机默认模型时仍选择 `high` 推理强度；显式指定模型与续接的配置规则保持原样。
+
+要省略模型参数，请在用户级 `CODEX_HOME/sacha-cbc.json` 中填入本机模型 ID。未设置 `CODEX_HOME` 时使用 `~/.codex/sacha-cbc.json`。如需另选文件，将 `SACHA_CBC_CONFIG` 设为现有配置文件的绝对路径，并把文件保存在源码和插件缓存目录之外。源码运行和安装后的插件都从同一位置读取配置，插件升级后仍可沿用。入口能够从 PATH 的 `codebuddy` 解析时可省略 `entry`。
+
+```json
+{
+  "model": "<本机模型 ID>",
+  "entry": "C:/Tools/codebuddy/cli.js"
+}
+```
+
+配置只接受非空的 `model`、`entry` 字符串，不存储 API Key、令牌或其他凭据。文件与环境变量都不配置认证，仍复用官方 CLI 已有登录。无需模型默认值时，也可不创建文件而每次显式传 `--model`。
+
+入口优先使用环境变量 `SACHA_CBC_ENTRY`，其次是私有配置的 `entry`，最后从 PATH 查找 `codebuddy`。显式入口须为原生可执行文件或 Node.js 入口的绝对路径，也可指定 npm `.cmd` shim。客户端只解析 shim 中基于 `%dp0%` / `%~dp0` 的单一脚本参数，直接启动 Node.js，不执行批处理；无法解析时改为在私有配置或环境变量中指定实际入口，不猜测 npm 包作用域或绕过进程回收要求。
+
+回执不转存私有配置全文或环境变量。实际使用的模型、启动路径及服务返回内容仍是续接和取证所需的本地记录。请将私有配置和包含本机信息的回执保存在仓库外。
 
 CBC 的 `forced_shutdown` 表示客户端在关闭标准输入后回收了仍在运行的进程。根据 `stop_reason` 核对回合结果，再用 `process_exit_code` 核对进程退出。
 

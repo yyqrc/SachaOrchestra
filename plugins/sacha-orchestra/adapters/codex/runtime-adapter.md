@@ -16,6 +16,8 @@
 
 只有主任务调度子代理，委派代理按第 2.2 节交换信息。在当前任务直接推进时，沿用当前模型与负责方。
 
+Codex 从发布 root 内的 `.codex-plugin/plugin.json` 加载插件，并读取技能的 `agents/openai.yaml` 调用策略。显式入口可写为 `$sacha-orchestra:using-sacha`。用户明确要求用 CBC（CodeBuddy Code）或 Gemini 探索、review 或续接时，按下段的外部 Agent 调用说明直接处理。
+
 Codex 接入[方案评审和分级结果评审](../../core/workflow-contract.md#4-生命周期与-human-路由)。原生子代理按第 2–3 节调用。通过 CBC 或 Gemini 进行只读探索和独立评审时，直接读[外部 Agent 调用说明](external-agents.md)。
 
 ## 2. Codex 工具调用
@@ -162,10 +164,12 @@ Codex 接入[方案评审和分级结果评审](../../core/workflow-contract.md#
 | 单元 | `agent_type` | 能力边界 |
 | --- | --- | --- |
 | 只读研究 | `sacha_researcher` | 只接收研究就绪（`research-ready`）的单元及其必需的只读工具 |
-| 实施与验证 | `sacha_executer` | 只接收已有授权且执行就绪（`execution-ready`）的单元，沿用父任务实际权限边界 |
+| 实施与验证 | `sacha_executor` | 只接收已有授权且执行就绪（`execution-ready`）的单元，沿用父任务实际权限边界 |
 | 正式独立复核 | `sacha_reviewer` | 未参与当前方案和实现；验证副作用必须在既有授权内 |
 
 按第 2.1 节确认当前 `collaboration.spawn_agent` 提供选中的 `agent_type`，且支持与 `model`、`reasoning_effort`、`fork_turns` 同时使用。
+
+旧版实施代理的用户级配置由获授权的 [setup-agents](../../skills/setup-agents/SKILL.md#停止与禁止边界) 迁移。配置完成后仍以当前会话实际提供的类型为准。
 
 默认传 `fork_turns="none"`，显式选择型号或强度时必须传该值。工具支持 `task_name` 时使用稳定短名，并填齐必需参数。用 `message` 交付[协调规则规定的派发内容](../../core/coordination-contract.md#3-派发等待取消与单写入者)、实际允许的能力及副作用、必要的未落盘用户决定。有 Spec 时，提供[规格标准](../../core/artifact-protocol.md#21-spec-artifact)及相关实施内容的可读绝对路径和精确位置，要求子代理在实施前读取。消息及其引用须让子代理取得全部所需输入。
 

@@ -6,7 +6,7 @@ Sacha Orchestra 是一套跨宿主的项目工作流插件。这里列出安装�
 
 ## 默认入口
 
-Codex 先根据 `$sacha-orchestra:using-sacha` 的简短说明判断当前任务是否需要专门的探索、规划、协调、评审或恢复。普通请求在当前任务直接处理。你也可以在 Codex 或 DeepSeek Harness 中主动调用入口。
+Codex 与 Antigravity（反重力）先根据 `using-sacha` 的简短说明判断当前任务是否需要专门的探索、规划、协调、评审或恢复。普通请求在当前任务直接处理。你也可以在任一宿主中主动调用入口，具体发现与调用方式见对应适配器。
 
 日常按请求只读探索，或在已确认范围内实施和验证。继续已有任务时沿用仍有效的决定、授权和工作记录。需要规划、协调或独立评审时按任务实际情况安排。确实缺少决定或授权时，只问影响下一步的部分。另开任务、向指定任务发消息、安装和发布仍各自需要明确授权。 [入口规则](core/intake-contract.md#4-入口决定)
 
@@ -42,7 +42,7 @@ Codex 先根据 `$sacha-orchestra:using-sacha` 的简短说明判断当前任务
 - [验收规则](core/assurance-contract.md)规定按哪个版本核对、怎样执行验收和作出裁决。
 - [协调规则](core/coordination-contract.md)规定怎样安排依赖、派发、等待、接收结果和移交责任。
 - [工作记录规则](core/artifact-protocol.md)规定何时保存记录、以什么为准，以及怎样接手和恢复任务。
-- [Codex Adapter](adapters/codex/runtime-adapter.md)、[Claude Code Adapter](adapters/claudecode/runtime-adapter.md)与 [DeepSeek Harness Adapter](adapters/dsh/runtime-adapter.md)：各自 Runtime transport；DSH Adapter 另映射可选的 Sacha 可视化记录面。
+- [Codex Adapter](adapters/codex/runtime-adapter.md)与 [Antigravity Adapter](adapters/antigravity/runtime-adapter.md)：两个优先宿主的发现、交互、派发、独立任务、恢复与证据映射。
 - [Codex 外部 Agent 调用说明](adapters/codex/external-agents.md)：通过 CBC 或 Gemini 发起只读探索、review 和会话续接。
 
 源码和文档用于核对规则与实现。需要确认插件是否已安装、新会话能否发现它、子代理能否派发或实际运行行为时，分别用对应场景的直接证据判断。

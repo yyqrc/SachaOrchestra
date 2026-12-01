@@ -1,6 +1,6 @@
 ---
 name: setup-agents
-description: 用户明确要求配置或检查 Sacha 管理的 Codex 或 Antigravity Agent 时使用。
+description: 仅在用户明确要求配置或检查 Sacha 管理的 Codex 或 Antigravity 用户级 Agent 时使用。普通子代理派发不触发本技能，项目接入配置由 setup-project 处理。
 ---
 
 # Setup Agents（全局 Agent 配置）
@@ -12,10 +12,10 @@ description: 用户明确要求配置或检查 Sacha 管理的 Codex 或 Antigra
 ## 输入与首查
 
 1. 沿用用户明确选择的 Codex、Antigravity 或两者。选择会改变获准写入的配置范围，目标仍不明确时先确认。只要求检查时使用试运行。
-2. Codex 使用 `CODEX_HOME/agents/` 下的五个 `sacha-*` 文件。未设置 `CODEX_HOME` 时使用当前用户的 `.codex/agents/`。
+2. Codex 使用 `CODEX_HOME/agents/` 下的三个能力 Agent 文件。未设置 `CODEX_HOME` 时使用当前用户的 `.codex/agents/`。
    - [研究代理](assets/sacha-researcher.toml)只读取代码、资料和运行状态，也可使用项目接入配置已确认的插件技能和 MCP 只读查询。
-   - [Reviewer](assets/sacha-reviewer.toml)可执行裁决所需验证并产生已授权的临时状态；[Executor](assets/sacha-executer.toml)实施并验证获授权工作单元。
-   - 三类能力 Agent 关闭自动 Skill instructions、bundled Skills、Memory 和权限请求；Researcher 另关闭 Shell 与 Apps。模型和推理强度由 Adapter 每次派发。[DeepSeek](assets/sacha-deepseek-worker.toml)与[DeepSeek Pro](assets/sacha-deepseek-pro-worker.toml)继续使用模板内固定路线。
+   - [Reviewer](assets/sacha-reviewer.toml)可执行裁决所需验证并产生已授权的临时状态；[Executor](assets/sacha-executor.toml)实施并验证获授权工作单元。
+   - 三类能力 Agent 关闭自动 Skill instructions、bundled Skills、Memory 和权限请求；Researcher 另关闭 Shell 与 Apps。模型和推理强度由 Adapter 每次派发。
 3. Antigravity 使用 `~/.gemini/config/agents/<name>/agent.md`。参考 [Explorer](assets/agy/sacha-explorer/agent.md) 和 [Reviewer](assets/agy/sacha-reviewer/agent.md) 模板。只开放读文件和搜索，关闭命令执行，省略固定模型。Reviewer 将需要副作用的验证交回主任务。
 
 ## 动作顺序
@@ -35,6 +35,7 @@ description: 用户明确要求配置或检查 Sacha 管理的 Codex 或 Antigra
 
 ## 停止与禁止边界
 
-- 写入授权限于选定工具的受管文件。选中 Antigravity 时包含本机派发配置。选中 Codex 时包含归属标记和旧身份均匹配的 `sacha-readonly-worker.toml` 迁移。
+- 写入授权限于选定工具的受管文件。选中 Antigravity 时包含本机派发配置。选中 Codex 时，配置器在新文件回读通过后迁移归属标记和旧身份均匹配的 `sacha-readonly-worker.toml` 与 `sacha-executer.toml`。任一条件不符时保留旧文件并报告冲突，本次不写入。
+- 原 DeepSeek 专用代理 `sacha-deepseek-worker.toml` / `sacha-deepseek-pro-worker.toml` 已停止管理；即使带有本技能的归属标记，后续配置也不再读取、更新或清理它们。旧安装文件保持原样。
 - 本技能管理用户级 Sacha 代理配置。`setup-project` 管理项目接入配置。两项技能各自由用户明确调用。
 - 入口判断和代理派发仍由主任务处理。运行环境是否强制只读，须用当前运行环境的直接证据核实。证据不可达时说明缺口。

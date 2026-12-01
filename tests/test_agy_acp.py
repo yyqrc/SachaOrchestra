@@ -65,6 +65,9 @@ def fake_agent():
         assert "--no-session-persistence" not in sys.argv
         assert "CODEBUDDY_API_KEY" not in os.environ
         assert "CODEBUDDY_AUTH_TOKEN" not in os.environ
+        assert "SACHA_CBC_MODEL" not in os.environ
+        assert "SACHA_CBC_ENTRY" not in os.environ
+        assert "SACHA_CBC_CONFIG" not in os.environ
     else:
         assert sys.argv[2:4] == ["acp", "--disable-telemetry"]
     if "--agent" in sys.argv and not codebuddy:

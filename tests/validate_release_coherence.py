@@ -15,7 +15,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "sacha-orchestra"
 MANIFEST = PLUGIN / ".codex-plugin" / "plugin.json"
-CLAUDE_MANIFEST = PLUGIN / ".claude-plugin" / "plugin.json"
 AGENT_PLUGIN_MANIFEST = PLUGIN / "plugin.json"
 MARKETPLACE = ROOT / ".agents" / "plugins" / "marketplace.json"
 
@@ -33,8 +32,15 @@ REQUIRED_ENTRYPOINTS = (
     SETUP_PROJECT_SCRIPT,
     SETUP_AGENTS_SCRIPT,
     DOCUMENTATION_SCRIPT,
+    PLUGIN / "adapters" / "codex" / "scripts" / "agy_acp.py",
+    PLUGIN / "adapters" / "codex" / "scripts" / "cbc_acp.py",
+    SETUP_PROJECT_SCRIPT.with_name("resolve_provider_queries.py"),
+    PLUGIN / "scripts" / "template_catalog.py",
+    PLUGIN / "scripts" / "project_integration.py",
     PLUGIN / "skills" / "document-project" / "assets" / "change-archive.md",
     PLUGIN / "skills" / "document-project" / "assets" / "system-guide.md",
+    PLUGIN / "adapters" / "codex" / "runtime-adapter.md",
+    PLUGIN / "adapters" / "antigravity" / "runtime-adapter.md",
 )
 
 def load_json(path: Path) -> object:
@@ -65,18 +71,19 @@ def main() -> int:
 
     version = args.version
     manifest = load_json(MANIFEST)
-    claude_manifest = load_json(CLAUDE_MANIFEST)
     agent_plugin_manifest = load_json(AGENT_PLUGIN_MANIFEST)
     marketplace = load_json(MARKETPLACE)
 
     check(
         isinstance(manifest, dict)
-        and isinstance(claude_manifest, dict)
         and isinstance(agent_plugin_manifest, dict)
         and manifest.get("version") == version
-        and claude_manifest.get("version") == version
         and agent_plugin_manifest.get("version") == version,
         "Deployment manifest versions do not match --version",
+    )
+    check(
+        isinstance(manifest, dict) and manifest.get("name") == "sacha-orchestra",
+        "Codex manifest identity is invalid",
     )
     check(
         isinstance(agent_plugin_manifest, dict)
@@ -99,22 +106,17 @@ def main() -> int:
     )
 
     for entrypoint in REQUIRED_ENTRYPOINTS:
-        check(
-            entrypoint.is_file(),
-            f"Required production entrypoint is missing: {entrypoint.relative_to(ROOT)}",
-        )
-
-    for script in (SETUP_PROJECT_SCRIPT, SETUP_AGENTS_SCRIPT, DOCUMENTATION_SCRIPT):
-        if not script.is_file():
-            continue
-        try:
-            compile(script.read_text(encoding="utf-8"), str(script), "exec")
-        except SyntaxError as exc:
-            failures.append(f"Python entrypoint syntax is invalid: {script.name}: {exc}")
+        if not entrypoint.is_file():
+            failures.append(f"Required production entrypoint is missing: {entrypoint.relative_to(ROOT)}")
+        elif entrypoint.suffix == ".py":
+            try:
+                compile(entrypoint.read_text(encoding="utf-8"), str(entrypoint), "exec")
+            except SyntaxError as exc:
+                failures.append(f"Python entrypoint syntax is invalid: {entrypoint.name}: {exc}")
 
     manifest_has_hooks = any(
         isinstance(candidate, dict) and "hooks" in candidate
-        for candidate in (manifest, claude_manifest, agent_plugin_manifest)
+        for candidate in (manifest, agent_plugin_manifest)
     )
     check(
         not manifest_has_hooks and not (PLUGIN / "hooks").exists(),

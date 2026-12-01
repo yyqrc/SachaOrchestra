@@ -1,8 +1,10 @@
 """Dispatch a read-only Sacha role through the local CodeBuddy Code CLI."""
 
 import argparse
+import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -15,21 +17,77 @@ from agy_acp import (
 
 
 TOOLS = "Read,Glob,Grep"
-DEFAULT_MODEL = "claude-opus-5.5"
 TEMPLATES = Path(__file__).resolve().parents[3] / "skills/setup-agents/assets/agy"
 
 
-def launcher():
-    if not (command := shutil.which("codebuddy")):
+def local_config():
+    override = os.environ.get("SACHA_CBC_CONFIG")
+    if override:
+        path = Path(override)
+        if not path.is_absolute():
+            raise AcpError("SACHA_CBC_CONFIG must be an absolute path")
+    else:
+        codex_home = os.environ.get("CODEX_HOME")
+        home = Path(codex_home).expanduser() if codex_home else Path.home() / ".codex"
+        path = home / "sacha-cbc.json"
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        if override:
+            raise AcpError("SACHA_CBC_CONFIG does not point to an existing file") from None
+        return {}
+    except (OSError, ValueError):
+        raise AcpError("Cannot read local CBC config as UTF-8 JSON") from None
+    if (not isinstance(saved, dict) or set(saved) - {"model", "entry"}
+            or any(not isinstance(value, str) or not value.strip() for value in saved.values())):
+        raise AcpError("Local CBC config accepts only nonempty model and entry strings; do not store credentials")
+    return saved
+
+
+def select_model(explicit, previous, saved):
+    if explicit is not None:
+        model = explicit
+    elif previous is not None:
+        model = previous.get("confirmed_model")
+        if not isinstance(model, str) or not model.strip():
+            raise AcpError("Continuation result does not identify the confirmed CodeBuddy model; pass --model")
+    else:
+        model = os.environ.get("SACHA_CBC_MODEL") or saved.get("model")
+    if not isinstance(model, str) or not model.strip():
+        raise AcpError("No CBC model selected; pass --model, set SACHA_CBC_MODEL, or set model in sacha-cbc.json or the file selected by SACHA_CBC_CONFIG")
+    return model
+
+
+def launcher(entry=None):
+    if entry and not Path(entry).expanduser().is_absolute():
+        raise AcpError("CBC entry must be an absolute executable or Node.js entry path")
+    if not (command := entry or shutil.which("codebuddy")):
         raise FileNotFoundError("CodeBuddy Code CLI was not found on PATH")
-    path = Path(command).resolve(strict=True)
-    if os.name != "nt" or path.suffix.lower() == ".exe":
+    path = Path(command).expanduser().resolve(strict=True)
+    if not path.is_file():
+        raise AcpError("CBC entry must be a file")
+    suffix = path.suffix.lower()
+    if suffix == ".cmd":
+        # Read npm's quoted script argument without executing the batch wrapper.
+        candidates = {
+            match.replace("\\", "/").lstrip("/")
+            for match in re.findall(r'"%(?:~dp0|dp0%)([^"\r\n]+)"\s+%\*',
+                                    path.read_text(encoding="utf-8-sig"), re.IGNORECASE)
+        }
+        if len(candidates) != 1 or "%" in next(iter(candidates), ""):
+            raise AcpError("Cannot resolve CBC .cmd shim; set SACHA_CBC_ENTRY or local entry to the executable or Node.js entry")
+        path = (path.parent / candidates.pop()).resolve(strict=True)
+        if not path.is_file():
+            raise AcpError("CBC .cmd shim does not identify a script file")
+    elif suffix in {".ps1", ".bat"}:
+        raise AcpError("Use a native CBC executable, npm .cmd shim, or Node.js entry")
+    elif suffix == ".exe" or (os.name != "nt" and suffix not in {".js", ".cjs", ".mjs"}):
         return [str(path)]
-    # Bypass the Windows npm shim so the managed process is the ACP server.
-    entry = path.parent / "node_modules/@tencent-ai/codebuddy-code/bin/codebuddy"
-    if path.suffix.lower() == ".cmd" and entry.is_file() and (node := shutil.which("node")):
-        return [node, str(entry)]
-    raise AcpError("Use the native CodeBuddy executable or the CodeBuddy npm installation with Node.js on PATH")
+    bundled_node = Path(command).expanduser().resolve().parent / "node.exe"
+    node = str(bundled_node) if bundled_node.is_file() else shutil.which("node")
+    if not node:
+        raise AcpError("Node.js was not found for the CBC script entry")
+    return [node, str(path)]
 
 
 def prepare_role(cwd: Path, role: str):
@@ -56,7 +114,6 @@ def prepare_role(cwd: Path, role: str):
 
 
 def run(args, report):
-    argv = launcher()
     cwd = args.cwd.resolve(strict=True)
     read_dirs = resolve_read_dirs(args.read_dir)
     prompt = args.prompt_file.read_text(encoding="utf-8-sig") if args.prompt_file else None
@@ -64,15 +121,14 @@ def run(args, report):
         raise AcpError("Prompt file is empty")
     identity = {"runtime": "cbc-acp", "cwd": str(cwd), "agent": args.agent, "auth": "cached-login"}
     previous = load_resume_session(args.resume_result, identity, accept_termination=True)
-    model = args.model
-    if model is None:
-        model = DEFAULT_MODEL if previous is None else previous.get("confirmed_model")
-        if not isinstance(model, str) or not model.strip():
-            raise AcpError("Continuation result does not identify the confirmed CodeBuddy model")
+    saved = local_config()
+    model = select_model(args.model, previous, saved)
+    argv = launcher(os.environ.get("SACHA_CBC_ENTRY") or saved.get("entry"))
     prepare_role(cwd, args.agent)
     env = dict(os.environ, DISABLE_AUTOUPDATER="1", CODEBUDDY_DISABLE_PARENT_MEMORY="1",
                CODEBUDDY_DISABLE_AUTO_MEMORY="1", CODEBUDDY_CODE_DISABLE_AUTO_MEMORY="1")
-    for key in ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN"):
+    for key in ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN", "SACHA_CBC_MODEL", "SACHA_CBC_ENTRY",
+                "SACHA_CBC_CONFIG"):
         env.pop(key, None)
     report["invocation"] = {**identity, "launcher": argv, "model": model, "read_dirs": read_dirs}
     if read_dirs:
@@ -119,7 +175,7 @@ def main() -> int:
     parser.add_argument("--resume-result", type=Path)
     parser.add_argument("--result-file", type=Path,
                         help="Save the complete receipt to a new UTF-8 JSON file; parent directory must exist")
-    parser.add_argument("--model", help=f"Exact CodeBuddy model ID (new sessions default to {DEFAULT_MODEL})")
+    parser.add_argument("--model", help="Exact CBC model ID; otherwise reuse the receipt or local model setting")
     parser.add_argument("--timeout", type=float, default=300, help="Prompt timeout in seconds")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:

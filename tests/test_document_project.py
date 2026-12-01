@@ -36,6 +36,37 @@ LEGACY_ROADMAP_TITLES = {
 
 
 class DocumentProjectTests(ProjectTestCase):
+    def test_workflow_refresh_and_publication_keep_distinct_decision_checks(self) -> None:
+        rule = (
+            f"{generator.GENERATOR_MARKER}\r\n"
+            "<!-- Schema Version: 3 -->\r\n"
+            "- Spec：`docs/plan`\r\n"
+            "### Project documentation\r\n"
+            "- document types = `change-archive`、`system-guide`\r\n"
+            "- policy = `on-request`\r\n"
+            "- root kind = `project-relative`\r\n"
+            "- root = `docs/archive`\r\n"
+            "- portability = `portable`\r\n"
+            "- write authorization = `per-write-confirmation`\r\n"
+        )
+        data = rule.encode("utf-8-sig")
+        for candidate in (data, data + "### Unresolved\r\n- 待确认\r\n".encode("utf-8")):
+            refreshed = generator._parse_existing_project_values(candidate)
+            self.assertEqual("docs/archive", refreshed["documentation"]["root"])
+            self.assertEqual("docs/plan", refreshed["spec_storage"]["root"])
+        publication = document_generator.parse_project_integration(data)
+        self.assertEqual("docs/archive", publication["root"])
+        self.assertEqual("docs/CONTEXT.md", publication["context_path"])
+        with self.assertRaisesRegex(document_generator.DocumentError, "unresolved decisions"):
+            document_generator.parse_project_integration(
+                data + "### Unresolved\r\n- 待确认\r\n".encode("utf-8")
+            )
+        multiline_root = data.replace(b"`docs/archive`", b"`docs/archive\r\n`")
+        refreshed = generator._parse_existing_project_values(multiline_root)
+        self.assertEqual("docs/archive\r\n", refreshed["documentation"]["root"])
+        with self.assertRaisesRegex(document_generator.DocumentError, "field is missing: root"):
+            document_generator.parse_project_integration(multiline_root)
+
     def test_explicit_target_create_and_update_bypass_project_integration(self) -> None:
         project = self.root / "explicit-target"
         target_parent = project / "Rendering"
@@ -94,7 +125,10 @@ class DocumentProjectTests(ProjectTestCase):
                 "rendered_markdown": body,
             }
 
-        first_body = "# 渲染管线\n\n## 当前机制\n\n第一版机制。\n"
+        first_body = (
+            "# 渲染管线\n\n## 当前机制\n\n第一版机制。\n"
+            "\n````html\n```\n<!-- 示例里的生成说明 -->\n````\n"
+        )
         create_input = explicit_input(mode="create", expected=None, body=first_body)
         ready = document_generator.generate_project_document(
             project_root=project,
@@ -112,6 +146,7 @@ class DocumentProjectTests(ProjectTestCase):
             "scripts/template_catalog.py",
             "skills/setup-project/scripts/generate_project_integration.py",
             "skills/document-project/scripts/generate_project_document.py",
+            "scripts/project_integration.py",
         )
         for relative in entry_paths:
             destination = copied / relative
@@ -1356,7 +1391,8 @@ class DocumentProjectTests(ProjectTestCase):
         target.write_bytes(legacy.encode("utf-8"))
         updated = legacy.replace(
             "## 当前状态\n",
-            "## 当前状态\n\n````markdown\n# 示例标题\n```\n## 各阶段对应的实施规格\n````\n",
+            "## 当前状态\n\n````markdown\n# 示例标题\n```\n## 各阶段对应的实施规格\n"
+            "<!-- 示例里的生成说明 -->\n````\n",
             1,
         )
         result = document_generator.generate_project_document(
@@ -1373,6 +1409,24 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual(updated.encode("utf-8"), target.read_bytes())
         self.assertIn("Spec 映射", result["parsed"]["sections"])
         self.assertNotIn("各阶段对应的实施规格", result["parsed"]["sections"])
+
+    def test_profile_code_fence_does_not_hide_private_references_or_later_instructions(self) -> None:
+        template = {"text": "# {系统名称}"}
+        prefix = "# 渲染管线\n\n## 机制\n\n"
+        fenced = "~~~html\n<!-- 示例里的生成说明 -->\n~~~\n"
+        document = {"document_type": "system-guide", "title": "渲染管线"}
+        self.assertEqual(
+            (prefix + fenced).encode("utf-8"),
+            document_generator.render_profile_document(
+                {**document, "rendered_markdown": prefix + fenced}, template,
+            ),
+        )
+        for body, error in (
+            (prefix + fenced + "<!-- 生成说明 -->\n", "template-author instructions"),
+            (prefix + fenced.replace("示例里的生成说明", ".codex/sessions/trace"), "internal or machine-local"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(document_generator.DocumentError, error):
+                document_generator.render_profile_document({**document, "rendered_markdown": body}, template)
 
     def test_roadmap_rejects_missing_root_and_invalid_path(self) -> None:
         project = self.root / "roadmap-missing-root"

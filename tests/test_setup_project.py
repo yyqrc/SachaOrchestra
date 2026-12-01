@@ -984,20 +984,22 @@ Inspect project state and return a bounded report.
         self.assertFalse((project / "docs").exists())
         self.assertFalse((project / "AGENTS.md").exists())
 
-    def test_invalid_root_git_marker_uses_valid_ancestor_marker(self) -> None:
+    def test_nested_project_uses_valid_ancestor_git_marker(self) -> None:
         repository = self.root / "repository"
         project = repository / "nested-project"
         (repository / ".git" / "objects").mkdir(parents=True)
         (repository / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
-        (project / ".git").mkdir(parents=True)
-
-        result = generator.run_setup(
-            self.config(project, manage_agents=False, scm_provider=None),
-            write=False,
-        )
-
-        self.assertEqual("git", result["discovery"]["scm"]["provider"])
-        self.assertEqual(
-            [{"provider": "git", "source": "../.git"}],
-            result["discovery"]["scm"]["evidence"],
-        )
+        project.mkdir()
+        for invalid_marker in (False, True):
+            with self.subTest(invalid_marker=invalid_marker):
+                if invalid_marker:
+                    (project / ".git").mkdir()
+                result = generator.run_setup(
+                    self.config(project, manage_agents=False, scm_provider=None),
+                    write=False,
+                )
+                self.assertEqual("git", result["discovery"]["scm"]["provider"])
+                self.assertEqual(
+                    [{"provider": "git", "source": "../.git"}],
+                    result["discovery"]["scm"]["evidence"],
+                )

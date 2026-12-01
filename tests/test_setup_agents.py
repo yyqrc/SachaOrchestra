@@ -24,7 +24,7 @@ SPEC.loader.exec_module(setup_agents)
 class SetupAgentsTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.codex_home = self.root / "codex-home"
         self.codex_home.mkdir()
         self.definitions = {item.name: item for item in setup_agents.AGENT_DEFINITIONS}
@@ -36,12 +36,10 @@ class SetupAgentsTests(unittest.TestCase):
             name: item.template_path.read_bytes()
             for name, item in self.definitions.items()
         }
-        self.primary_name = "sacha_executer"
+        self.primary_name = "sacha_executor"
         self.primary_target = self.targets[self.primary_name]
-        self.legacy_researcher_target = setup_agents.resolve_target(
-            self.codex_home,
-            setup_agents.LEGACY_RESEARCHER_TARGET_RELATIVE,
-        )
+        self.legacy_researcher_target = self.codex_home / "agents" / "sacha-readonly-worker.toml"
+        self.legacy_executor_target = self.codex_home / "agents" / "sacha-executer.toml"
 
     def tearDown(self) -> None:
         self.temp.cleanup()
@@ -63,7 +61,7 @@ class SetupAgentsTests(unittest.TestCase):
             return json.loads(process.stdout)
 
         preview = invoke("both", "--dry-run")
-        self.assertEqual(7, len(preview["target_paths"]))
+        self.assertEqual(5, len(preview["target_paths"]))
         self.assertFalse(config.exists())
         self.assertEqual([], list(self.codex_home.iterdir()))
         unrelated = config / "agents" / "personal" / "agent.md"
@@ -79,7 +77,7 @@ class SetupAgentsTests(unittest.TestCase):
                              (config / definition.target_relative).read_bytes())
         self.assertEqual("no_changes", invoke("agy", "--write")["transaction"])
         both = invoke("both", "--write")
-        self.assertEqual(5, len(both["written_paths"]))
+        self.assertEqual(3, len(both["written_paths"]))
         self.assertEqual("no_changes", invoke("both", "--write")["transaction"])
 
     def test_agy_setup_verifies_once_before_saving_the_connection(self):
@@ -136,7 +134,7 @@ class SetupAgentsTests(unittest.TestCase):
         options = {"target": "both", "user_home": self.root, "agy_executable": self.root / "missing"}
         preview = setup_agents.run_setup(codex_home=self.codex_home, **options)
         self.assertEqual("dry_run", preview["transaction"])
-        self.assertEqual(8, len(preview["agents"]))
+        self.assertEqual(6, len(preview["agents"]))
         self.assertEqual("conflict", self.agent(preview, "sacha-acp")["action"])
         self.assertNotIn(content.decode(), json.dumps(preview))
         written = self.apply(**options)
@@ -229,6 +227,17 @@ class SetupAgentsTests(unittest.TestCase):
         self.legacy_researcher_target.write_bytes(content)
         return content
 
+    def write_legacy_executor(self, *, managed: bool = True, name: str = "sacha_executer") -> bytes:
+        marker = f"{setup_agents.OWNER_MARKER}\n" if managed else ""
+        content = (
+            f'{marker}name = "{name}"\n'
+            'description = "legacy executor"\n'
+            'developer_instructions = "legacy"\n'
+        ).encode("utf-8")
+        self.legacy_executor_target.parent.mkdir(exist_ok=True)
+        self.legacy_executor_target.write_bytes(content)
+        return content
+
     def test_path_resolution_prefers_codex_home_and_falls_back(self) -> None:
         selected = setup_agents.resolve_codex_home(
             environ={"CODEX_HOME": str(self.codex_home)},
@@ -299,7 +308,7 @@ class SetupAgentsTests(unittest.TestCase):
             self.assertEqual(target.read_bytes(), self.templates[name])
 
         researcher = tomllib.loads(self.targets["sacha_researcher"].read_text(encoding="utf-8"))
-        executer = tomllib.loads(self.targets["sacha_executer"].read_text(encoding="utf-8"))
+        executor = tomllib.loads(self.primary_target.read_text(encoding="utf-8"))
         reviewer = tomllib.loads(self.targets["sacha_reviewer"].read_text(encoding="utf-8"))
         self.assertEqual(
             researcher["features"],
@@ -311,7 +320,7 @@ class SetupAgentsTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            executer["features"],
+            executor["features"],
             {"memories": False, "request_permissions_tool": False},
         )
         self.assertEqual(
@@ -322,22 +331,12 @@ class SetupAgentsTests(unittest.TestCase):
             "include_instructions": False,
             "bundled": {"enabled": False},
         }
-        for capability in (researcher, executer, reviewer):
+        for capability in (researcher, executor, reviewer):
             self.assertNotIn("model", capability)
             self.assertNotIn("model_reasoning_effort", capability)
             self.assertNotIn("sandbox_mode", capability)
             self.assertEqual(capability["skills"], expected_skills)
 
-        deepseek = tomllib.loads(self.targets["sacha_deepseek_worker"].read_text(encoding="utf-8"))
-        deepseek_pro = tomllib.loads(self.targets["sacha_deepseek_pro_worker"].read_text(encoding="utf-8"))
-        self.assertEqual(
-            (deepseek["model"], deepseek["model_reasoning_effort"]),
-            ("TT/deepseek-v4-flash-ioa", "max"),
-        )
-        self.assertEqual(
-            (deepseek_pro["model"], deepseek_pro["model_reasoning_effort"]),
-            ("TT/deepseek-v4-pro-ioa", "max"),
-        )
         again = self.dry_run()
         self.assertEqual((again["action"], again["delta"]), ("no-op", ""))
 
@@ -366,6 +365,85 @@ class SetupAgentsTests(unittest.TestCase):
         self.assertEqual(self.legacy_researcher_target.read_bytes(), legacy)
         self.assert_no_targets()
 
+    def test_migrates_managed_legacy_executor_after_installing_replacement(self) -> None:
+        legacy = self.write_legacy_executor()
+        plan = self.dry_run()
+        retirement = next(item for item in plan["retired_agents"] if item["name"] == "sacha_executer")
+        self.assertEqual(retirement["action"], "remove")
+        self.assertEqual(self.agent(plan, "sacha_executor")["action"], "create")
+        self.assertEqual(self.legacy_executor_target.read_bytes(), legacy)
+        self.assertFalse(self.primary_target.exists())
+
+        def check_replacement(target: Path) -> None:
+            self.assertEqual(target, self.legacy_executor_target)
+            self.assertEqual(self.primary_target.read_bytes(), self.templates[self.primary_name])
+
+        result = self.apply(_test_hooks={"after_retire": check_replacement})
+        self.assertEqual((result["status"], result["transaction"]), ("ok", "written"))
+        self.assertEqual(result["retired_paths"], [str(self.legacy_executor_target)])
+        self.assertFalse(self.legacy_executor_target.exists())
+        self.assertEqual(self.apply()["transaction"], "no_changes")
+
+    def test_legacy_executor_requires_both_ownership_and_identity(self) -> None:
+        for managed, name in ((False, "sacha_executer"), (True, "custom_executor")):
+            with self.subTest(managed=managed, name=name):
+                legacy = self.write_legacy_executor(managed=managed, name=name)
+                plan = self.dry_run()
+                retirement = next(item for item in plan["retired_agents"] if item["name"] == "sacha_executer")
+                self.assertEqual(retirement["action"], "conflict")
+                result = self.apply()
+                self.assertEqual((result["status"], result["transaction"]), ("refused", "no_write"))
+                self.assertEqual(self.legacy_executor_target.read_bytes(), legacy)
+                self.assert_no_targets()
+
+    def test_legacy_executor_symlink_cannot_retire_another_file(self) -> None:
+        legacy = self.write_legacy_executor()
+        custom_path = self.legacy_executor_target.with_name("custom-executor.toml")
+        self.legacy_executor_target.rename(custom_path)
+        try:
+            self.legacy_executor_target.symlink_to(custom_path)
+        except (OSError, NotImplementedError):
+            # Some Windows test accounts cannot create symlinks. Exercise the
+            # same guard by supplying the resolved destination in that case.
+            resolve = setup_agents.resolve_target
+
+            def redirected_target(home, relative):
+                if home / relative == self.legacy_executor_target:
+                    return custom_path
+                return resolve(home, relative)
+
+            with mock.patch.object(setup_agents, "resolve_target", side_effect=redirected_target):
+                result = self.apply()
+        else:
+            result = self.apply()
+            self.assertTrue(self.legacy_executor_target.is_symlink())
+        self.assertEqual((result["status"], result["transaction"]), ("refused", "no_write"))
+        self.assertEqual(custom_path.read_bytes(), legacy)
+        self.assert_no_targets()
+
+    def test_conflicting_executor_destination_preserves_managed_legacy_file(self) -> None:
+        legacy = self.write_legacy_executor()
+        custom = b'name = "sacha_executor"\n'
+        self.primary_target.write_bytes(custom)
+        result = self.apply()
+        self.assertEqual((result["status"], result["transaction"]), ("refused", "no_write"))
+        self.assertEqual(self.legacy_executor_target.read_bytes(), legacy)
+        self.assertEqual(self.primary_target.read_bytes(), custom)
+        self.assert_no_targets(self.primary_name)
+
+    def test_changed_legacy_executor_is_preserved_during_migration(self) -> None:
+        self.write_legacy_executor()
+        newer = b'name = "custom_executor"\n'
+
+        def change_legacy_after_replace(target: Path) -> None:
+            if target == self.primary_target:
+                self.legacy_executor_target.write_bytes(newer)
+
+        result = self.apply(_test_hooks={"after_replace": change_legacy_after_replace})
+        self.assertEqual((result["status"], result["transaction"]), ("refused", "rolled_back"))
+        self.assertEqual(self.legacy_executor_target.read_bytes(), newer)
+        self.assert_no_targets()
+
     def test_embedded_owner_marker_does_not_authorize_legacy_removal(self) -> None:
         self.legacy_researcher_target.parent.mkdir(exist_ok=True)
         legacy = (
@@ -385,17 +463,17 @@ class SetupAgentsTests(unittest.TestCase):
 
     def test_semantically_identical_unmanaged_files_are_conflicts(self) -> None:
         self.primary_target.parent.mkdir()
-        for name in ("sacha_executer", "sacha_reviewer"):
+        for name in (self.primary_name, "sacha_reviewer"):
             manual = b"\n".join(
                 line for line in self.templates[name].splitlines() if not line.startswith(b"#")
             ) + b"\n"
             self.targets[name].write_bytes(manual)
         plan = self.dry_run()
         self.assertEqual(plan["action"], "mixed")
-        self.assertEqual(self.agent(plan, "sacha_executer")["action"], "conflict")
+        self.assertEqual(self.agent(plan, self.primary_name)["action"], "conflict")
         self.assertEqual(self.agent(plan, "sacha_reviewer")["action"], "conflict")
         self.assertEqual(self.apply()["transaction"], "no_write")
-        self.assert_no_targets("sacha_executer", "sacha_reviewer")
+        self.assert_no_targets(self.primary_name, "sacha_reviewer")
 
     def test_owner_marker_with_wrong_identity_is_refused(self) -> None:
         self.primary_target.parent.mkdir()
@@ -427,7 +505,7 @@ class SetupAgentsTests(unittest.TestCase):
         self.primary_target.parent.mkdir()
         self.primary_target.write_bytes(
             setup_agents.OWNER_MARKER.encode("utf-8")
-            + b'\nname = "sacha_executer"\n'
+            + b'\nname = "sacha_executor"\n'
             + b'description = "old"\n'
             + b'developer_instructions = "old"\n'
         )
@@ -454,6 +532,42 @@ class SetupAgentsTests(unittest.TestCase):
         self.assertEqual(self.apply()["transaction"], "written")
         for filename, content in retired.items():
             self.assertEqual((agents / filename).read_bytes(), content)
+
+    def test_cli_preserves_previously_managed_deepseek_agents(self) -> None:
+        agents = self.codex_home.resolve() / "agents"
+        agents.mkdir()
+        original = {}
+        for name in ("sacha-deepseek-worker", "sacha-deepseek-pro-worker"):
+            path = agents / f"{name}.toml"
+            content = (
+                setup_agents.OWNER_MARKER + "\n"
+                + f'name = "{name.replace("-", "_")}"\n'
+                + 'model = "historical-model"\n'
+                + 'description = "keep existing customizations"\n'
+                + 'developer_instructions = "existing instructions"\n'
+            ).encode("utf-8")
+            path.write_bytes(content)
+            original[path] = content
+        expected = {
+            str(agents / filename) for filename in (
+                "sacha-researcher.toml", "sacha-executor.toml", "sacha-reviewer.toml",
+            )
+        }
+        for mode, transaction in (("--dry-run", "dry_run"), ("--write", "written"),
+                                  ("--write", "no_changes")):
+            with self.subTest(mode=mode, transaction=transaction):
+                process = subprocess.run(
+                    [sys.executable, "-B", str(SCRIPT), "--codex-home", str(self.codex_home), mode],
+                    capture_output=True, text=True, encoding="utf-8", check=False,
+                )
+                self.assertEqual(process.returncode, 0, process.stderr)
+                result = json.loads(process.stdout)
+                self.assertEqual(transaction, result["transaction"], result)
+                self.assertEqual(expected, set(result["target_paths"]))
+                self.assertEqual([], result.get("retired_paths", []))
+                for path, content in original.items():
+                    self.assertNotIn(str(path), result["delta"])
+                    self.assertEqual(content, path.read_bytes())
 
     def test_target_change_after_planning_refuses_without_write(self) -> None:
         changed = b'name = "changed"\n'
@@ -505,7 +619,7 @@ class SetupAgentsTests(unittest.TestCase):
         self.primary_target.parent.mkdir()
         old = (
             setup_agents.OWNER_MARKER.encode("utf-8")
-            + b'\nname = "sacha_executer"\n'
+            + b'\nname = "sacha_executor"\n'
             + b'description = "old"\n'
             + b'developer_instructions = "old"\n'
         )
@@ -523,14 +637,17 @@ class SetupAgentsTests(unittest.TestCase):
         self.assert_no_targets(self.primary_name)
 
     def test_failure_after_legacy_retirement_rolls_back_all_targets(self) -> None:
-        legacy = self.write_legacy_researcher()
+        legacy_researcher = self.write_legacy_researcher()
+        legacy_executor = self.write_legacy_executor()
 
-        def fail_after_retire(_target: Path) -> None:
-            raise RuntimeError("injected retirement failure")
+        def fail_after_retire(target: Path) -> None:
+            if target == self.legacy_executor_target:
+                raise RuntimeError("injected retirement failure")
 
         result = self.apply(_test_hooks={"after_retire": fail_after_retire})
         self.assertEqual((result["status"], result["transaction"]), ("refused", "rolled_back"))
-        self.assertEqual(self.legacy_researcher_target.read_bytes(), legacy)
+        self.assertEqual(self.legacy_researcher_target.read_bytes(), legacy_researcher)
+        self.assertEqual(self.legacy_executor_target.read_bytes(), legacy_executor)
         self.assert_no_targets()
 
     def test_capability_only_template_with_fixed_model_is_refused(self) -> None:

@@ -4,13 +4,16 @@
 
 ## 当前版本线
 
-- 当前发布版本：`1.1.2`。发布身份以 annotated tag `v1.1.2` 及远端核对结果为准。
-- 当前源码版本：`1.1.2`。继续维护 Codex、Claude Code 与 DSH，保留共用的 Agent Plugins 开放标准清单。
-- 本版范围：将一句话技能 `clear` 改名为 `talking`、`immune` 改名为 `cure`，同步目录、元数据和导航，正文保持原样。原名称调用需改用新名称。
-- 当前 breaking boundary：Cursor 专属适配与市场入口已移除，不再声明 Cursor 支持。Codex 原生子代理不再提供 v1 或接口/模型自动回退，使用方须满足现行 v2 能力组合；Pi 入口、CLI 参数与配置兼容已移除，原 Pi 使用方须改用当前支持的运行环境。旧项目文件只在后续正常获授权的 setup 事务中更新，本次发布不自动迁移项目或部署 Profile。
+- 当前发布版本：`1.2.0`。发布身份以 annotated tag `v1.2.0` 及远端核对结果为准。
+- 当前源码版本：`1.2.0`。
+- 本版范围（`1.2.0`）：转为 Codex + Antigravity（反重力）双优先，保留开放标准与 Codex 两份部署清单，统一入口、触发与导航。Codex 受管代理仅保留研究、实施和评审三类能力模板，由适配器逐次选模。CBC 移除内部模型和 npm 包路径硬编码，支持通用 Windows shim 和发布目录外的本机覆盖。两个项目生成器共享模板加载、路径校验与接入规则解析，修复子目录查找 Git 标记、围栏代码中的注释被误拒及发布校验漏检。核心合同合并重复规则，保留独立安装所需的表达引导并补充开发侧治理约束。
+- 当前 breaking boundary：移除 Claude Code 适配与市场入口，以及 DeepSeek Harness（DSH）适配、配套包和配套测试。原使用方需改用 Codex 或 Antigravity。DSH 的 `backups/dsh/` 本机备份排除依赖安装，位于发布范围外且由 Git 忽略。Antigravity 的任务迁移与反馈按适配器处理无法向既有顶层独立会话追加消息的限制。
+  - **Codex 代理。** 移除两个内部 DeepSeek 固定模型模板，既有 DeepSeek 安装文件停止管理并保留。实施代理从 `sacha-executer.toml`（`sacha_executer`）迁到 `sacha-executor.toml`（`sacha_executor`）。后续获授权的 setup 先写入并核对新配置，再清理归属标记和旧身份均匹配的旧文件。冲突时保留原文件，派发仍以当前会话发现的类型为准。
+  - **CBC。** 新会话须提供 `--model`、`SACHA_CBC_MODEL` 或用户级 `CODEX_HOME/sacha-cbc.json` 中的默认模型。续接默认沿用回执确认型号。自定义入口可通过发布目录外的本机配置指定。
+  - **既有兼容边界。** Cursor 专属适配与市场入口、Pi 入口及其 CLI 参数与配置兼容均已移除。Codex 原生子代理须满足现行 v2 能力组合，已移除 v1 或接口、模型自动回退。`1.1.2` 已将 `clear` 和 `immune` 改名为 `talking` 和 `cure`。旧项目文件只在后续获授权的 setup 事务中更新，发版不会自动迁移项目或部署 Profile。
 - 状态与文档兼容：新 Spec 统一使用「待批准」「已批准」「已完成」，历史文件沿用原状态。按已有授权，在必需验收通过后更新当前唯一 Spec 的状态行。自动存档还须符合项目配置与写入授权，并有值得长期保存的变更或接手信息。生成器保留过期原像拒绝、临近写入复查、失败补偿及旧 SOURCE SHA-256 解析。
 - `1.0.28` 的定向测试、Codex 跨模型场景和 Explore 复评证据见[该版验收记录](docs/plan/2026-11-27-codex-agy-cross-model/execution-report.md)。
-- 当前成熟度：Astra 基线的源码、定向测试、结构及隔离包证据见[实施记录](docs/plan/2026-09-05-astra-full-audit/execution-report.md)，独立复核 Accepted with follow-up。阶段二的 32 项发布测试及独立复核 Accepted 见[开发与发版整理](docs/plan/2026-09-05-rule-simplification-stages/stage-2/execution-report.md)；阶段三的 44 项生成器测试、独立源码复核 Accepted，以及同一 Astra/medium 上下文五条输入的隔离 source-scenario 独立评估 pass 见[运行流程整理](docs/plan/2026-09-05-rule-simplification-stages/stage-3/execution-report.md)。这些证据分别证明其范围，不证明安装后全新发现或其他宿主行为；Astra 旧规格案例初稿 drift、修订内容 pass，但因缺工具轨迹，完整原生流程仍未证实。DSH 构建保留一条 CommonJS/ESM 建议警告，部署应采用已验证的干净隔离产物。
+- 当前成熟度：Astra 基线的源码、定向测试、结构及隔离包证据见[实施记录](docs/plan/2026-09-05-astra-full-audit/execution-report.md)，独立复核 Accepted with follow-up。阶段二的 32 项发布测试及独立复核 Accepted 见[开发与发版整理](docs/plan/2026-09-05-rule-simplification-stages/stage-2/execution-report.md)；阶段三的 44 项生成器测试、独立源码复核 Accepted，以及同一 Astra/medium 上下文五条输入的隔离 source-scenario 独立评估 pass 见[运行流程整理](docs/plan/2026-09-05-rule-simplification-stages/stage-3/execution-report.md)。这些证据分别证明其范围，不证明安装后全新发现或其他宿主行为；Astra 旧规格案例初稿 drift、修订内容 pass，但因缺工具轨迹，完整原生流程仍未证实。
 
 - 此前规则独立语义复核 Accepted；隔离入口场景按明确要求直接修改，未多余询问或创建 Spec，但可见回复暴露内部流程词，完整场景为 drift。已知表达偏差保留，不声明安装后行为、Editor 合并测试或新模型路线的实际节省比例已验证。此前入口场景的派发控制消息不可读及代理数量限制仍只按其原始证据范围说明。
 

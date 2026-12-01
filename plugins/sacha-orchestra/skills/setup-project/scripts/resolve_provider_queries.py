@@ -342,9 +342,11 @@ def resolve_queries(
         raise CatalogError(
             f"load policy has no selected Skill: {', '.join(unknown_policy_skills)}"
         )
-    status = "resolved" if all(item["resolution"] == "resolved" for item in results) and not any(
-        warning.startswith("provider_conflict:") for warning in warnings
-    ) and not policy_required else "needs_decision"
+    status = (
+        "resolved"
+        if all(item["resolution"] == "resolved" for item in results) and not policy_required
+        else "needs_decision"
+    )
     return {
         "status": status,
         "queries": results,

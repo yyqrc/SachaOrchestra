@@ -16,18 +16,16 @@ from typing import Callable, Mapping
 
 
 OWNER_MARKER = "# managed-by: sacha-orchestra/setup-agents"
-DEEPSEEK_TARGET_RELATIVE = Path("agents") / "sacha-deepseek-worker.toml"
-DEEPSEEK_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "sacha-deepseek-worker.toml"
-DEEPSEEK_PRO_TARGET_RELATIVE = Path("agents") / "sacha-deepseek-pro-worker.toml"
-DEEPSEEK_PRO_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "sacha-deepseek-pro-worker.toml"
 RESEARCHER_TARGET_RELATIVE = Path("agents") / "sacha-researcher.toml"
 RESEARCHER_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "sacha-researcher.toml"
-LEGACY_RESEARCHER_TARGET_RELATIVE = Path("agents") / "sacha-readonly-worker.toml"
-LEGACY_RESEARCHER_NAME = "sacha_readonly_worker"
 REVIEWER_TARGET_RELATIVE = Path("agents") / "sacha-reviewer.toml"
 REVIEWER_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "sacha-reviewer.toml"
-EXECUTER_TARGET_RELATIVE = Path("agents") / "sacha-executer.toml"
-EXECUTER_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "sacha-executer.toml"
+EXECUTOR_TARGET_RELATIVE = Path("agents") / "sacha-executor.toml"
+EXECUTOR_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "sacha-executor.toml"
+LEGACY_CODEX_AGENTS = (
+    (Path("agents") / "sacha-readonly-worker.toml", "sacha_readonly_worker"),
+    (Path("agents") / "sacha-executer.toml", "sacha_executer"),
+)
 CORE_REQUIRED_FIELDS = ("name", "description", "developer_instructions")
 MODEL_FIELDS = ("model", "model_reasoning_effort")
 AGY_AUTH_METHODS = ("cached-login", "gemini-api-key")
@@ -43,8 +41,6 @@ class AgentDefinition:
     name: str
     target_relative: Path
     template_path: Path | None
-    model: str | None = None
-    reasoning_effort: str | None = None
     disabled_features: tuple[str, ...] = ()
     disable_automatic_skills: bool = False
 
@@ -58,9 +54,9 @@ AGENT_DEFINITIONS = (
         disable_automatic_skills=True,
     ),
     AgentDefinition(
-        "sacha_executer",
-        EXECUTER_TARGET_RELATIVE,
-        EXECUTER_TEMPLATE,
+        "sacha_executor",
+        EXECUTOR_TARGET_RELATIVE,
+        EXECUTOR_TEMPLATE,
         disabled_features=("memories", "request_permissions_tool"),
         disable_automatic_skills=True,
     ),
@@ -71,8 +67,6 @@ AGENT_DEFINITIONS = (
         disabled_features=("memories", "request_permissions_tool"),
         disable_automatic_skills=True,
     ),
-    AgentDefinition("sacha_deepseek_worker", DEEPSEEK_TARGET_RELATIVE, DEEPSEEK_TEMPLATE, "TT/deepseek-v4-flash-ioa", "max"),
-    AgentDefinition("sacha_deepseek_pro_worker", DEEPSEEK_PRO_TARGET_RELATIVE, DEEPSEEK_PRO_TEMPLATE, "TT/deepseek-v4-pro-ioa", "max"),
 )
 
 AGY_DEFINITIONS = tuple(
@@ -101,6 +95,7 @@ class AgentPlan:
 @dataclass(frozen=True)
 class RetiredAgentPlan:
     name: str
+    target_relative: Path
     target: Path
     current: bytes | None
     action: str
@@ -130,7 +125,7 @@ def resolve_codex_home(
     return home
 
 
-def resolve_target(codex_home: Path, target_relative: Path = EXECUTER_TARGET_RELATIVE) -> Path:
+def resolve_target(codex_home: Path, target_relative: Path = EXECUTOR_TARGET_RELATIVE) -> Path:
     home = codex_home.resolve(strict=False)
     target = (home / target_relative).resolve(strict=False)
     try:
@@ -215,12 +210,7 @@ def validate_agent(
 
 
 def expected_identity(definition: AgentDefinition) -> dict[str, object]:
-    identity: dict[str, object] = {"name": definition.name}
-    if definition.model is not None:
-        identity["model"] = definition.model
-    if definition.reasoning_effort is not None:
-        identity["model_reasoning_effort"] = definition.reasoning_effort
-    return identity
+    return {"name": definition.name}
 
 
 def validate_definition(data: bytes, definition: AgentDefinition) -> dict[str, object]:
@@ -239,17 +229,16 @@ def validate_definition(data: bytes, definition: AgentDefinition) -> dict[str, o
         validate_agy_definition(data, definition)
         return {"name": definition.name}
     parsed = validate_agent(data, expected_identity(definition))
-    if definition.model is None:
-        fixed_model_fields = [field for field in MODEL_FIELDS if field in parsed]
-        if fixed_model_fields:
-            raise SetupAgentsError(
-                "capability-only Agent must omit fixed model fields: "
-                + ", ".join(fixed_model_fields)
-            )
-        if "sandbox_mode" in parsed:
-            raise SetupAgentsError(
-                "capability-only Agent must omit sandbox_mode"
-            )
+    fixed_model_fields = [field for field in MODEL_FIELDS if field in parsed]
+    if fixed_model_fields:
+        raise SetupAgentsError(
+            "capability-only Agent must omit fixed model fields: "
+            + ", ".join(fixed_model_fields)
+        )
+    if "sandbox_mode" in parsed:
+        raise SetupAgentsError(
+            "capability-only Agent must omit sandbox_mode"
+        )
     if definition.disabled_features:
         expected_features = {feature: False for feature in definition.disabled_features}
         if parsed.get("features") != expected_features:
@@ -352,8 +341,19 @@ def build_agent_plan(
     )
 
 
-def build_retired_agent_plan(home: Path) -> RetiredAgentPlan:
-    target = resolve_target(home, LEGACY_RESEARCHER_TARGET_RELATIVE)
+def resolve_retired_target(home: Path, target_relative: Path) -> Path:
+    # A legacy filename must not cause removal of another file through a symlink.
+    legacy_path = home / target_relative
+    if legacy_path.is_symlink():
+        raise SetupAgentsError(f"retired Agent target must not redirect: {target_relative}")
+    target = resolve_target(home, target_relative)
+    if target != legacy_path.parent.resolve() / legacy_path.name:
+        raise SetupAgentsError(f"retired Agent target must not redirect: {target_relative}")
+    return target
+
+
+def build_retired_agent_plan(home: Path, target_relative: Path, name: str) -> RetiredAgentPlan:
+    target = resolve_retired_target(home, target_relative)
     current = target.read_bytes() if target.is_file() else None
     current_parse_error: str | None = None
     if current is None:
@@ -367,14 +367,15 @@ def build_retired_agent_plan(home: Path) -> RetiredAgentPlan:
         if (
             has_owner_marker(current)
             and current_semantics is not None
-            and current_semantics.get("name") == LEGACY_RESEARCHER_NAME
+            and current_semantics.get("name") == name
         ):
             action = "remove"
         else:
             action = "conflict"
     delta = render_removal_delta(target, current) if action == "remove" and current else ""
     return RetiredAgentPlan(
-        LEGACY_RESEARCHER_NAME,
+        name,
+        target_relative,
         target,
         current,
         action,
@@ -406,7 +407,10 @@ def build_plan(
             build_agent_plan(home, definition, _template_path=overrides.get(definition.name))
             for definition in AGENT_DEFINITIONS
         )
-        retired_agents = (build_retired_agent_plan(home),)
+        retired_agents = tuple(
+            build_retired_agent_plan(home, relative, name)
+            for relative, name in LEGACY_CODEX_AGENTS
+        )
     if target in {"agy", "both"}:
         if agy_config is not None and (agy_executable is not None or agy_auth is not None):
             raise SetupAgentsError("An isolated --agy-config only prepares templates")
@@ -654,7 +658,7 @@ def run_setup(
             if resolve_agent_target(agent.home, agent.definition) != agent.target:
                 raise SetupAgentsError(f"Agent target resolution changed before write: {agent.definition.name}")
         for agent in plan.retired_agents:
-            if resolve_target(plan.codex_home, LEGACY_RESEARCHER_TARGET_RELATIVE) != agent.target:
+            if resolve_retired_target(plan.codex_home, agent.target_relative) != agent.target:
                 raise SetupAgentsError(f"retired Agent target resolution changed before write: {agent.name}")
         if hook := hooks.get("before_preimage_check"):
             hook()
@@ -703,6 +707,8 @@ def run_setup(
                 and any(agent.definition in AGY_DEFINITIONS for agent in changed_agents)):
             result["agy_setup"] = verify_agy_setup(connection)
         for agent in retired_agents:
+            if resolve_retired_target(plan.codex_home, agent.target_relative) != agent.target:
+                raise SetupAgentsError(f"retired Agent target resolution changed before removal: {agent.name}")
             current_now = agent.target.read_bytes() if agent.target.is_file() else None
             if current_now != agent.current:
                 raise SetupAgentsError(f"retired Agent changed before removal: {agent.name}")
@@ -725,7 +731,8 @@ def run_setup(
             return result
         try:
             for agent in reversed(removed_retired_agents):
-                if agent.target.exists() or agent.current is None:
+                if (resolve_retired_target(plan.codex_home, agent.target_relative) != agent.target
+                        or agent.target.exists() or agent.current is None):
                     raise SetupAgentsError(
                         f"retired Agent target changed before rollback: {agent.name}"
                     )

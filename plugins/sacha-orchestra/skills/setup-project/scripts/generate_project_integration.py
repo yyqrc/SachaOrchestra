@@ -16,9 +16,16 @@ from pathlib import Path, PurePosixPath
 from typing import Callable, Mapping
 
 
-GENERATOR_MARKER = "<!-- Generator: sacha-orchestra:setup-project -->"
-SCHEMA_VERSION = 4
-LEGACY_SCHEMA_VERSION = 3
+_shared_path = Path(__file__).resolve().parents[3] / "scripts" / "project_integration.py"
+_shared_spec = importlib.util.spec_from_file_location("sacha_project_integration_shared", _shared_path)
+assert _shared_spec is not None and _shared_spec.loader is not None
+shared = importlib.util.module_from_spec(_shared_spec)
+_shared_spec.loader.exec_module(shared)
+
+
+GENERATOR_MARKER = shared.GENERATOR_MARKER
+SCHEMA_VERSION = shared.SCHEMA_VERSION
+LEGACY_SCHEMA_VERSION = shared.LEGACY_SCHEMA_VERSION
 SCHEMA_MARKER = f"<!-- Schema Version: {SCHEMA_VERSION} -->"
 LEGACY_IGNORED_RULE_CANDIDATES_MARKER = "Sacha ignored rule candidates"
 WORKFLOW_STATE_GENERATOR = "sacha-orchestra:setup-project"
@@ -52,28 +59,19 @@ PROJECT_SKILL_SIDE_EFFECTS = {
     "runtime_state",
     "external_state",
 }
-DOCUMENTATION_POLICIES = {"disabled", "on-request", "required-at-closeout"}
-DOCUMENTATION_ROOT_KINDS = {"project-relative", "external-absolute"}
-DOCUMENTATION_WRITE_AUTHORIZATIONS = {"bounded-closeout", "per-write-confirmation"}
-CHANGE_ARCHIVE_TEMPLATE_PATH_KINDS = {"project-relative", "external-absolute"}
-SPEC_BASE_KINDS = {"project-relative", "external-absolute"}
-ROADMAP_ROOT_KINDS = {"project-relative", "external-absolute"}
+DOCUMENTATION_POLICIES = shared.DOCUMENTATION_POLICIES
+DOCUMENTATION_WRITE_AUTHORIZATIONS = shared.WRITE_AUTHORIZATIONS
 DEFAULT_SPEC_BASE_KIND = "project-relative"
 DEFAULT_SPEC_BASE = "docs"
 SPEC_DIRECTORY_PATTERN = "<YYYY-MM-DD>-<short-slug>/"
 SPEC_FILE_NAME = "spec.md"
-ROADMAP_FILE_PATTERN = "<YYYY-MM-DD>-<short-slug>-roadmap.md"
+ROADMAP_FILE_PATTERN = shared.ROADMAP_FILE_PATTERN
 DECISIONS_FILE_NAME = "decisions.md"
-PROJECT_CONTEXT_FILE_NAME = "CONTEXT.md"
 SKILL_ROOT_DECISIONS = {"authority", "mirror", "independent", "ignore"}
 MAX_DISCOVERY_FILES = 256
 MAX_DISCOVERY_FILE_BYTES = 256 * 1024
 MAX_PROJECT_RULES_BYTES = 128 * 1024
 CANONICAL_SKILL = re.compile(r"^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9-]*$")
-MACHINE_ABSOLUTE_PATH = re.compile(
-    r"(?:^|[\s`'\"(\[{=:;,])(?:[A-Za-z]:[\\/]|\\\\|//|/(?!/)|~[\\/]|file:[/]+)",
-    re.IGNORECASE,
-)
 
 
 class SetupError(RuntimeError):
@@ -118,25 +116,6 @@ class SetupConfig:
     replace_legacy_project_rules: bool = False
 
 
-def _load_template_catalog(catalog_root: Path):
-    global _template_catalog_module
-    try:
-        if _template_catalog_module is None:
-            module_path = Path(__file__).resolve().parents[3] / "scripts" / "template_catalog.py"
-            spec = importlib.util.spec_from_file_location("sacha_template_catalog", module_path)
-            if spec is None or spec.loader is None:
-                raise OSError("template catalog module cannot be loaded")
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            _template_catalog_module = module
-        return _template_catalog_module.load_template_catalog(catalog_root)
-    except (ImportError, OSError, ValueError) as exc:
-        raise SetupError(str(exc)) from exc
-
-
-_template_catalog_module = None
-
-
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest().upper()
 
@@ -173,13 +152,8 @@ def _is_valid_git_marker(path: Path) -> bool:
 
 
 def _discover_git_marker(root: Path) -> Path | None:
-    root_marker = root / ".git"
-    if _is_valid_git_marker(root_marker):
-        return root_marker
-    if not root_marker.exists():
-        return None
-    for parent in root.parents:
-        candidate = parent / ".git"
+    for directory in (root, *root.parents):
+        candidate = directory / ".git"
         if _is_valid_git_marker(candidate):
             return candidate
     return None
@@ -190,23 +164,8 @@ def _relative_marker_source(root: Path, marker: Path) -> str:
 
 
 def _normalize_relative_path(root: Path, raw: str, label: str) -> tuple[Path, str]:
-    normalized = raw.replace("\\", "/").strip()
-    pure = PurePosixPath(normalized)
-    if (
-        not normalized
-        or pure.is_absolute()
-        or re.match(r"^[A-Za-z]:", normalized)
-        or normalized.startswith("//")
-        or any(token in normalized for token in ("\n", "\r", "`"))
-        or any(part in {"", ".", ".."} for part in pure.parts)
-    ):
-        raise SetupError(f"{label} must be a normalized relative path inside project root")
-    candidate = (root / Path(*pure.parts)).resolve(strict=False)
-    try:
-        candidate.relative_to(root)
-    except ValueError as exc:
-        raise SetupError(f"{label} escapes project root") from exc
-    return candidate, pure.as_posix()
+    pure = shared.relative_path(raw, label, SetupError, inside_root=True)
+    return shared.resolve_inside_project(root, pure, label, SetupError), pure.as_posix()
 
 
 def _normalize_hash(value: str | None, label: str) -> str | None:
@@ -216,10 +175,6 @@ def _normalize_hash(value: str | None, label: str) -> str | None:
     if not re.fullmatch(r"[0-9A-F]{64}", normalized):
         raise SetupError(f"{label} must be a 64-character SHA-256")
     return normalized
-
-
-def _contains_machine_absolute_path(value: str) -> bool:
-    return MACHINE_ABSOLUTE_PATH.search(value) is not None
 
 
 def _normalize_scm_provider(value: str | None) -> str | None:
@@ -253,7 +208,7 @@ def _normalize_documentation(
             "portability": "not-applicable",
             "write_authorization": None,
         }, []
-    if root_kind not in DOCUMENTATION_ROOT_KINDS:
+    if root_kind not in shared.PATH_KINDS:
         raise SetupError(
             "enabled documentation requires root_kind project-relative or external-absolute"
         )
@@ -276,44 +231,6 @@ def _normalize_documentation(
     }, warnings
 
 
-def _normalize_template_path(
-    root: Path,
-    *,
-    path_kind: str,
-    configured_path: str,
-    label: str,
-    require_file: bool,
-) -> tuple[Path, str]:
-    if path_kind not in CHANGE_ARCHIVE_TEMPLATE_PATH_KINDS:
-        raise SetupError(
-            f"{label} path_kind must be project-relative or external-absolute"
-        )
-    if path_kind == "project-relative":
-        target, normalized_path = _normalize_relative_path(
-            root,
-            configured_path,
-            f"{label}_path",
-        )
-    else:
-        if any(token in configured_path for token in ("\n", "\r", "`")):
-            raise SetupError(f"{label} path contains unsafe characters")
-        candidate = Path(configured_path)
-        if not candidate.is_absolute():
-            raise SetupError(f"external {label} path is not absolute")
-        target = candidate.resolve(strict=False)
-        boundary = target.parent if require_file else target
-        if boundary == Path(boundary.anchor):
-            raise SetupError(f"external {label} must not be stored at a filesystem root")
-        try:
-            target.relative_to(root)
-        except ValueError:
-            pass
-        else:
-            raise SetupError(f"project-local {label} path must be project-relative")
-        normalized_path = str(candidate)
-    return target, normalized_path
-
-
 def _normalize_documentation_template_catalog(
     root: Path,
     *,
@@ -326,46 +243,32 @@ def _normalize_documentation_template_catalog(
         raise SetupError(
             "documentation template catalog requires path_kind and path"
         )
-    target, normalized_path = _normalize_template_path(
-        root,
-        path_kind=path_kind,
-        configured_path=str(catalog_path),
-        label="documentation_template_catalog",
-        require_file=False,
-    )
-    _load_template_catalog(target)
+    label = "documentation_template_catalog"
+    if path_kind not in shared.PATH_KINDS:
+        raise SetupError(f"{label} path_kind must be project-relative or external-absolute")
+    if path_kind == "project-relative":
+        target, normalized_path = _normalize_relative_path(root, catalog_path, f"{label}_path")
+    else:
+        if any(token in catalog_path for token in ("\n", "\r", "`")):
+            raise SetupError(f"{label} path contains unsafe characters")
+        target = shared.resolve_external_path(
+            root, catalog_path, f"{label} path", SetupError, check_lexical_root=False,
+        )
+        normalized_path = str(Path(catalog_path))
+    shared.load_template_catalog(target, SetupError)
     return {
         "path_kind": str(path_kind),
         "path": normalized_path,
     }
 
 
-def _path_separator(value: str) -> str:
-    return "\\" if re.match(r"^(?:[A-Za-z]:\\|\\\\)", value) else "/"
-
-
-def _path_parts(value: str) -> tuple[str, ...]:
-    return tuple(part for part in re.split(r"[/\\]+", value) if part)
-
-
 def _derive_spec_storage_root(spec_base: str) -> str:
     base = spec_base.rstrip("/\\")
-    return f"{base}{_path_separator(base)}plan"
-
-
-def _spec_base_from_storage_root(spec_storage_root: str) -> str:
-    storage_root = spec_storage_root.rstrip("/\\")
-    parts = _path_parts(storage_root)
-    if not parts or parts[-1].casefold() != "plan":
-        raise SetupError("normalized Spec storage root must end in plan")
-    return re.sub(r"[/\\][^/\\]+$", "", storage_root)
+    return f"{base}{shared.path_separator(base)}plan"
 
 
 def _project_context_path(spec_storage: Mapping[str, str]) -> str:
-    storage_root = str(spec_storage["root"])
-    separator = _path_separator(storage_root)
-    spec_base = _spec_base_from_storage_root(storage_root)
-    return f"{spec_base}{separator}{PROJECT_CONTEXT_FILE_NAME}"
+    return shared.context_path(str(spec_storage["root"]), SetupError, "normalized Spec storage root")
 
 
 def _normalize_storage_root(
@@ -393,23 +296,8 @@ def _normalize_storage_root(
         raise SetupError(
             f"external {label} must be single-line without surrounding whitespace"
         )
+    shared.resolve_external_path(root, raw_root, label, SetupError)
     external = Path(raw_root)
-    if not external.is_absolute():
-        raise SetupError(f"external {label} must be an absolute path")
-    lexical_external = Path(os.path.abspath(raw_root))
-    if lexical_external == Path(lexical_external.anchor):
-        raise SetupError(f"external {label} must not be a filesystem or drive root")
-    resolved_external = external.resolve(strict=False)
-    if resolved_external == Path(resolved_external.anchor):
-        raise SetupError(f"external {label} must not resolve to a filesystem or drive root")
-    try:
-        resolved_external.relative_to(root)
-    except ValueError:
-        pass
-    else:
-        raise SetupError(
-            f"{label} inside the project must use root_kind project-relative"
-        )
     try:
         if not external.is_dir():
             warnings.append({
@@ -436,7 +324,7 @@ def _normalize_spec_storage(
     root_kind: str | None,
     spec_base: str | None,
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
-    if root_kind not in SPEC_BASE_KINDS:
+    if root_kind not in shared.PATH_KINDS:
         raise SetupError(
             "spec_base_kind must be project-relative or external-absolute"
         )
@@ -471,7 +359,7 @@ def _normalize_roadmap_storage(
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
     if root_kind is None and roadmap_root is None:
         return {}, []
-    if root_kind not in ROADMAP_ROOT_KINDS:
+    if root_kind not in shared.PATH_KINDS:
         raise SetupError(
             "roadmap_root_kind must be project-relative or external-absolute"
         )
@@ -501,7 +389,7 @@ def _parse_rule_bindings(root: Path, values: tuple[str, ...]) -> tuple[dict[str,
         if (
             not purpose
             or any(token in purpose for token in ("\n", "\r", "`"))
-            or _contains_machine_absolute_path(purpose)
+            or shared.MACHINE_ABSOLUTE_PATH.search(purpose)
         ):
             raise SetupError("rule_binding purpose must be single-line text without backticks or machine absolute paths")
         if policy not in LOAD_POLICIES:
@@ -1031,10 +919,10 @@ def _parse_existing_project_values(
         return {}
     if GENERATOR_MARKER not in text:
         return {}
-    schema_match = re.search(r"<!-- Schema Version: ([0-9]+) -->", text)
-    if schema_match is None:
+    versions = shared.schema_versions(text)
+    if not versions:
         raise SetupError("managed workflow rule is missing a schema version")
-    schema_version = int(schema_match.group(1))
+    schema_version = int(versions[0])
     if schema_version not in {LEGACY_SCHEMA_VERSION, SCHEMA_VERSION}:
         raise SetupError(
             f"managed workflow rule must use Schema Version {LEGACY_SCHEMA_VERSION} or {SCHEMA_VERSION}"
@@ -1170,77 +1058,50 @@ def _parse_existing_project_values(
                     "skill": match.group(2),
                     "load_policy": match.group(3),
                 })
-    documentation: dict[str, object] = {}
-    documentation_section = re.search(
-        r"(?ms)^### Project documentation\s*\n(.*?)(?=^### |^## |\Z)",
-        text,
-    )
-    if documentation_section:
-        for key, value in re.findall(
-            r"(?m)^- (policy|root kind|root|portability|write authorization) = `([^`]+)`\r?$",
-            documentation_section.group(1),
-        ):
-            documentation[key.replace(" ", "_")] = None if value == "none" else value
-    compact_documentation = re.search(
-        r"(?m)^- 项目文档：`([^`]+)`"
-        r"(?: -> `([^`]+)`；write = `([^`]+)`)?\r?$",
-        text,
-    )
+    legacy_documentation = shared.section(text, "### Project documentation", stop_at_h2=True)
+    documentation: dict[str, object] = {
+        key.replace(" ", "_"): None if value == "none" else value
+        for key, value in shared.documentation_fields(legacy_documentation or "", for_refresh=True)
+    }
+    compact_documentation = shared.compact_documentation(text)
     if compact_documentation:
         policy, root, authorization = compact_documentation.groups()
+        root_kind, portability = (
+            shared.storage_classification(root, for_refresh=True) if root else (None, "not-applicable")
+        )
         documentation = {
             "policy": policy,
-            "root_kind": (
-                "external-absolute"
-                if root and _contains_machine_absolute_path(root)
-                else "project-relative" if root else None
-            ),
+            "root_kind": root_kind,
             "root": root,
-            "portability": (
-                "non-portable"
-                if root and _contains_machine_absolute_path(root)
-                else "portable" if root else "not-applicable"
-            ),
+            "portability": portability,
             "write_authorization": authorization,
         }
-    catalog_binding = re.search(
-        r"(?m)^- document-template catalog：path kind = `([^`]+)`；"
-        r"path = `([^`]+)`(?:；manifest sha256 = `[^`]+`)?\r?$",
-        text,
-    )
-    if catalog_binding:
-        path_kind, path = catalog_binding.groups()
-        documentation["template_catalog"] = {
-            "path_kind": path_kind,
-            "path": path,
-        }
+    catalogs = shared.catalog_bindings(text)
+    if catalogs:
+        path_kind, path = catalogs[0]
+        documentation["template_catalog"] = {"path_kind": path_kind, "path": path}
     spec_storage: dict[str, str | None] = {}
-    compact_spec = re.search(r"(?m)^- Spec：`([^`]+)`\r?$", text)
-    if compact_spec:
-        root = compact_spec.group(1)
-        external = _contains_machine_absolute_path(root)
+    spec_roots = shared.compact_values(text, "Spec")
+    if spec_roots:
+        root = spec_roots[0]
+        kind, portability = shared.storage_classification(root, for_refresh=True)
         spec_storage = {
-            "root_kind": "external-absolute" if external else "project-relative",
-            "root": root,
-            "portability": "non-portable" if external else "portable",
-            "directory_pattern": SPEC_DIRECTORY_PATTERN,
-            "file_name": SPEC_FILE_NAME,
+            "root_kind": kind, "root": root, "portability": portability,
+            "directory_pattern": SPEC_DIRECTORY_PATTERN, "file_name": SPEC_FILE_NAME,
         }
     roadmap_storage: dict[str, str | None] = {}
-    compact_roadmap = re.search(r"(?m)^- Roadmap：`([^`]+)`\r?$", text)
-    compact_roadmap_file = re.search(r"(?m)^- Roadmap 文件：`([^`]+)`\r?$", text)
-    if compact_roadmap:
-        if compact_roadmap_file and compact_roadmap_file.group(1) != ROADMAP_FILE_PATTERN:
+    roadmap_roots = shared.compact_values(text, "Roadmap")
+    roadmap_patterns = shared.compact_values(text, "Roadmap 文件")
+    if roadmap_roots:
+        if roadmap_patterns and roadmap_patterns[0] != ROADMAP_FILE_PATTERN:
             raise SetupError("managed Roadmap file pattern is unsupported")
-        root = compact_roadmap.group(1)
-        external = _contains_machine_absolute_path(root)
+        root = roadmap_roots[0]
+        kind, portability = shared.storage_classification(root, for_refresh=True)
         roadmap_storage = {
-            "root_kind": "external-absolute" if external else "project-relative",
-            "root": root,
-            "portability": "non-portable" if external else "portable",
+            "root_kind": kind, "root": root, "portability": portability,
             "file_pattern": ROADMAP_FILE_PATTERN,
         }
-    elif compact_roadmap_file:
+    elif roadmap_patterns:
         raise SetupError("managed Roadmap file pattern exists without a Roadmap root")
     return {
         "schema_version": schema_version,
@@ -2014,8 +1875,6 @@ def _create_parent_dirs(root: Path, parent: Path) -> list[Path]:
     while cursor != root and not cursor.exists():
         missing.append(cursor)
         cursor = cursor.parent
-    if cursor != root and not cursor.exists():
-        raise SetupError("target parent cannot be anchored inside project root")
     created: list[Path] = []
     for path in reversed(missing):
         path.mkdir()
@@ -2151,8 +2010,8 @@ def run_setup(
             existing_spec_storage = existing_values.get("spec_storage", {})
             if existing_spec_storage:
                 spec_base_kind = existing_spec_storage.get("root_kind")
-                spec_base = _spec_base_from_storage_root(
-                    str(existing_spec_storage.get("root", ""))
+                spec_base = shared.spec_base_from_storage_root(
+                    str(existing_spec_storage.get("root", "")), SetupError, "normalized Spec storage root",
                 )
                 spec_storage_source = "existing-binding"
             elif workflow_path.is_file():
@@ -2349,7 +2208,10 @@ def run_setup(
             assert workflow_preimage is not None
             has_generator = GENERATOR_MARKER.encode("utf-8") in workflow_preimage
             schema_markers = re.findall(rb"<!-- Schema Version: ([^>]+) -->", workflow_preimage)
-            if has_generator and schema_markers in ([b"3"], [b"4"]):
+            if has_generator and schema_markers in (
+                [str(LEGACY_SCHEMA_VERSION).encode("ascii")],
+                [str(SCHEMA_VERSION).encode("ascii")],
+            ):
                 pass
             elif has_generator or schema_markers:
                 result["workflow_rule"]["action"] = "refuse"
@@ -2688,19 +2550,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--project-root", required=True, type=Path)
     parser.add_argument("--agents-path", default="AGENTS.md")
     parser.add_argument("--workflow-rule-path", default="docs/workflow-rule.md")
-    parser.add_argument("--spec-base-kind", choices=tuple(sorted(SPEC_BASE_KINDS)))
+    parser.add_argument("--spec-base-kind", choices=tuple(sorted(shared.PATH_KINDS)))
     parser.add_argument(
         "--spec-base",
         help="Spec base input; setup derives the Spec storage root in its plan child directory",
     )
-    parser.add_argument("--roadmap-root-kind", choices=tuple(sorted(ROADMAP_ROOT_KINDS)))
+    parser.add_argument("--roadmap-root-kind", choices=tuple(sorted(shared.PATH_KINDS)))
     parser.add_argument(
         "--roadmap-root",
         help="Exact Roadmap storage root; setup preserves it without appending directories",
     )
     parser.add_argument("--human-guide")
     parser.add_argument("--documentation-policy", choices=tuple(sorted(DOCUMENTATION_POLICIES)))
-    parser.add_argument("--documentation-root-kind", choices=tuple(sorted(DOCUMENTATION_ROOT_KINDS)))
+    parser.add_argument("--documentation-root-kind", choices=tuple(sorted(shared.PATH_KINDS)))
     parser.add_argument(
         "--documentation-root",
         help="Exact Project Documentation root; setup preserves it without appending directories",
@@ -2711,7 +2573,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--documentation-template-catalog-path-kind",
-        choices=tuple(sorted(CHANGE_ARCHIVE_TEMPLATE_PATH_KINDS)),
+        choices=tuple(sorted(shared.PATH_KINDS)),
     )
     parser.add_argument("--documentation-template-catalog-path")
     parser.add_argument("--clear-documentation-template-catalog", action="store_true")

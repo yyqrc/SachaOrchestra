@@ -15,18 +15,19 @@ import stat
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Callable, Iterator
 
 
-INTEGRATION_GENERATOR = "<!-- Generator: sacha-orchestra:setup-project -->"
-INTEGRATION_SCHEMA_VERSIONS = {3, 4}
+_shared_path = Path(__file__).resolve().parents[3] / "scripts" / "project_integration.py"
+_shared_spec = importlib.util.spec_from_file_location("sacha_project_integration_shared", _shared_path)
+assert _shared_spec is not None and _shared_spec.loader is not None
+shared = importlib.util.module_from_spec(_shared_spec)
+_shared_spec.loader.exec_module(shared)
+
+
 INPUT_SCHEMA_VERSION = "1"
 DOCUMENT_TYPES = {"change-archive", "system-guide", "project-context", "roadmap"}
 TRIGGERS = {"human-request", "goal-closeout"}
-POLICIES = {"disabled", "on-request", "required-at-closeout"}
-ROOT_KINDS = {"project-relative", "external-absolute"}
-WRITE_AUTHORIZATIONS = {"bounded-closeout", "per-write-confirmation"}
-TEMPLATE_PATH_KINDS = {"project-relative", "external-absolute"}
 CANONICAL_CHANGE_ARCHIVE_PROFILE = "canonical-change-archive-v1"
 CANONICAL_CHANGE_ARCHIVE_TEMPLATE = (
     Path(__file__).resolve().parents[1] / "assets" / "change-archive.md"
@@ -51,7 +52,6 @@ BUNDLED_GENERATION_POLICY = {
 ROADMAP_FILE_NAME = re.compile(
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9][a-z0-9-]{0,63}-roadmap\.md$"
 )
-ROADMAP_FILE_PATTERN = "<YYYY-MM-DD>-<short-slug>-roadmap.md"
 ROADMAP_REQUIRED_HEADINGS = (
     "目标与预期结果",
     "当前状态",
@@ -75,14 +75,12 @@ BUNDLED_REQUIRED_TOPICS = {
     "roadmap": ROADMAP_REQUIRED_HEADINGS,
 }
 TEMPLATE_PROFILE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
-TEMPLATE_VERSION = re.compile(r"^[1-9][0-9]*$")
 MAX_TITLE_CHARS = 120
 MAX_SECTION_CHARS = 8000
 MAX_DOCUMENT_CHARS = 24000
 MAX_DOCUMENT_BYTES = 64 * 1024
 MAX_CHANGE_ARCHIVE_TEMPLATE_BYTES = 64 * 1024
 MAX_CONTEXT_ENTRIES = 32
-CONTEXT_FILE_NAME = "CONTEXT.md"
 CONTEXT_BEGIN = "<!-- BEGIN SACHA PROJECT CONTEXT: terminology -->"
 CONTEXT_END = "<!-- END SACHA PROJECT CONTEXT: terminology -->"
 CONTEXT_HEADING = "## 项目术语（Sacha 托管）"
@@ -122,90 +120,18 @@ class DocumentError(RuntimeError):
     """A safe refusal that must not create or overwrite a publication document."""
 
 
-def _load_template_catalog(catalog_root: Path):
-    global _template_catalog_module
-    try:
-        if _template_catalog_module is None:
-            module_path = Path(__file__).resolve().parents[3] / "scripts" / "template_catalog.py"
-            spec = importlib.util.spec_from_file_location("sacha_template_catalog", module_path)
-            if spec is None or spec.loader is None:
-                raise OSError("template catalog module cannot be loaded")
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            _template_catalog_module = module
-        return _template_catalog_module.load_template_catalog(catalog_root)
-    except (ImportError, OSError, ValueError) as exc:
-        raise DocumentError(str(exc)) from exc
-
-
-_template_catalog_module = None
-
-
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest().upper()
 
 
-def _section(text: str, heading: str) -> str:
-    match = re.search(
-        rf"(?ms)^{re.escape(heading)}\s*\r?\n(.*?)(?=^### |\Z)",
-        text,
-    )
-    if match is None:
-        raise DocumentError(f"confirmed Project Integration is missing {heading}")
-    return match.group(1).strip()
-
-
-def _optional_section(text: str, heading: str) -> str | None:
-    match = re.search(
-        rf"(?ms)^{re.escape(heading)}\s*\r?\n(.*?)(?=^### |\Z)",
-        text,
-    )
-    return None if match is None else match.group(1).strip()
-
-
-def _field(section: str, label: str) -> str:
-    match = re.search(rf"(?m)^- {re.escape(label)} = `([^`\r\n]+)`\r?$", section)
-    if match is None:
-        raise DocumentError(f"Project documentation field is missing: {label}")
-    return match.group(1)
-
-
-def _compact_root(root: str) -> tuple[str, str]:
-    external = bool(
-        re.match(r"^(?:[A-Za-z]:[\\/]|\\\\|//|/)", root)
-    )
-    return (
-        ("external-absolute", "non-portable")
-        if external
-        else ("project-relative", "portable")
-    )
-
-
-def _expected_context_path(text: str) -> str:
-    match = re.search(r"(?m)^- Spec：`([^`]+)`\r?$", text)
-    if match is None:
-        raise DocumentError("Project Integration Spec storage root is missing")
-    spec_storage_root = match.group(1).rstrip("/\\")
-    parts = tuple(part for part in re.split(r"[/\\]+", spec_storage_root) if part)
-    if not parts or parts[-1].casefold() != "plan":
-        raise DocumentError("Project Integration Spec storage root must end in plan")
-    separator = "\\" if re.match(r"^(?:[A-Za-z]:\\|\\\\)", spec_storage_root) else "/"
-    spec_base = re.sub(r"[/\\][^/\\]+$", "", spec_storage_root)
-    return f"{spec_base}{separator}{CONTEXT_FILE_NAME}"
-
-
 def _template_catalog_binding(text: str) -> dict[str, Any] | None:
-    catalogs = re.findall(
-        r"(?m)^- document-template catalog：path kind = `([^`]+)`；"
-        r"path = `([^`]+)`(?:；manifest sha256 = `[^`]+`)?\r?$",
-        text,
-    )
+    catalogs = shared.catalog_bindings(text)
     if not catalogs:
         return None
     if len(catalogs) != 1:
         raise DocumentError("Project Integration template catalog binding is duplicated")
     path_kind, path = catalogs[0]
-    if path_kind not in TEMPLATE_PATH_KINDS:
+    if path_kind not in shared.PATH_KINDS:
         raise DocumentError("template catalog path kind is invalid")
     return {
         "path_kind": path_kind,
@@ -214,18 +140,18 @@ def _template_catalog_binding(text: str) -> dict[str, Any] | None:
 
 
 def _roadmap_storage_binding(text: str) -> dict[str, str] | None:
-    root_matches = re.findall(r"(?m)^- Roadmap：`([^`]+)`\r?$", text)
-    file_matches = re.findall(r"(?m)^- Roadmap 文件：`([^`]+)`\r?$", text)
+    root_matches = shared.compact_values(text, "Roadmap")
+    file_matches = shared.compact_values(text, "Roadmap 文件")
     if not root_matches and not file_matches:
         return None
     if len(root_matches) != 1:
         raise DocumentError("Project Integration Roadmap root is duplicated")
     if len(file_matches) != 1:
         raise DocumentError("Project Integration Roadmap file pattern is missing or duplicated")
-    if file_matches[0] != ROADMAP_FILE_PATTERN:
+    if file_matches[0] != shared.ROADMAP_FILE_PATTERN:
         raise DocumentError("Project Integration Roadmap file pattern is unsupported")
     root = root_matches[0]
-    root_kind, portability = _compact_root(root)
+    root_kind, portability = shared.storage_classification(root)
     return {
         "root_kind": root_kind,
         "root": root,
@@ -238,7 +164,10 @@ def _attach_context_path(
     text: str,
     documentation: dict[str, Any],
 ) -> dict[str, Any]:
-    expected = _expected_context_path(text)
+    roots = shared.compact_values(text, "Spec")
+    if not roots:
+        raise DocumentError("Project Integration Spec storage root is missing")
+    expected = shared.context_path(roots[0], DocumentError, "Project Integration Spec storage root")
     match = re.search(r"(?m)^- 项目 Context：`([^`]+)`(?:（[^\r\n]*）)?\r?$", text)
     if match is not None and match.group(1) != expected:
         raise DocumentError("Project Context path is inconsistent with Spec base")
@@ -254,27 +183,23 @@ def parse_project_integration(data: bytes) -> dict[str, Any]:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise DocumentError("Project Integration must be UTF-8") from exc
-    schema_versions = re.findall(r"<!-- Schema Version: ([0-9]+) -->", text)
+    versions = shared.schema_versions(text)
     if (
-        INTEGRATION_GENERATOR not in text
-        or len(schema_versions) != 1
-        or int(schema_versions[0]) not in INTEGRATION_SCHEMA_VERSIONS
+        shared.GENERATOR_MARKER not in text
+        or len(versions) != 1
+        or int(versions[0]) not in {shared.LEGACY_SCHEMA_VERSION, shared.SCHEMA_VERSION}
     ):
         raise DocumentError(
             "Project Integration is not a confirmed managed Schema v3/v4 file"
         )
-    unresolved = _optional_section(text, "### Unresolved")
+    unresolved = shared.section(text, "### Unresolved")
     if unresolved not in {None, "- 无"}:
         raise DocumentError("Project Integration has unresolved decisions")
-    conflicts = _optional_section(text, "### Conflicts")
+    conflicts = shared.section(text, "### Conflicts")
     if conflicts not in {None, "- 无"}:
         raise DocumentError("Project Integration has conflicts")
 
-    compact = re.search(
-        r"(?m)^- 项目文档：`([^`]+)`"
-        r"(?: -> `([^`]+)`；write = `([^`]+)`)?\r?$",
-        text,
-    )
+    compact = shared.compact_documentation(text)
     if compact:
         policy, root, authorization = compact.groups()
         if policy == "disabled":
@@ -289,7 +214,7 @@ def parse_project_integration(data: bytes) -> dict[str, Any]:
             })
         if root is None or authorization is None:
             raise DocumentError("enabled Project documentation is incomplete")
-        root_kind, portability = _compact_root(root)
+        root_kind, portability = shared.storage_classification(root)
         result = {
             "policy": policy,
             "root_kind": root_kind,
@@ -297,31 +222,32 @@ def parse_project_integration(data: bytes) -> dict[str, Any]:
             "portability": portability,
             "write_authorization": authorization,
         }
-        if policy not in POLICIES or policy == "disabled":
+        if policy not in shared.DOCUMENTATION_POLICIES or policy == "disabled":
             raise DocumentError("Project documentation policy is invalid")
-        if authorization not in WRITE_AUTHORIZATIONS:
+        if authorization not in shared.WRITE_AUTHORIZATIONS:
             raise DocumentError("Project documentation write authorization is invalid")
         template_catalog = _template_catalog_binding(text)
         if template_catalog is not None:
             result["template_catalog"] = template_catalog
         return _attach_context_path(text, result)
 
-    documentation = _section(text, "### Project documentation")
+    documentation = shared.section(text, "### Project documentation")
+    if documentation is None:
+        raise DocumentError("confirmed Project Integration is missing ### Project documentation")
     document_types = re.search(
         r"(?m)^- document types = `change-archive`、`system-guide`(?:、`project-context`)?\r?$",
         documentation,
     )
     if document_types is None:
         raise DocumentError("Project documentation document types are invalid")
-    result: dict[str, str | None] = {
-        "policy": _field(documentation, "policy"),
-        "root_kind": _field(documentation, "root kind"),
-        "root": _field(documentation, "root"),
-        "portability": _field(documentation, "portability"),
-        "write_authorization": _field(documentation, "write authorization"),
-    }
+    fields = dict(reversed(shared.documentation_fields(documentation)))
+    result = {}
+    for label in ("policy", "root kind", "root", "portability", "write authorization"):
+        if label not in fields:
+            raise DocumentError(f"Project documentation field is missing: {label}")
+        result[label.replace(" ", "_")] = fields[label]
     policy = result["policy"]
-    if policy not in POLICIES:
+    if policy not in shared.DOCUMENTATION_POLICIES:
         raise DocumentError("Project documentation policy is invalid")
     if policy == "disabled":
         if any(
@@ -337,9 +263,9 @@ def parse_project_integration(data: bytes) -> dict[str, Any]:
         if _template_catalog_binding(text) is not None:
             raise DocumentError("disabled Project documentation must not bind a template")
         return _attach_context_path(text, result)
-    if result["root_kind"] not in ROOT_KINDS:
+    if result["root_kind"] not in shared.PATH_KINDS:
         raise DocumentError("Project Documentation root kind is invalid")
-    if result["write_authorization"] not in WRITE_AUTHORIZATIONS:
+    if result["write_authorization"] not in shared.WRITE_AUTHORIZATIONS:
         raise DocumentError("Project documentation write authorization is invalid")
     if result["root"] in {None, "none"}:
         raise DocumentError("enabled Project Documentation root is missing")
@@ -355,102 +281,46 @@ def parse_project_integration(data: bytes) -> dict[str, Any]:
 
 
 def _normalized_relative_path(raw: Any, label: str) -> PurePosixPath:
-    if not isinstance(raw, str):
-        raise DocumentError(f"{label} must be text")
-    normalized = raw.replace("\\", "/").strip()
-    pure = PurePosixPath(normalized)
-    if (
-        not normalized
-        or pure.is_absolute()
-        or re.match(r"^[A-Za-z]:", normalized)
-        or normalized.startswith("//")
-        or any(part in {"", ".", ".."} for part in pure.parts)
-        or any(token in normalized for token in ("\n", "\r", "`"))
-    ):
-        raise DocumentError(f"{label} must be a normalized relative path")
-    return pure
+    return shared.relative_path(raw, label, DocumentError)
 
 
-def _resolve_document_root(
-    project_root: Path,
-    documentation: dict[str, Any],
+def _resolve_bound_path(
+    project: Path, raw: str, kind: str, label: str, *, check_lexical_root: bool = True,
 ) -> Path:
+    if kind == "project-relative":
+        pure = _normalized_relative_path(raw, label)
+        return shared.resolve_inside_project(project, pure, label, DocumentError)
+    if kind == "external-absolute":
+        return shared.resolve_external_path(
+            project, raw, label, DocumentError, check_lexical_root=check_lexical_root,
+        )
+    raise DocumentError(f"{label} kind is invalid")
+
+
+def _require_directory(path: Path, label: str) -> Path:
+    try:
+        if not path.is_dir():
+            raise DocumentError(f"{label} is absent or unreachable")
+    except OSError as exc:
+        raise DocumentError(f"{label} is unreachable") from exc
+    return path
+
+
+def _resolve_document_root(project_root: Path, documentation: dict[str, Any]) -> Path:
     if documentation["policy"] == "disabled":
         raise DocumentError("Project documentation is disabled")
-    raw = str(documentation["root"])
-    kind = documentation["root_kind"]
-    if kind == "project-relative":
-        pure = _normalized_relative_path(raw, "Project Documentation root")
-        root = (project_root / Path(*pure.parts)).resolve(strict=False)
-        try:
-            root.relative_to(project_root)
-        except ValueError as exc:
-            raise DocumentError("Project Documentation root escapes project root") from exc
-    elif kind == "external-absolute":
-        candidate = Path(raw)
-        if not candidate.is_absolute():
-            raise DocumentError("external Project Documentation root is not absolute")
-        lexical = Path(os.path.abspath(raw))
-        resolved = candidate.resolve(strict=False)
-        if lexical == Path(lexical.anchor) or resolved == Path(resolved.anchor):
-            raise DocumentError("external Project Documentation root must not be a drive or share root")
-        try:
-            resolved.relative_to(project_root)
-        except ValueError:
-            pass
-        else:
-            raise DocumentError(
-                "Project Documentation root inside project must be project-relative"
-            )
-        root = resolved
-    else:
-        raise DocumentError("Project Documentation root kind is invalid")
-    try:
-        if not root.is_dir():
-            raise DocumentError("Project Documentation root is absent or unreachable")
-    except OSError as exc:
-        raise DocumentError("Project Documentation root is unreachable") from exc
-    return root
+    label = "Project Documentation root"
+    root = _resolve_bound_path(project_root, str(documentation["root"]), documentation["root_kind"], label)
+    return _require_directory(root, label)
 
 
-def _resolve_roadmap_root(
-    project_root: Path,
-    documentation: dict[str, Any],
-) -> Path:
+def _resolve_roadmap_root(project_root: Path, documentation: dict[str, Any]) -> Path:
     storage = documentation.get("roadmap_storage")
     if not isinstance(storage, dict):
         raise DocumentError("Project Integration Roadmap root is missing")
-    raw = str(storage.get("root"))
-    kind = storage.get("root_kind")
-    if kind == "project-relative":
-        pure = _normalized_relative_path(raw, "Roadmap root")
-        root = (project_root / Path(*pure.parts)).resolve(strict=False)
-        try:
-            root.relative_to(project_root)
-        except ValueError as exc:
-            raise DocumentError("Roadmap root escapes project root") from exc
-    elif kind == "external-absolute":
-        candidate = Path(raw)
-        if not candidate.is_absolute():
-            raise DocumentError("external Roadmap root is not absolute")
-        lexical = Path(os.path.abspath(raw))
-        root = candidate.resolve(strict=False)
-        if lexical == Path(lexical.anchor) or root == Path(root.anchor):
-            raise DocumentError("external Roadmap root must not be a drive or share root")
-        try:
-            root.relative_to(project_root)
-        except ValueError:
-            pass
-        else:
-            raise DocumentError("Roadmap root inside project must be project-relative")
-    else:
-        raise DocumentError("Roadmap root kind is invalid")
-    try:
-        if not root.is_dir():
-            raise DocumentError("Roadmap root is absent or unreachable")
-    except OSError as exc:
-        raise DocumentError("Roadmap root is unreachable") from exc
-    return root
+    label = "Roadmap root"
+    root = _resolve_bound_path(project_root, str(storage.get("root")), storage.get("root_kind"), label)
+    return _require_directory(root, label)
 
 
 def _legacy_structured_template(document_type: str) -> dict[str, Any]:
@@ -469,17 +339,6 @@ def _legacy_structured_template(document_type: str) -> dict[str, Any]:
         "fields": tuple(key for key, _ in SECTIONS),
         "headings": tuple(heading for _, heading in SECTIONS),
     }
-
-
-def _resolve_change_archive_template(
-    project_root: Path,
-    documentation: dict[str, Any],
-) -> dict[str, Any]:
-    return _legacy_structured_template("change-archive")
-
-
-def _resolve_canonical_system_guide_template() -> dict[str, Any]:
-    return _legacy_structured_template("system-guide")
 
 
 def _resolve_bundled_profile_template(document_type: str, profile: str) -> dict[str, Any]:
@@ -534,30 +393,10 @@ def _resolve_catalog_root(
     catalog = documentation.get("template_catalog")
     if not isinstance(catalog, dict):
         raise DocumentError("Project Integration has no bound template catalog")
-    raw_path = str(catalog["path"])
-    if catalog["path_kind"] == "project-relative":
-        pure = _normalized_relative_path(raw_path, "template catalog path")
-        root = project_root.joinpath(*pure.parts).resolve(strict=False)
-        try:
-            root.relative_to(project_root)
-        except ValueError as exc:
-            raise DocumentError("template catalog path escapes project root") from exc
-    elif catalog["path_kind"] == "external-absolute":
-        candidate = Path(raw_path)
-        if not candidate.is_absolute():
-            raise DocumentError("external template catalog path is not absolute")
-        root = candidate.resolve(strict=False)
-        if root == Path(root.anchor):
-            raise DocumentError("external template catalog must not be a filesystem root")
-        try:
-            root.relative_to(project_root)
-        except ValueError:
-            pass
-        else:
-            raise DocumentError("project-local template catalog path must be project-relative")
-    else:
-        raise DocumentError("template catalog path kind is invalid")
-    manifest, manifest_data, paths = _load_template_catalog(root)
+    root = _resolve_bound_path(
+        project_root, str(catalog["path"]), catalog["path_kind"], "template catalog path", check_lexical_root=False,
+    )
+    manifest, manifest_data, paths = shared.load_template_catalog(root, DocumentError)
     return root, catalog, manifest, manifest_data, paths
 
 
@@ -621,32 +460,14 @@ def _resolve_context_target(
 ) -> Path:
     raw = str(documentation["context_path"])
     candidate = Path(raw)
-    if candidate.name.casefold() != CONTEXT_FILE_NAME.casefold():
+    if candidate.name.casefold() != shared.CONTEXT_FILE_NAME.casefold():
         raise DocumentError("Project Context path must target CONTEXT.md")
     if candidate.is_absolute():
-        lexical = Path(os.path.abspath(raw))
-        target = candidate.resolve(strict=False)
-        if lexical.parent == Path(lexical.anchor) or target.parent == Path(target.anchor):
-            raise DocumentError("project context root must not be a drive or share root")
-        try:
-            target.relative_to(project_root)
-        except ValueError:
-            pass
-        else:
-            raise DocumentError("project-local Context path must be project-relative")
+        target = shared.resolve_external_path(project_root, raw, "Project Context path", DocumentError, file_target=True)
     else:
         pure = _normalized_relative_path(raw, "Project Context path")
-        target = project_root.joinpath(*pure.parts).resolve(strict=False)
-        try:
-            target.relative_to(project_root)
-        except ValueError as exc:
-            raise DocumentError("Project Context path escapes project root") from exc
-    spec_base = target.parent
-    try:
-        if not spec_base.is_dir():
-            raise DocumentError("Spec base is absent or unreachable")
-    except OSError as exc:
-        raise DocumentError("Spec base is unreachable") from exc
+        target = shared.resolve_inside_project(project_root, pure, "Project Context path", DocumentError)
+    _require_directory(target.parent, "Spec base")
     return target
 
 
@@ -841,9 +662,7 @@ def parse_document_input(value: Any) -> dict[str, Any]:
             raise DocumentError("rendered_markdown must not be empty")
         if len(rendered) > MAX_DOCUMENT_CHARS:
             raise DocumentError(f"document content exceeds {MAX_DOCUMENT_CHARS} characters")
-        common = dict(value)
-        common.pop("template_profile")
-        common.pop("rendered_markdown")
+        target = None
         if explicit_target:
             if value.get("trigger") != "human-request":
                 raise DocumentError("explicit target requires a Human request")
@@ -871,21 +690,9 @@ def parse_document_input(value: Any) -> dict[str, Any]:
                     catalog,
                     "template_catalog_path",
                 ).as_posix()
-            for key in (
-                "target_path",
-                "mode",
-                "expected_target_sha256",
-                "template_catalog_path",
-            ):
-                common.pop(key)
-            common["output_path"] = target.as_posix()
-        common["sections"] = {key: value for key, value in SECTIONS}
-        parsed = parse_document_input(common)
-        parsed.pop("sections")
+        parsed = _parse_publication_fields(value, target=target)
         if explicit_target:
-            parsed.pop("output_path")
             parsed.update(
-                target_path=target.as_posix(),
                 mode=mode,
                 expected_target_sha256=(
                     None if expected_hash is None else expected_hash.upper()
@@ -906,6 +713,22 @@ def parse_document_input(value: Any) -> dict[str, Any]:
     }
     if set(value) != expected:
         raise DocumentError(f"document input fields must be exactly {sorted(expected)}")
+    parsed = _parse_publication_fields(value)
+    sections = value["sections"]
+    if not isinstance(sections, dict) or set(sections) != {key for key, _ in SECTIONS}:
+        raise DocumentError("canonical document sections must contain the canonical semantic fields")
+    parsed_sections = {
+        key: _public_text(sections[key], f"sections.{key}") for key, _ in SECTIONS
+    }
+    total = len(parsed["title"]) + sum(len(item) for item in parsed_sections.values())
+    if total > MAX_DOCUMENT_CHARS:
+        raise DocumentError(f"document content exceeds {MAX_DOCUMENT_CHARS} characters")
+    return {**parsed, "sections": parsed_sections}
+
+
+def _parse_publication_fields(
+    value: dict[str, Any], *, target: PurePosixPath | None = None,
+) -> dict[str, Any]:
     if value["schema_version"] != INPUT_SCHEMA_VERSION:
         raise DocumentError(f"document input schema_version must be {INPUT_SCHEMA_VERSION}")
     if value["document_type"] not in DOCUMENT_TYPES:
@@ -927,27 +750,19 @@ def parse_document_input(value: Any) -> dict[str, Any]:
     for pattern in INTERNAL_REFERENCES:
         if pattern.search(title):
             raise DocumentError("title contains an internal or machine-local reference")
-
-    output = _normalized_relative_path(value["output_path"], "output_path")
-    if output.suffix.casefold() != ".md":
-        raise DocumentError("output_path must end in .md")
-    sections = value["sections"]
-    if not isinstance(sections, dict) or set(sections) != {key for key, _ in SECTIONS}:
-        raise DocumentError("canonical document sections must contain the canonical semantic fields")
-    parsed_sections = {
-        key: _public_text(sections[key], f"sections.{key}") for key, _ in SECTIONS
-    }
-    total = len(title) + sum(len(item) for item in parsed_sections.values())
-    if total > MAX_DOCUMENT_CHARS:
-        raise DocumentError(f"document content exceeds {MAX_DOCUMENT_CHARS} characters")
+    path_field = "target_path"
+    if target is None:
+        path_field = "output_path"
+        target = _normalized_relative_path(value[path_field], path_field)
+        if target.suffix.casefold() != ".md":
+            raise DocumentError("output_path must end in .md")
     return {
         "schema_version": INPUT_SCHEMA_VERSION,
         "document_type": value["document_type"],
         "title": title,
         "trigger": value["trigger"],
         "persistent_product_delta": value["persistent_product_delta"],
-        "output_path": output.as_posix(),
-        "sections": parsed_sections,
+        path_field: target.as_posix(),
     }
 
 
@@ -1001,27 +816,27 @@ def render_document(
     raise DocumentError("unsupported publication document type")
 
 
-def _roadmap_heading_matches(text: str) -> list[re.Match[str]]:
-    """Find the roadmap's ATX headings, excluding fenced code examples."""
-    lines = re.finditer(
-        r"(?m)^ {0,3}(?:(?P<fence>`{3,}|~{3,})|(?P<heading>#{1,6})(?=[ \t\r\n]|$))"
-        r"(?P<rest>[^\r\n]*)",
-        text,
-    )
-    headings: list[re.Match[str]] = []
+def _matches_outside_fences(text: str, pattern: re.Pattern[str]) -> Iterator[re.Match[str]]:
+    """Match outside backtick and tilde fences, keeping original text offsets."""
+    prose_start = 0
     open_fence = None
-    for line in lines:
+    for line in re.finditer(r"(?m)^ {0,3}(?P<fence>`{3,}|~{3,})(?P<rest>[^\r\n]*)", text):
         marker = line["fence"]
         rest = line["rest"]
-        if marker is not None:
-            if open_fence is not None:
-                if marker.startswith(open_fence) and not rest.strip(" \t"):
-                    open_fence = None
-            elif marker.startswith("~") or "`" not in rest:
-                open_fence = marker
-        elif open_fence is None:
-            headings.append(line)
-    return headings
+        if open_fence is not None:
+            if marker.startswith(open_fence) and not rest.strip(" \t"):
+                open_fence = None
+                prose_start = line.end()
+        elif marker.startswith("~") or "`" not in rest:
+            yield from pattern.finditer(text, prose_start, line.start())
+            open_fence = marker
+    if open_fence is None:
+        yield from pattern.finditer(text, prose_start)
+
+
+def _roadmap_heading_matches(text: str) -> list[re.Match[str]]:
+    pattern = re.compile(r"(?m)^ {0,3}(?P<heading>#{1,6})(?=[ \t\r\n]|$)(?P<rest>[^\r\n]*)")
+    return list(_matches_outside_fences(text, pattern))
 
 
 def render_profile_document(
@@ -1045,7 +860,7 @@ def render_profile_document(
         or heading_matches[0]["rest"][1:] != document["title"]
     ):
         raise DocumentError("rendered_markdown title must equal title")
-    if "<!--" in text or "-->" in text or "生成说明" in text:
+    if next(_matches_outside_fences(text, re.compile(r"<!--|-->|生成说明")), None):
         raise DocumentError("rendered_markdown still contains template-author instructions")
     placeholders = set(re.findall(r"\{[^{}\r\n]+\}", template["text"]))
     unresolved = sorted(placeholder for placeholder in placeholders if placeholder in text)
@@ -1099,7 +914,7 @@ def parse_roadmap_document(
         or sum(match["heading"] == "#" for match in heading_matches) != 1
     ):
         raise DocumentError("roadmap must have exactly one title matching title")
-    if "<!--" in text or "-->" in text or "{{" in text or "}}" in text:
+    if next(_matches_outside_fences(text, re.compile(r"<!--|-->")), None) or "{{" in text or "}}" in text:
         raise DocumentError("roadmap contains comments or unresolved placeholders")
     section_matches = [match for match in heading_matches if match["heading"] == "##"]
     supplied_headings = [
@@ -1305,21 +1120,22 @@ def _explicit_target_path(project_root: Path, target_path: str) -> Path:
     return target
 
 
-def _publication_preimage(
+def _document_preimage(
     target: Path,
+    label: str,
     *,
     mode: str,
     expected_sha256: str | None,
 ) -> bytes | None:
     if mode == "create":
         if target.exists():
-            raise DocumentError("explicit target create target already exists")
+            raise DocumentError(f"{label} create target already exists")
         return None
     if not target.is_file():
-        raise DocumentError("explicit target update target is absent or not a file")
+        raise DocumentError(f"{label} update target is absent or not a file")
     original = target.read_bytes()
     if sha256_bytes(original) != expected_sha256:
-        raise DocumentError("explicit target preimage SHA-256 changed")
+        raise DocumentError(f"{label} preimage SHA-256 changed")
     return original
 
 
@@ -1356,25 +1172,6 @@ def _roadmap_target_path(root: Path, output_path: str) -> Path:
             "roadmap output_path must be <YYYY-MM-DD>-<short-slug>-roadmap.md"
         )
     return root / pure.name
-
-
-def _roadmap_preimage(
-    target: Path,
-    *,
-    mode: str,
-    expected_sha256: str | None,
-) -> bytes | None:
-    if mode == "create":
-        if target.exists():
-            raise DocumentError("roadmap create target already exists")
-        return None
-    if not target.is_file():
-        raise DocumentError("roadmap update target is absent or not a file")
-    original = target.read_bytes()
-    actual = sha256_bytes(original)
-    if expected_sha256 != actual:
-        raise DocumentError("roadmap preimage SHA-256 changed")
-    return original
 
 
 class DocumentWriteConflict(DocumentError):
@@ -1495,17 +1292,71 @@ def _context_preimage(target: Path, expected_sha256: str | None) -> bytes | None
     return None
 
 
-def _undo_document_write(
-    result: dict[str, Any], target: Path, original: bytes | None, generated: bytes, error: Exception
-) -> None:
-    result.update(status="failed", transaction="partial_write")
-    result["conflicts"].append(str(error))
+def _finish_write(
+    result: dict[str, Any], target: Path, original: bytes | None, generated: bytes,
+    *, hash_error: str | None = None, validate: Callable[[bytes], object] | None = None,
+) -> dict[str, Any]:
     try:
-        _change_document(target, generated, original)
+        written = target.read_bytes()
+        if hash_error is not None:
+            if sha256_bytes(written) != sha256_bytes(generated):
+                raise DocumentError(hash_error)
+        elif written != generated:
+            raise DocumentError("post-write explicit target validation failed")
+        if validate is not None:
+            validate(written)
     except (OSError, DocumentError) as exc:
+        result.update(status="failed", transaction="partial_write")
         result["conflicts"].append(str(exc))
+        try:
+            _change_document(target, generated, original)
+        except (OSError, DocumentError) as rollback_error:
+            result["conflicts"].append(str(rollback_error))
+        else:
+            result["transaction"] = "rolled_back"
     else:
-        result["transaction"] = "rolled_back"
+        result.update(status="ok", transaction="committed")
+    return result
+
+
+def _write_with_preimage(
+    result: dict[str, Any], target: Path, current: bytes | None, generated: bytes,
+    *, hash_error: str | None = None, validate: Callable[[bytes], object] | None = None,
+) -> dict[str, Any]:
+    if current == generated:
+        result.update(status="ok", transaction="no_changes")
+        return result
+    _change_document(target, current, generated)
+    return _finish_write(result, target, current, generated, hash_error=hash_error, validate=validate)
+
+
+def _check_workflow_unchanged(workflow: Path | None, expected_hash: str | None) -> None:
+    if workflow is not None and sha256_bytes(workflow.read_bytes()) != expected_hash:
+        raise DocumentError("Project Integration changed after validation")
+
+
+def _publication_template(project: Path, documentation: dict[str, Any], document: dict[str, Any]):
+    document_type = document["document_type"]
+    if "template_profile" in document:
+        return _resolve_profile_template(
+            project, documentation, document_type=document_type, profile=document["template_profile"],
+        )
+    return _legacy_structured_template(document_type)
+
+
+def _check_template_unchanged(
+    project: Path, documentation: dict[str, Any], document: dict[str, Any], original: dict[str, Any],
+) -> None:
+    current = _publication_template(project, documentation, document)
+    if any(current.get(key) != original.get(key) for key in ("sha256", "manifest_profile", "generation_policy")):
+        raise DocumentError(f"{document['document_type']} template changed after validation")
+
+
+def _template_result(template: dict[str, Any]) -> dict[str, Any]:
+    summary = {key: template[key] for key in ("source", "profile", "version", "path_kind", "path")}
+    if "required_topics" in template:
+        summary["required_topics"] = list(template["required_topics"])
+    return summary
 
 
 def generate_project_document(
@@ -1537,11 +1388,7 @@ def generate_project_document(
             documentation = _explicit_template_documentation(document)
         else:
             pure_rule = _normalized_relative_path(workflow_rule_path, "workflow_rule_path")
-            workflow = project.joinpath(*pure_rule.parts).resolve(strict=False)
-            try:
-                workflow.relative_to(project)
-            except ValueError as exc:
-                raise DocumentError("workflow rule escapes project root") from exc
+            workflow = shared.resolve_inside_project(project, pure_rule, "workflow rule", DocumentError)
             workflow_data = workflow.read_bytes()
             workflow_hash = sha256_bytes(workflow_data)
             documentation = parse_project_integration(workflow_data)
@@ -1550,8 +1397,8 @@ def generate_project_document(
                 raise DocumentError("roadmap write requires explicit per-write confirmation")
             root = _resolve_roadmap_root(project, documentation)
             target = _roadmap_target_path(root, document["output_path"])
-            original = _roadmap_preimage(
-                target,
+            original = _document_preimage(
+                target, "roadmap",
                 mode=document["mode"],
                 expected_sha256=document["expected_target_sha256"],
             )
@@ -1563,12 +1410,7 @@ def generate_project_document(
                 document["rendered_markdown"] = rendered.lstrip().rstrip("\r\n") + line_breaks
             else:
                 document["rendered_markdown"] = rendered.strip() + "\n"
-            document_template = _resolve_profile_template(
-                project,
-                documentation,
-                document_type="roadmap",
-                profile=document["template_profile"],
-            )
+            document_template = _publication_template(project, documentation, document)
             generated = render_profile_document(document, document_template)
             if generated != render_roadmap_document(document):
                 raise DocumentError("roadmap profile rendering changed Roadmap semantics")
@@ -1584,63 +1426,29 @@ def generate_project_document(
                 preimage_sha256=original_hash,
                 mode=document["mode"],
                 parsed=parsed,
-                template={
-                    key: document_template[key]
-                    for key in (
-                        "source",
-                        "profile",
-                        "version",
-                        "path_kind",
-                        "path",
-                    )
-                },
-            )
-            result["template"]["required_topics"] = list(
-                document_template["required_topics"]
+                template=_template_result(document_template),
             )
             if not write:
                 return result
             write_started = True
-            if sha256_bytes(workflow.read_bytes()) != workflow_hash:
-                raise DocumentError("Project Integration changed after validation")
+            _check_workflow_unchanged(workflow, workflow_hash)
             current_root = _resolve_roadmap_root(project, documentation)
             current_target = _roadmap_target_path(
                 current_root,
                 document["output_path"],
             )
-            current = _roadmap_preimage(
-                current_target,
+            current = _document_preimage(
+                current_target, "roadmap",
                 mode=document["mode"],
                 expected_sha256=document["expected_target_sha256"],
             )
             if current != original:
                 raise DocumentError("roadmap changed after validation")
-            current_template = _resolve_profile_template(
-                project,
-                documentation,
-                document_type="roadmap",
-                profile=document["template_profile"],
+            _check_template_unchanged(project, documentation, document, document_template)
+            return _write_with_preimage(
+                result, current_target, current, generated,
+                hash_error="post-write roadmap SHA-256 validation failed", validate=parse_roadmap_document,
             )
-            if (
-                current_template["sha256"] != document_template["sha256"]
-                or current_template.get("manifest_profile") != document_template.get("manifest_profile")
-                or current_template.get("generation_policy") != document_template.get("generation_policy")
-            ):
-                raise DocumentError("roadmap template changed after validation")
-            if current == generated:
-                result.update(status="ok", transaction="no_changes")
-                return result
-            _change_document(current_target, current, generated)
-            try:
-                written = current_target.read_bytes()
-                if sha256_bytes(written) != generated_hash:
-                    raise DocumentError("post-write roadmap SHA-256 validation failed")
-                parse_roadmap_document(written)
-            except (OSError, DocumentError) as exc:
-                _undo_document_write(result, current_target, current, generated, exc)
-                return result
-            result.update(status="ok", transaction="committed")
-            return result
         if not explicit_target:
             _authorize(
                 documentation,
@@ -1675,8 +1483,7 @@ def generate_project_document(
             if not write:
                 return result
             write_started = True
-            if sha256_bytes(workflow.read_bytes()) != workflow_hash:
-                raise DocumentError("Project Integration changed after validation")
+            _check_workflow_unchanged(workflow, workflow_hash)
             target = _resolve_context_target(project, documentation)
             current = _context_preimage(target, document["expected_target_sha256"])
             if current != original:
@@ -1689,25 +1496,14 @@ def generate_project_document(
                 raise DocumentError(
                     "updating an existing project context definition requires explicit per-write confirmation"
                 )
-            if current == generated:
-                result.update(status="ok", transaction="no_changes")
-                return result
-            generated_hash = sha256_bytes(generated)
-            _change_document(target, current, generated)
-            try:
-                written = target.read_bytes()
-                if sha256_bytes(written) != generated_hash:
-                    raise DocumentError("post-write project context SHA-256 validation failed")
-                _parse_context_document(written)
-            except (OSError, DocumentError) as exc:
-                _undo_document_write(result, target, current, generated, exc)
-                return result
-            result.update(status="ok", transaction="committed")
-            return result
+            return _write_with_preimage(
+                result, target, current, generated,
+                hash_error="post-write project context SHA-256 validation failed", validate=_parse_context_document,
+            )
         if explicit_target:
             target = _explicit_target_path(project, document["target_path"])
-            original = _publication_preimage(
-                target,
+            original = _document_preimage(
+                target, "explicit target",
                 mode=document["mode"],
                 expected_sha256=document["expected_target_sha256"],
             )
@@ -1715,22 +1511,12 @@ def generate_project_document(
             root = _resolve_document_root(project, documentation)
             target = _target_path(root, document["output_path"])
             original = None
+        document_template = _publication_template(project, documentation, document)
         if "template_profile" in document:
-            document_template = _resolve_profile_template(
-                project,
-                documentation,
-                document_type=document["document_type"],
-                profile=document["template_profile"],
-            )
             generated = render_profile_document(document, document_template)
             parsed_title = document["title"]
             parsed_sections = [heading for level, heading in document_template["headings"] if level == "##"]
         else:
-            document_template = (
-                _resolve_change_archive_template(project, documentation)
-                if document["document_type"] == "change-archive"
-                else _resolve_canonical_system_guide_template()
-            )
             generated = render_document(
                 document,
                 document_template=document_template,
@@ -1751,16 +1537,7 @@ def generate_project_document(
             target=str(target),
             sha256=generated_hash,
             parsed={"title": parsed_title, "sections": parsed_sections},
-            template={
-                key: document_template[key]
-                for key in (
-                    "source",
-                    "profile",
-                    "version",
-                    "path_kind",
-                    "path",
-                )
-            },
+            template=_template_result(document_template),
         )
         if explicit_target:
             result.update(
@@ -1769,57 +1546,21 @@ def generate_project_document(
                     None if original is None else sha256_bytes(original)
                 ),
             )
-        if "required_topics" in document_template:
-            result["template"]["required_topics"] = list(document_template["required_topics"])
         if not write:
             return result
         write_started = True
-        if not explicit_target:
-            assert workflow is not None and workflow_hash is not None
-            if sha256_bytes(workflow.read_bytes()) != workflow_hash:
-                raise DocumentError("Project Integration changed after validation")
-        current_template = (
-            _resolve_profile_template(
-                project,
-                documentation,
-                document_type=document["document_type"],
-                profile=document["template_profile"],
-            )
-            if "template_profile" in document
-            else (
-                _resolve_change_archive_template(project, documentation)
-                if document["document_type"] == "change-archive"
-                else _resolve_canonical_system_guide_template()
-            )
-        )
-        if (
-            current_template["sha256"] != document_template["sha256"]
-            or current_template.get("manifest_profile") != document_template.get("manifest_profile")
-            or current_template.get("generation_policy") != document_template.get("generation_policy")
-        ):
-            raise DocumentError(f"{document['document_type']} template changed after validation")
+        _check_workflow_unchanged(workflow, workflow_hash)
+        _check_template_unchanged(project, documentation, document, document_template)
         if explicit_target:
             target = _explicit_target_path(project, document["target_path"])
-            current = _publication_preimage(
-                target,
+            current = _document_preimage(
+                target, "explicit target",
                 mode=document["mode"],
                 expected_sha256=document["expected_target_sha256"],
             )
             if current != original:
                 raise DocumentError("explicit target changed after validation")
-            if current == generated:
-                result.update(status="ok", transaction="no_changes")
-                return result
-            _change_document(target, current, generated)
-            try:
-                written = target.read_bytes()
-                if written != generated:
-                    raise DocumentError("post-write explicit target validation failed")
-            except (OSError, DocumentError) as exc:
-                _undo_document_write(result, target, current, generated, exc)
-                return result
-            result.update(status="ok", transaction="committed")
-            return result
+            return _write_with_preimage(result, target, current, generated)
 
         root = _resolve_document_root(project, documentation)
         target = _target_path(root, document["output_path"])
@@ -1849,23 +1590,17 @@ def generate_project_document(
                 except OSError:
                     pass
 
-        try:
-            written = target.read_bytes()
-            if sha256_bytes(written) != generated_hash:
-                raise DocumentError("post-write SHA-256 validation failed")
+        def validate_publication(written: bytes) -> None:
             if "template_profile" in document:
                 if written != render_profile_document(document, document_template):
                     raise DocumentError("post-write profile document validation failed")
             else:
-                parse_generated_document(
-                    written,
-                    expected_headings=document_template["headings"],
-                )
-        except (OSError, DocumentError) as exc:
-            _undo_document_write(result, target, None, generated, exc)
-            return result
-        result.update(status="ok", transaction="committed")
-        return result
+                parse_generated_document(written, expected_headings=document_template["headings"])
+
+        return _finish_write(
+            result, target, None, generated,
+            hash_error="post-write SHA-256 validation failed", validate=validate_publication,
+        )
     except DocumentWriteConflict as exc:
         result.update(status="failed", transaction=exc.transaction)
         result["conflicts"].append(str(exc))

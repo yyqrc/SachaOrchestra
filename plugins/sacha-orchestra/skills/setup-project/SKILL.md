@@ -1,6 +1,6 @@
 ---
 name: setup-project
-description: 用户明确要求配置或更新项目接入时使用。核对项目规则、技能加载策略和文档位置，再生成接入配置。
+description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用。普通开发、读取项目规则或缺少接入配置不自动触发；用户级代理配置由 setup-agents 处理。
 ---
 
 # Setup Project（项目接入）
