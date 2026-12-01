@@ -190,8 +190,8 @@ flowchart TD
 | 代理配置 | `setup-agents` | 为用户选定的受支持工具创建、更新或核对 Sacha 管理的代理配置 | 配置时核实外部工具的角色发现，保存后续派发使用的配置。已有授权且目标明确时直接写入，按需试运行 | 只管理 Sacha 的用户配置。后续派发直接使用已保存配置，调用结果决定当前会话是否可用 |
 | 大胆建议 | [crazy](plugins/sacha-orchestra/skills/crazy/SKILL.md) | 提出大胆的方向和方案 | 围绕当前目标发散建议 | 独立的一句话技能，只提供建议，不执行方案 |
 | 复述理解 | [mirror](plugins/sacha-orchestra/skills/mirror/SKILL.md) | 复述对用户目标和问题的理解 | 用自己的话说明当前理解 | 独立的一句话技能，交付复述 |
-| 理清表达 | [clear](plugins/sacha-orchestra/skills/clear/SKILL.md) | 帮助用户准确表达想法 | 补齐描述想法所需的词汇和表达 | 独立的一句话技能，交付清晰表达 |
-| 防止重犯 | [immune](plugins/sacha-orchestra/skills/immune/SKILL.md) | 针对反复出现的真实错误提出防错方案 | 分析历史错误，提出方案及验证方法 | 独立的一句话技能，只提供建议，不修改或执行验证 |
+| 理清表达 | [talking](plugins/sacha-orchestra/skills/talking/SKILL.md) | 帮助用户准确表达想法 | 补齐描述想法所需的词汇和表达 | 独立的一句话技能，交付清晰表达 |
+| 防止重犯 | [cure](plugins/sacha-orchestra/skills/cure/SKILL.md) | 针对反复出现的真实错误提出防错方案 | 分析历史错误，提出方案及验证方法 | 独立的一句话技能，只提供建议，不修改或执行验证 |
 
 技能只实现本表声明的职责。新增功能、入口、外部副作用或跨步骤接管按[项目开发规则](AGENTS.md#开发改动与决定)处理。
 

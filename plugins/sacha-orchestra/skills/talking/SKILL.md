@@ -1,5 +1,5 @@
 ---
-name: clear
+name: talking
 description: 用户知道自己想要什么，但缺少准确表达想法的词汇时使用。
 ---
 

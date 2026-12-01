@@ -28,10 +28,10 @@ Codex 先根据 `$sacha-orchestra:using-sacha` 的简短说明判断当前任务
 
 - [crazy](skills/crazy/SKILL.md)：大胆的方向和方案。
 - [mirror](skills/mirror/SKILL.md)：复述对目标和问题的理解。
-- [clear](skills/clear/SKILL.md)：帮助准确表达想法。
-- [immune](skills/immune/SKILL.md)：针对重复错误给出防错方案及验证方法。
+- [talking](skills/talking/SKILL.md)：帮助准确表达想法。
+- [cure](skills/cure/SKILL.md)：针对重复错误给出防错方案及验证方法。
 
-`crazy` 和 `immune` 只提供建议和方案。
+`crazy` 和 `cure` 只提供建议和方案。
 
 ## 运行规则
 

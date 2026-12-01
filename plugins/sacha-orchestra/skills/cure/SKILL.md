@@ -1,5 +1,5 @@
 ---
-name: immune
+name: cure
 description: 用户希望针对反复出现的真实错误获得防止重犯的建议和验证方法时使用。
 ---
 
