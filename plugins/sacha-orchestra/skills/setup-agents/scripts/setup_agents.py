@@ -15,6 +15,13 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+try:
+    from project_integration import AtomicWriteConflict, change_file
+finally:
+    del sys.path[0]
+
+
 OWNER_MARKER = "# managed-by: sacha-orchestra/setup-agents"
 RESEARCHER_TARGET_RELATIVE = Path("agents") / "sacha-researcher.toml"
 RESEARCHER_TEMPLATE = Path(__file__).resolve().parents[1] / "assets" / "sacha-researcher.toml"
@@ -690,13 +697,15 @@ def run_setup(
         for agent in changed_agents:
             if agent.definition == AGY_CONNECTION:
                 result["agy_setup"] = verify_agy_setup(agent)
-            # 临近替换复查仍存在时间窗口；跨进程原子比较交换需要文件系统支持。
             if resolve_agent_target(agent.home, agent.definition) != agent.target:
                 raise SetupAgentsError(f"Agent target resolution changed before write: {agent.definition.name}")
             current_now = agent.target.read_bytes() if agent.target.is_file() else None
             if current_now != agent.current:
                 raise SetupAgentsError(f"target changed after planning: {agent.definition.name}")
-            os.replace(temp_paths[agent.target], agent.target)
+            change_file(
+                agent.target, agent.current, agent.template, SetupAgentsError,
+                prepared=temp_paths[agent.target], label="agent",
+            )
             del temp_paths[agent.target]
             replaced_agents.append(agent)
             if hook := hooks.get("after_replace"):
@@ -712,7 +721,7 @@ def run_setup(
             current_now = agent.target.read_bytes() if agent.target.is_file() else None
             if current_now != agent.current:
                 raise SetupAgentsError(f"retired Agent changed before removal: {agent.name}")
-            agent.target.unlink()
+            change_file(agent.target, agent.current, None, SetupAgentsError, label="agent")
             removed_retired_agents.append(agent)
             if hook := hooks.get("after_retire"):
                 hook(agent.target)
@@ -727,7 +736,9 @@ def run_setup(
                     parent.rmdir()
                 except OSError:
                     pass
-            result.update(status="refused", transaction="no_write", errors=[f"write failed: {type(exc).__name__}: {exc}"])
+            transaction = exc.transaction if isinstance(exc, AtomicWriteConflict) else "no_write"
+            result.update(status="error" if transaction == "partial_write" else "refused",
+                          transaction=transaction, errors=[f"write failed: {type(exc).__name__}: {exc}"])
             return result
         try:
             for agent in reversed(removed_retired_agents):
@@ -736,11 +747,7 @@ def run_setup(
                     raise SetupAgentsError(
                         f"retired Agent target changed before rollback: {agent.name}"
                     )
-                restore_temp = prepare_temp(agent.target, agent.current, validate=False)
-                try:
-                    os.replace(restore_temp, agent.target)
-                finally:
-                    restore_temp.unlink(missing_ok=True)
+                change_file(agent.target, None, agent.current, SetupAgentsError, label="agent")
                 if agent.target.read_bytes() != agent.current:
                     raise SetupAgentsError(
                         f"retired Agent rollback verification failed: {agent.name}"
@@ -748,14 +755,7 @@ def run_setup(
             for agent in reversed(replaced_agents):
                 if agent.target.read_bytes() != agent.template:
                     raise SetupAgentsError(f"generated file changed before rollback: {agent.definition.name}")
-                if agent.current is None:
-                    agent.target.unlink()
-                else:
-                    restore_temp = prepare_temp(agent.target, agent.current, validate=False)
-                    try:
-                        os.replace(restore_temp, agent.target)
-                    finally:
-                        restore_temp.unlink(missing_ok=True)
+                change_file(agent.target, agent.template, agent.current, SetupAgentsError, label="agent")
                 restored = agent.target.read_bytes() if agent.target.is_file() else None
                 if restored != agent.current:
                     raise SetupAgentsError(f"rollback verification failed: {agent.definition.name}")
@@ -764,7 +764,10 @@ def run_setup(
                     parent.rmdir()
                 except OSError as cleanup_error:
                     result["warnings"].append(f"Could not remove directory after rollback: {cleanup_error}")
-            result.update(status="refused", transaction="rolled_back", errors=[f"post-write verification failed: {type(exc).__name__}: {exc}"])
+            partial = isinstance(exc, AtomicWriteConflict) and exc.transaction == "partial_write"
+            result.update(status="error" if partial else "refused",
+                          transaction="partial_write" if partial else "rolled_back",
+                          errors=[f"post-write verification failed: {type(exc).__name__}: {exc}"])
         except Exception as restore_exc:
             result.update(status="error", transaction="rollback_failed", errors=[str(exc), str(restore_exc)])
         return result

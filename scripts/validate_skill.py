@@ -14,6 +14,38 @@ ALLOWED_FIELDS = {"name", "description", "license", "allowed-tools", "metadata",
 FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
 
 
+class UniqueKeySafeLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        fields = super().construct_mapping(node, deep=deep)
+        if len(fields) != len(node.value):
+            raise ValueError("duplicate YAML keys")
+        return fields
+
+
+def validate_openai_yaml(path: Path, fields: dict) -> None:
+    if not path.exists():
+        return
+    metadata = yaml.load(path.read_text(encoding="utf-8"), Loader=UniqueKeySafeLoader)
+    if not isinstance(metadata, dict):
+        raise ValueError("agents/openai.yaml root must be a mapping")
+    interface = metadata.get("interface")
+    if not isinstance(interface, dict):
+        raise ValueError("agents/openai.yaml interface must be a mapping")
+    for key in ("display_name", "short_description"):
+        if not isinstance(interface.get(key), str) or not interface[key].strip():
+            raise ValueError(f"agents/openai.yaml interface.{key} must be a non-empty string")
+    policy = metadata.get("policy", {})
+    if not isinstance(policy, dict):
+        raise ValueError("agents/openai.yaml policy must be a mapping")
+    if "allow_implicit_invocation" in policy and not isinstance(policy["allow_implicit_invocation"], bool):
+        raise ValueError("agents/openai.yaml policy.allow_implicit_invocation must be a boolean")
+    explicit_only = fields.get(ANTIGRAVITY_SWITCH) is True
+    if explicit_only != (policy.get("allow_implicit_invocation") is False):
+        raise ValueError(
+            "disable-model-invocation: true and policy.allow_implicit_invocation: false must agree"
+        )
+
+
 def read_fields(frontmatter: str) -> dict:
     loader = yaml.SafeLoader(frontmatter)
     try:
@@ -69,6 +101,7 @@ def validate_skill(skill_root: Path) -> None:
         raise ValueError("description contains markup or an unfinished placeholder")
     if has_unfinished_todo(source[header.end():]):
         raise ValueError("skill instructions contain an unfinished placeholder")
+    validate_openai_yaml(skill_root / "agents" / "openai.yaml", fields)
 
 
 def main() -> int:

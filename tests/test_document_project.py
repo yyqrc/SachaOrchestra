@@ -37,8 +37,7 @@ LEGACY_ROADMAP_TITLES = {
 
 class DocumentProjectTests(ProjectTestCase):
     def test_document_config_is_strict_json_and_checks_derived_paths(self) -> None:
-        project = self.root / "config-parser"
-        project.mkdir()
+        project = self.create_project("config-parser")
         dry = generator.run_setup(self.config(project))
         raw = dry["project_config"]["planned_content"].encode("utf-8")
         self.assertEqual("docs/CONTEXT.md", document_generator.parse_project_config(raw)["context_path"])
@@ -60,35 +59,24 @@ class DocumentProjectTests(ProjectTestCase):
             "# {系统名称}\n\n## 当前机制\n\n{机制}\n",
             encoding="utf-8",
         )
-        (catalog / "profiles.json").write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "selection": {
-                        "strategy": "manifest-ranked",
-                        "read_templates_before_selection": False,
-                        "tie_policy": "ask-human",
-                        "allow_profile_merge": False,
-                        "allow_ad_hoc_profile": False,
-                    },
-                    "generation_policy": self.documentation_generation_policy(),
-                    "profiles": [
-                        {
-                            "id": "system-guide-v1",
-                            "document_type": "system-guide",
-                            "primary_purpose": "explain",
-                            "primary_question": "系统如何工作",
-                            "choose_when": ["需要更新长期系统说明"],
-                            "avoid_when": ["只记录一次变更"],
-                            "required_topics": ["当前机制", "验证边界"],
-                            "optional_sections": ["历史"],
-                            "template": template.name,
-                        }
-                    ],
-                },
-                ensure_ascii=False,
+        self.write_json(
+            catalog / 'profiles.json',
+            self.template_catalog(
+                [
+                    {
+                        "id": "system-guide-v1",
+                        "document_type": "system-guide",
+                        "primary_purpose": "explain",
+                        "primary_question": "系统如何工作",
+                        "choose_when": ["需要更新长期系统说明"],
+                        "avoid_when": ["只记录一次变更"],
+                        "required_topics": ["当前机制", "验证边界"],
+                        "optional_sections": ["历史"],
+                        "template": template.name,
+                    }
+                ],
             ),
-            encoding="utf-8",
+            ensure_ascii=False,
         )
         target = target_parent / "pipeline.md"
 
@@ -109,7 +97,8 @@ class DocumentProjectTests(ProjectTestCase):
 
         first_body = (
             "# 渲染管线\n\n## 当前机制\n\n第一版机制。\n"
-            "\n````html\n```\n<!-- 示例里的生成说明 -->\n````\n"
+            "\n## 使用示例\n\n````python\n# 注释一\n# 注释二\n"
+            "## 代码里的标题\n```\n<!-- 示例里的生成说明 -->\n````\n"
         )
         create_input = explicit_input(mode="create", expected=None, body=first_body)
         ready = document_generator.generate_project_document(
@@ -118,6 +107,7 @@ class DocumentProjectTests(ProjectTestCase):
         )
         self.assertEqual(("ready", "dry_run"), (ready["status"], ready["transaction"]))
         self.assertEqual("create", ready["mode"])
+        self.assertEqual(["当前机制", "使用示例"], ready["parsed"]["sections"])
         self.assertFalse((project / generator.PROJECT_CONFIG).exists())
 
         # 仅复制发布内入口与共享依赖，从独立目录运行两个真实 CLI。
@@ -128,13 +118,17 @@ class DocumentProjectTests(ProjectTestCase):
             "skills/setup-project/scripts/generate_project_integration.py",
             "internal/document-project/scripts/generate_project_document.py",
             "scripts/project_integration.py",
+            "skills/setup-project/scripts/integration_config.py",
+            "skills/setup-project/scripts/integration_discovery.py",
+            "skills/setup-project/scripts/skill_assessment.py",
+            "skills/setup-project/scripts/agents_block.py",
         )
         for relative in entry_paths:
             destination = copied / relative
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(published / relative, destination)
         input_path = self.root / "publication-input.json"
-        input_path.write_text(json.dumps(create_input, ensure_ascii=False), encoding="utf-8")
+        self.write_json(input_path, create_input, ensure_ascii=False)
         commands = (
             [sys.executable, "-B", str(copied / entry_paths[1]), "--project-root", str(project),
              "--scm-provider", "none", "--documentation-policy", "on-request",
@@ -153,7 +147,7 @@ class DocumentProjectTests(ProjectTestCase):
         original_manifest = manifest_path.read_bytes()
         malformed = json.loads(original_manifest)
         del malformed["profiles"][0]["required_topics"]
-        manifest_path.write_text(json.dumps(malformed), encoding="utf-8")
+        self.write_json(manifest_path, malformed)
         for command in commands:
             completed = subprocess.run(command, cwd=self.root, capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(2, completed.returncode, completed.stderr)
@@ -169,6 +163,7 @@ class DocumentProjectTests(ProjectTestCase):
             write=True,
         )
         self.assertEqual(("ok", "committed"), (created["status"], created["transaction"]))
+        self.assertEqual(ready["parsed"], created["parsed"])
         self.assertEqual(first_body.encode("utf-8"), target.read_bytes())
 
         crlf_original = b"\xef\xbb\xbf" + first_body.replace("\n", "\r\n").encode("utf-8")
@@ -272,7 +267,7 @@ class DocumentProjectTests(ProjectTestCase):
         cli_input = explicit_input(mode="create", expected=None, body=first_body)
         cli_input["target_path"] = "Rendering/cli.md"
         input_path = project / "explicit-input.json"
-        input_path.write_text(json.dumps(cli_input, ensure_ascii=False), encoding="utf-8")
+        self.write_json(input_path, cli_input, ensure_ascii=False)
         process = subprocess.run(
             (
                 sys.executable,
@@ -296,7 +291,7 @@ class DocumentProjectTests(ProjectTestCase):
     def test_project_documentation_policy_trigger_and_authorization(self) -> None:
         disabled = self.root / "documents-disabled"
         disabled.mkdir()
-        self.confirmed_setup(self.config(disabled, manage_agents=False))
+        self.apply_setup(self.config(disabled, manage_agents=False))
         refused = document_generator.generate_project_document(
             project_root=disabled,
             document_input=self.document_input(),
@@ -399,8 +394,7 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual(("ready", "dry_run"), (explicit["status"], explicit["transaction"]))
 
     def test_document_template_catalog_binding_and_profile_selection_are_deterministic(self) -> None:
-        project = self.root / "documents-catalog-bound"
-        project.mkdir()
+        project = self.create_project("documents-catalog-bound")
         (project / "docs" / "archive" / "changes").mkdir(parents=True)
         catalog = project / "docs" / "templates"
         catalog.mkdir(parents=True)
@@ -468,23 +462,21 @@ class DocumentProjectTests(ProjectTestCase):
             },
         ]
         manifest = catalog / "profiles.json"
-        manifest.write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "selection": {
-                        "strategy": "manifest-ranked",
-                        "read_templates_before_selection": False,
-                        "tie_policy": "ask-human",
-                        "allow_profile_merge": False,
-                        "fallback_profile": "rendering-implementation-record-v1",
-                    },
-                    "generation_policy": self.documentation_generation_policy(),
-                    "profiles": profiles,
+        self.write_json(
+            manifest,
+            {
+                "schema_version": 1,
+                "selection": {
+                    "strategy": "manifest-ranked",
+                    "read_templates_before_selection": False,
+                    "tie_policy": "ask-human",
+                    "allow_profile_merge": False,
+                    "fallback_profile": "rendering-implementation-record-v1",
                 },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
+                "generation_policy": self.documentation_generation_policy(),
+                "profiles": profiles,
+            },
+            ensure_ascii=False,
         )
 
         config = self.config(
@@ -501,7 +493,6 @@ class DocumentProjectTests(ProjectTestCase):
         )
         (project / "docs" / "roadmap").mkdir()
         dry_run = generator.run_setup(config)
-        approved_delta = dry_run["write_confirmation"]["planned_delta_sha256"]
         original_pipeline_before_setup = pipeline.read_text(encoding="utf-8")
         pipeline.write_text(
             original_pipeline_before_setup + "\n<!-- independent template update -->\n",
@@ -510,7 +501,6 @@ class DocumentProjectTests(ProjectTestCase):
         configured = generator.run_setup(
             config,
             write=True,
-            confirmed_planned_delta_sha256=approved_delta,
         )
         self.assertEqual("ok", configured["status"], configured["conflicts"])
         pipeline.write_text(original_pipeline_before_setup, encoding="utf-8")
@@ -651,7 +641,7 @@ class DocumentProjectTests(ProjectTestCase):
         )
         pipeline.write_text(original_pipeline, encoding="utf-8")
 
-        preserve = self.confirmed_setup(
+        preserve = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -667,7 +657,7 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual(binding, preserve["documentation"]["template_catalog"])
 
         workflow_hash = digest(workflow)
-        cleared = self.confirmed_setup(
+        cleared = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -694,8 +684,7 @@ class DocumentProjectTests(ProjectTestCase):
         )
 
         def prepare_project(kind: str, mutation: str):
-            project = self.root / f"documents-catalog-recheck-{kind}-{mutation}"
-            project.mkdir()
+            project = self.create_project(f"documents-catalog-recheck-{kind}-{mutation}")
             (project / "docs" / "archive" / "changes").mkdir(parents=True)
             (project / "docs" / "roadmap").mkdir(parents=True)
             catalog = project / "templates"
@@ -782,23 +771,21 @@ class DocumentProjectTests(ProjectTestCase):
                 target = project / "docs" / "roadmap" / document["output_path"]
 
             manifest = catalog / "profiles.json"
-            manifest.write_text(
-                json.dumps(
-                    {
-                        "schema_version": 1,
-                        "selection": {
-                            "strategy": "manifest-ranked",
-                            "read_templates_before_selection": False,
-                            "tie_policy": "ask-human",
-                            "allow_profile_merge": False,
-                            "fallback_profile": selected_id,
-                        },
-                        "generation_policy": self.documentation_generation_policy(),
-                        "profiles": [selected_profile, unrelated_profile],
+            self.write_json(
+                manifest,
+                {
+                    "schema_version": 1,
+                    "selection": {
+                        "strategy": "manifest-ranked",
+                        "read_templates_before_selection": False,
+                        "tie_policy": "ask-human",
+                        "allow_profile_merge": False,
+                        "fallback_profile": selected_id,
                     },
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
+                    "generation_policy": self.documentation_generation_policy(),
+                    "profiles": [selected_profile, unrelated_profile],
+                },
+                ensure_ascii=False,
             )
             setup_values = {
                 "manage_agents": False,
@@ -814,7 +801,7 @@ class DocumentProjectTests(ProjectTestCase):
                     roadmap_root_kind="project-relative",
                     roadmap_root="docs/roadmap",
                 )
-            self.confirmed_setup(self.config(project, **setup_values))
+            self.apply_setup(self.config(project, **setup_values))
             return project, catalog, manifest, selected_template, document, target
 
         for kind in ("publication", "roadmap"):
@@ -853,10 +840,7 @@ class DocumentProjectTests(ProjectTestCase):
                             return
                         else:
                             raise AssertionError(f"unknown catalog mutation: {mutation}")
-                        manifest.write_text(
-                            json.dumps(value, ensure_ascii=False),
-                            encoding="utf-8",
-                        )
+                        self.write_json(manifest, value, ensure_ascii=False)
 
                     real_resolve = document_generator._resolve_profile_template
                     resolve_calls = 0
@@ -1000,8 +984,7 @@ class DocumentProjectTests(ProjectTestCase):
             ("quota", False, True),
         ):
             with self.subTest(name=name):
-                project = self.root / f"documents-catalog-{name}"
-                project.mkdir()
+                project = self.create_project(f"documents-catalog-{name}")
                 catalog = project / "templates"
                 catalog.mkdir()
                 if create_template:
@@ -1009,38 +992,36 @@ class DocumentProjectTests(ProjectTestCase):
                         "# {标题}\n\n## 结果\n\n{内容}\n",
                         encoding="utf-8",
                     )
-                (catalog / "profiles.json").write_text(
-                    json.dumps(
-                        {
-                            "schema_version": 1,
-                            "selection": {
-                                "strategy": "manifest-ranked",
-                                "read_templates_before_selection": preselect,
-                                "tie_policy": "ask-human",
-                                "allow_profile_merge": False,
-                                "fallback_profile": "record-v1",
-                            },
-                            "generation_policy": self.documentation_generation_policy(
-                                minimum_section_count=1 if name == "quota" else 0
-                            ),
-                            "profiles": [
-                                {
-                                    "id": "record-v1",
-                                    "document_type": "change-archive",
-                                    "primary_purpose": "record",
-                                    "primary_question": "这次改了什么",
-                                    "choose_when": ["存在持久改动"],
-                                    "avoid_when": ["纯问答"],
-                                    "required_topics": ["目标", "结果"],
-                                    "optional_sections": ["目录"],
-                                    "template": "record.md",
-                                    "reference_samples": [],
-                                }
-                            ],
+                self.write_json(
+                    catalog / 'profiles.json',
+                    {
+                        "schema_version": 1,
+                        "selection": {
+                            "strategy": "manifest-ranked",
+                            "read_templates_before_selection": preselect,
+                            "tie_policy": "ask-human",
+                            "allow_profile_merge": False,
+                            "fallback_profile": "record-v1",
                         },
-                        ensure_ascii=False,
-                    ),
-                    encoding="utf-8",
+                        "generation_policy": self.documentation_generation_policy(
+                            minimum_section_count=1 if name == "quota" else 0
+                        ),
+                        "profiles": [
+                            {
+                                "id": "record-v1",
+                                "document_type": "change-archive",
+                                "primary_purpose": "record",
+                                "primary_question": "这次改了什么",
+                                "choose_when": ["存在持久改动"],
+                                "avoid_when": ["纯问答"],
+                                "required_topics": ["目标", "结果"],
+                                "optional_sections": ["目录"],
+                                "template": "record.md",
+                                "reference_samples": [],
+                            }
+                        ],
+                    },
+                    ensure_ascii=False,
                 )
                 result = generator.run_setup(
                     self.config(
@@ -1063,10 +1044,7 @@ class DocumentProjectTests(ProjectTestCase):
             authorization="per-write-confirmation",
         )
         input_path = project / "document-input.json"
-        input_path.write_text(
-            json.dumps(self.document_input(), ensure_ascii=False),
-            encoding="utf-8",
-        )
+        self.write_json(input_path, self.document_input(), ensure_ascii=False)
         command = (
             sys.executable,
             "-B",
@@ -1349,6 +1327,22 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertIn("Spec 映射", result["parsed"]["sections"])
         self.assertNotIn("各阶段对应的实施规格", result["parsed"]["sections"])
 
+    def test_profile_fenced_comments_and_business_fields_are_allowed(self) -> None:
+        template = {"text": "# {系统名称}"}
+        for document_type in ("change-archive", "system-guide"):
+            for fence in ("```", "~~~~"):
+                with self.subTest(document_type=document_type, fence=fence):
+                    text = (
+                        "# 渲染管线\n\n## 机制\n\n"
+                        f"{fence}python\n# 注释一\n# 注释二\n"
+                        'thread_id = 42\npattern = r"\\\\"\n'
+                        f"{fence}\n"
+                    )
+                    self.assertEqual(text.encode("utf-8"), document_generator.render_profile_document(
+                        {"document_type": document_type, "title": "渲染管线", "rendered_markdown": text},
+                        template,
+                    ))
+
     def test_profile_code_fence_does_not_hide_private_references_or_later_instructions(self) -> None:
         template = {"text": "# {系统名称}"}
         prefix = "# 渲染管线\n\n## 机制\n\n"
@@ -1362,15 +1356,19 @@ class DocumentProjectTests(ProjectTestCase):
         )
         for body, error in (
             (prefix + fenced + "<!-- 生成说明 -->\n", "template-author instructions"),
-            (prefix + fenced.replace("示例里的生成说明", ".codex/sessions/trace"), "internal or machine-local"),
+            *((prefix + fenced.replace("示例里的生成说明", private), "internal or machine-local")
+              for private in (
+                  ".codex/sessions/trace", "execution-report.md", "review.md", "source_thread_id",
+                  "<codex_delegation", "SO-ABC123", "C:\\private\\trace", "D:/private/trace",
+                  "C:\\", "D:/", r"\\server\share\trace", r"\\server/share/trace",
+              )),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(document_generator.DocumentError, error):
                 document_generator.render_profile_document({**document, "rendered_markdown": body}, template)
 
     def test_roadmap_rejects_missing_root_and_invalid_path(self) -> None:
-        project = self.root / "roadmap-missing-root"
-        project.mkdir()
-        self.confirmed_setup(self.config(project, manage_agents=False))
+        project = self.create_project("roadmap-missing-root")
+        self.apply_setup(self.config(project, manage_agents=False))
         missing = document_generator.generate_project_document(
             project_root=project,
             document_input=self.roadmap_input(),
@@ -1387,7 +1385,7 @@ class DocumentProjectTests(ProjectTestCase):
         workflow = configured / generator.PROJECT_CONFIG
         content = json.loads(workflow.read_bytes())
         del content["roadmap_storage"]["file_pattern"]
-        workflow.write_text(json.dumps(content), encoding="utf-8")
+        self.write_json(workflow, content)
         missing_pattern = document_generator.generate_project_document(
             project_root=configured,
             document_input=self.roadmap_input(),
@@ -1594,7 +1592,7 @@ class DocumentProjectTests(ProjectTestCase):
         context_root = project / "context-store"
         context_root.mkdir()
         workflow = project / generator.PROJECT_CONFIG
-        refreshed = self.confirmed_setup(
+        refreshed = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -1623,14 +1621,13 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertTrue(target.is_file())
 
     def test_external_storage_bases_are_derived_independently(self) -> None:
-        project = self.root / "independent-storage-bases"
-        project.mkdir()
+        project = self.create_project("independent-storage-bases")
         documentation_root = self.root / "documentation-root"
         documentation_root.mkdir(parents=True)
         spec_base = self.root / "separate-spec-storage"
         (spec_base / "plan").mkdir(parents=True)
 
-        configured = self.confirmed_setup(
+        configured = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -1680,13 +1677,7 @@ class DocumentProjectTests(ProjectTestCase):
             authorization="per-write-confirmation",
         )
         input_path = project / "context-input.json"
-        input_path.write_text(
-            json.dumps(
-                self.context_input(trigger="human-request"),
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+        self.write_json(input_path, self.context_input(trigger="human-request"), ensure_ascii=False)
         process = subprocess.run(
             (
                 sys.executable,
@@ -1711,10 +1702,9 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertTrue((project / "docs" / "CONTEXT.md").is_file())
 
     def test_project_documentation_refuses_unreachable_escape_and_root_boundaries(self) -> None:
-        project = self.root / "documents-unreachable"
-        project.mkdir()
+        project = self.create_project("documents-unreachable")
         missing = self.root / "missing-documentation-root"
-        setup = self.confirmed_setup(
+        setup = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -1751,7 +1741,7 @@ class DocumentProjectTests(ProjectTestCase):
             with self.subTest(unsafe_root=unsafe_root):
                 content = json.loads(original)
                 content["documentation"].update(root=unsafe_root, root_kind="external-absolute", portability="non-portable")
-                workflow.write_text(json.dumps(content), encoding="utf-8")
+                self.write_json(workflow, content)
                 refused = document_generator.generate_project_document(
                     project_root=bounded,
                     document_input=self.document_input(),
@@ -1778,7 +1768,7 @@ class DocumentProjectTests(ProjectTestCase):
         workflow = project / generator.PROJECT_CONFIG
         content = json.loads(workflow.read_bytes())
         content["schema_version"] = 4
-        workflow.write_text(json.dumps(content), encoding="utf-8")
+        self.write_json(workflow, content)
         unresolved = document_generator.generate_project_document(
             project_root=project,
             document_input=self.document_input(),

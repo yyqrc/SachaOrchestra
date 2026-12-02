@@ -18,16 +18,34 @@ description: >-
 - 需要完整实施规格，或会改变做法的目标、验收、分工及跨负责方难回退的决定尚未定时走 [Planner](../planner/SKILL.md)。能自行补齐的局部事实直接查。
 - 正式实施由 [Executor](../executor/SKILL.md) 接手当前已授权范围和批准规格；需独立裁决时按[评审条件](../reviewer/SKILL.md#进入评审)交给独立 Reviewer。缺少授权时只完成已有授权内的准备。
 - 确有依赖、并发或归属需要统一安排时，主任务进入 [Manager](../../internal/manager/WORKFLOW.md#进入协调)。单个有界委派由主任务直接管理；协调完成回原步骤。
-- 明确要求标记 Spec 完成或存档，直达[标记完成和存档](../../internal/closeout/WORKFLOW.md)。明确要求写项目文档，直达[项目文档](../../internal/document-project/WORKFLOW.md)，用户明确给出的合规发布文档路径覆盖该次写入。
-- 按用户的明确请求使用 [Roadmap](../roadmap/SKILL.md)、[反馈](../sacha-feedback/SKILL.md)、[项目接入](../setup-project/SKILL.md)或[代理配置](../setup-agents/SKILL.md)。Roadmap 的授权限于该次路线图；后续任务、规格、实施和发送消息分别按其动作核对授权。
+- 明确要求标记 Spec 完成或存档，直达[标记完成和存档](../../internal/closeout/WORKFLOW.md)。
+  明确要求写项目文档，直达[项目文档](../../internal/document-project/WORKFLOW.md)，用户明确给出的合规发布文档路径覆盖该次写入。
+- 按用户的明确请求使用 [Roadmap](../roadmap/SKILL.md)、[反馈](../sacha-feedback/SKILL.md)、[项目接入](../setup-project/SKILL.md)或[代理配置](../setup-agents/SKILL.md)。
+  Roadmap 的授权限于该次路线图；
+  后续任务、规格、实施和发送消息分别按其动作核对授权。
 
 ## 最小加载
 
-常规动作完整读当前卡，必要时只补一份[交互](../../core/interaction.md)或[共同规则](../../core/invariants.md)的相关段落。确需额外授权、核验或宿主调用时，再读对应条文。适配器限于实际调用、移交或恢复：[Codex](../../adapters/codex/runtime-adapter.md)、[Antigravity](../../adapters/antigravity/runtime-adapter.md)。沿用已读且有效的规则；记录写入失败不改变入口判断。用户明确调用公开技能时用宿主显式入口，已选定的内部流程按路径读。缺少能力只暂停依赖动作，其他已授权工作继续。
+共同底线持续适用，常规工作按本卡直接推进，沿用已读且有效的规则。
+授权冲突、停写或结果归类时补读[共同规则](../../core/invariants.md)；
+多轮等待或可见证据补读[交互规则](../../core/interaction.md)。
+多单元协调或迁移补读[协调流程](../../internal/manager/WORKFLOW.md)；跨模型外部派发时再读当前宿主适配器。
+
+常规动作完整读当前卡，必要时只补一份[交互](../../core/interaction.md)或[共同规则](../../core/invariants.md)的相关段落。
+确需额外授权、核验或宿主调用时，再读对应条文。
+适配器限于实际调用、移交或恢复：[Codex](../../adapters/codex/runtime-adapter.md)、[Antigravity](../../adapters/antigravity/runtime-adapter.md)。
+沿用已读且有效的规则；
+记录写入失败不改变入口判断。
+用户明确调用公开技能时用宿主显式入口，已选定的内部流程按路径读。
+缺少能力只暂停依赖动作，其他已授权工作继续。
 
 ## 领域技能加载
 
-按当前宿主技能目录的规范 `name`、`description` 和 `path` 唯一定位，加载时完整读正文。项目已接入时，从 `.sacha/project.json` 读取 `skill_loadings` 与 `skill_root_bindings`。没有已确认策略条目时沿项目规则和已有授权选择路线，不自行推导策略。策略禁止时不能通过别名、包装或回退调用。仍须核对角色、动作授权及前置条件。
+按当前宿主技能目录的规范 `name`、`description` 和 `path` 唯一定位，加载时完整读正文。
+项目已接入时，从 `.sacha/project.json` 读取 `skill_loadings` 与 `skill_root_bindings`。
+没有已确认策略条目时沿项目规则和已有授权选择路线，不自行推导策略。
+策略禁止时不能通过别名、包装或回退调用。
+仍须核对角色、动作授权及前置条件。
 
 | 策略 | 何时读取 |
 | --- | --- |
@@ -38,4 +56,10 @@ description: >-
 
 ## 恢复
 
-查询、拟定方案或实施之间出现语义转折时，按实际新请求重新判断。继续、返修和复核时，从当前对话和可核实的既有记录恢复适用决定、范围、授权、阶段和负责方，只补查实际缺口。Spec 恢复要求、保留行为、排除项、条件及理由，Execution Report 恢复执行状态，Review Artifact 恢复裁决。压缩或换会话后依然核对原始事实；不凭摘要改回已排除的做法。当前任务内能完成的简短工作只在交付中记录实际改动、验证、失败、未验证与剩余风险；跨角色或跨上下文确需补材料时按[交接流程](../../internal/manager/WORKFLOW.md#恢复与交接)办理。
+查询、拟定方案或实施之间出现语义转折时，按实际新请求重新判断。
+继续、返修和复核时，从当前对话和可核实的既有记录恢复适用决定、范围、授权、阶段和负责方，只补查实际缺口。
+Spec 恢复要求、保留行为、排除项、条件及理由，Execution Report 恢复执行状态，Review Artifact 恢复裁决。
+压缩或换会话后依然核对原始事实；
+不凭摘要改回已排除的做法。
+当前任务内能完成的简短工作只在交付中记录实际改动、验证、失败、未验证与剩余风险；
+跨角色或跨上下文确需补材料时按[交接流程](../../internal/manager/WORKFLOW.md#恢复与交接)办理。

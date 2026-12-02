@@ -72,11 +72,14 @@ def current_python() -> str:
 
 
 def codex_cli() -> str:
+    sys.path.insert(0, str(PLUGIN / "scripts"))
+    try:
+        from acp_common import find_program
+    finally:
+        del sys.path[0]
     candidates = ("codex.cmd", "codex.exe") if sys.platform == "win32" else ("codex",)
-    for candidate in candidates:
-        path = shutil.which(candidate)
-        if path:
-            return path
+    if path := find_program(*candidates):
+        return path
     raise ReleaseError("未找到可执行的 Codex CLI")
 
 
@@ -191,6 +194,15 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
     mappings = (
         ((
             "scripts/release.py",
+            "plugins/sacha-orchestra/scripts/acp_common.py",
+            "plugins/sacha-orchestra/scripts/cbc_acp.py",
+            "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py",
+            "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_queue.py",
+            "plugins/sacha-orchestra/adapters/codex/scripts/agy_acp.py",
+            "tests/test_cli_contracts.py",
+        ), "tests.test_cli_contracts"),
+        ((
+            "scripts/release.py",
             "scripts/validate_skill.py",
             "tests/test_release.py",
             "tests/validate_release_coherence.py",
@@ -243,10 +255,11 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             "tests/test_codex_queue.py",
         ), "tests.test_codex_queue"),
         ((
-            "plugins/sacha-orchestra/skills/setup-project/scripts/resolve_provider_queries.py",
+            "plugins/sacha-orchestra/skills/setup-project/scripts/",
             "plugins/sacha-orchestra/scripts/project_integration.py",
             "plugins/sacha-orchestra/scripts/project_integration_legacy.py",
             "tests/test_skill_loading.py",
+            "tests/project_test_support.py",
         ), "tests.test_skill_loading"),
         (
             (
@@ -265,6 +278,7 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
         module
         for test_path, module in (
             ("tests/test_release.py", "tests.test_release"),
+            ("tests/test_cli_contracts.py", "tests.test_cli_contracts"),
             ("tests/test_setup_project.py", "tests.test_setup_project"),
             ("tests/test_document_project.py", "tests.test_document_project"),
             ("tests/test_setup_agents.py", "tests.test_setup_agents"),

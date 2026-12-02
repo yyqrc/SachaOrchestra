@@ -164,6 +164,19 @@ class CodexQueueTests(unittest.TestCase):
         self.assertIn("could not resume", receipt["warnings"][0])
         self.assertEqual(receipt, json.loads(self.result_file.read_bytes()))
 
+    def test_desktop_consumes_queued_user_message_marked_not_client_authored(self):
+        queued = message("user", PROMPT, "queued-turn")
+        queued["metadata"] = {"client_authored": False}
+        code, receipt, _ = self.invoke(timeout=1.5, chunks=[
+            line(event("task_started", turn_id="queued-turn", turn_attribution={"turn_trigger": "queue"})),
+            line(queued),
+            line(event("task_complete", turn_id="queued-turn", last_agent_message="队列任务已完成")),
+        ])
+        self.assertEqual((0, "completed", True), (code, receipt["turn_state"], receipt["message_seen"]))
+        self.assertEqual(("queued-turn", 3, "队列任务已完成"), (
+            receipt["turn_id"], receipt["message_line"], receipt["last_message"],
+        ))
+
     def test_matching_abort_reports_reason_and_skips_resume_when_requested(self):
         code, receipt, _ = self.invoke("--no-resume", chunks=[
             line(event("user_message", message=PROMPT, turn_id="target")),

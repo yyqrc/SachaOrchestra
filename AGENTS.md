@@ -6,7 +6,7 @@
 
 - 本仓库只发布 `plugins/sacha-orchestra`，以 Codex 与 Antigravity（反重力）为双优先运行环境。发布 root 内的 `plugin.json`（Antigravity 与开放标准）和 `.codex-plugin/plugin.json`（Codex）是两份部署清单。Codex 支持原生子代理派发，Antigravity 由主会话直接推进。跨模型探索与独立评审按各自适配器办理。
 - 根 AGENTS.md、README.md、PLUGIN_DESIGN.md、EVOLUTION.md、.agents/skills/**、docs/** 与 tests/** 仅供开发维护使用；发布插件的运行语义与本地引用必须在发布 root 内完整可达。开发决定需要安装后使用时，写入插件内相应负责文件，不能以开发文档链接替代。
-- 全局授权、安全、用户改动保护和证据底线持续生效。以 GPT-6 Astra 为主要开发使用对象，按实际风险选择方法，避免重复确认、提前停止和无收益机制；不据模型能力放宽产品边界。
+- 全局授权、安全、用户改动保护和证据底线持续生效。以当前主力高能力模型为主要开发使用对象，按实际风险选择方法，避免重复确认、提前停止和无收益机制；不据模型能力放宽产品边界。
 
 ## 负责文件与直接入口
 
@@ -26,7 +26,7 @@
 | `plugins/sacha-orchestra/core/interaction.md` | 面向用户的提问、进度、证据展示、结果顺序和等待回复 |
 | `plugins/sacha-orchestra/skills/{explore,planner,executor,reviewer}/SKILL.md` | 各角色的进入、动作和返回，分别负责探索材料、Spec 标准、实施与验收分工、独立评审与裁决 |
 | `plugins/sacha-orchestra/internal/{manager,closeout,document-project}/WORKFLOW.md` | 分别负责工作单元与交接、Spec 完成顺序和项目文档写入 |
-| `plugins/sacha-orchestra/adapters/<runtime>/runtime-adapter.md` | 单一运行环境的传输、选型、调用、回退、恢复和取证。跨模型选路见 Codex 的 `external-agents.md` 与 Antigravity 适配器第 4 节。适配器不得反向定义决策关口或就绪条件 |
+| `plugins/sacha-orchestra/adapters/<runtime>/runtime-adapter.md` | 单一运行环境的传输、选型、调用、回退、恢复和取证。跨模型选路见 Codex 适配器第 3.2 节 与 Antigravity 适配器第 4 节。适配器不得反向定义决策关口或就绪条件 |
 | `plugins/sacha-orchestra/adapters/external-agents.md`、`plugins/sacha-orchestra/scripts/{acp_common,cbc_acp}.py` | 双宿主共用的外部调用、续接、回执与展示约定，以及 ACP 实现和 CBC 入口 |
 | `plugins/sacha-orchestra/skills/*` | 不绑定具体运行环境的节点职责、局部工作流与边界；不增加流程节点，不复制核心合同判断或适配器参数 |
 | `plugins/sacha-orchestra/internal/*` | 由现有入口按路径读取的协调、收尾和项目文档流程及其资源，不进入宿主的技能发现目录 |

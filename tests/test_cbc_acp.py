@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -181,6 +182,49 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             self.assertIn("confirmed CodeBuddy model", result["error"])
             launch.assert_not_called()
 
+    def test_cli_imports_shared_helpers_in_isolated_python(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for source in (SCRIPT, SCRIPT.with_name("acp_common.py")):
+                shutil.copyfile(source, root / source.name)
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", str(root / SCRIPT.name), "--help"],
+                cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=20,
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertIn("--result-file", result.stdout)
+
+    @unittest.skipUnless(os.name == "nt", "Windows executable discovery")
+    def test_windows_path_discovery_ignores_cwd_and_relative_entries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            work, trusted = root / "work", root / "trusted"
+            work.mkdir()
+            trusted.mkdir()
+            for name in ("codebuddy.exe", "codebuddy.cmd", "node.exe"):
+                (work / name).touch()
+            (trusted / "codebuddy.exe").touch()
+            (trusted / "node.exe").touch()
+            approved = root / "approved"
+            approved.mkdir()
+            script = approved / "entry.cjs"
+            script.touch()
+            previous = Path.cwd()
+            try:
+                os.chdir(work)
+                with patch.dict(os.environ, {"PATH": f";.;relative;{trusted}"}):
+                    self.assertEqual([str(trusted / "codebuddy.exe")], cbc.launcher())
+                    argv = cbc.launcher(str(script))
+                    self.assertTrue(Path(argv[0]).samefile(trusted / "node.exe"))
+                    self.assertEqual([str(script)], argv[1:])
+                with patch.dict(os.environ, {"PATH": ";.;relative"}):
+                    with self.assertRaisesRegex(FileNotFoundError, "not found on PATH"):
+                        cbc.launcher()
+                    with self.assertRaisesRegex(cbc.AcpError, "Node.js"):
+                        cbc.launcher(str(script))
+            finally:
+                os.chdir(previous)
+
     def test_windows_npm_shims_resolve_without_a_package_scope_or_shell(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
@@ -199,9 +243,9 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                             node.unlink()
                         node_command = str(node) if bundled else "node-from-path"
                         with patch.object(cbc, "os", SimpleNamespace(name="nt")), \
-                                patch.object(cbc.shutil, "which", side_effect=lambda name: {
+                                patch.object(cbc, "find_program", side_effect=lambda *names: {
                                     "codebuddy": str(shim), "node": "node-from-path",
-                                }.get(name)):
+                                }.get(names[0])):
                             self.assertEqual([node_command, str(script)], cbc.launcher())
 
     def test_launcher_accepts_explicit_native_or_node_entry_and_rejects_unknown_shims(self):
@@ -211,7 +255,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             native.touch()
             script.touch()
             with patch.object(cbc, "os", SimpleNamespace(name="nt")), \
-                    patch.object(cbc.shutil, "which", return_value="node-from-path"):
+                    patch.object(cbc, "find_program", return_value="node-from-path"):
                 self.assertEqual([str(native)], cbc.launcher(str(native)))
                 self.assertEqual(["node-from-path", str(script)], cbc.launcher(str(script)))
                 with self.assertRaisesRegex(cbc.AcpError, "absolute"):
@@ -221,7 +265,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                     shim.write_text(body, encoding="utf-8")
                     with self.assertRaisesRegex(cbc.AcpError, "SACHA_CBC_ENTRY"):
                         cbc.launcher(str(shim))
-            with patch.object(cbc.shutil, "which", return_value=None), \
+            with patch.object(cbc, "find_program", return_value=None), \
                     self.assertRaisesRegex(cbc.AcpError, "Node.js"):
                 cbc.launcher(str(script))
 

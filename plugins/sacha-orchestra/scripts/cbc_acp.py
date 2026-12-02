@@ -4,16 +4,19 @@ import argparse
 import json
 import math
 import os
-import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from acp_common import (
-    ROLES, AcpClient, AcpError, RemoteError, check_result_file, configure, emit_result,
-    load_resume_session, open_session, resolve_read_dirs,
-)
+# Isolated Python omits the script directory from sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from acp_common import (
+        ROLES, AcpClient, AcpError, RemoteError, check_result_file, configure, emit_result,
+        find_program, load_resume_session, npm_shim_entry, open_session, resolve_read_dirs,
+    )
+finally:
+    del sys.path[0]
 
 
 TOOLS = "Read,Glob,Grep"
@@ -61,30 +64,23 @@ def select_model(explicit, previous, saved):
 def launcher(entry=None):
     if entry and not Path(entry).expanduser().is_absolute():
         raise AcpError("CBC entry must be an absolute executable or Node.js entry path")
-    if not (command := entry or shutil.which("codebuddy")):
+    if not (command := entry or find_program("codebuddy", "codebuddy.exe", "codebuddy.cmd")):
         raise FileNotFoundError("CodeBuddy Code CLI was not found on PATH")
     path = Path(command).expanduser().resolve(strict=True)
     if not path.is_file():
         raise AcpError("CBC entry must be a file")
     suffix = path.suffix.lower()
     if suffix == ".cmd":
-        # Read npm's quoted script argument without executing the batch wrapper.
-        candidates = {
-            match.replace("\\", "/").lstrip("/")
-            for match in re.findall(r'"%(?:~dp0|dp0%)([^"\r\n]+)"\s+%\*',
-                                    path.read_text(encoding="utf-8-sig"), re.IGNORECASE)
-        }
-        if len(candidates) != 1 or "%" in next(iter(candidates), ""):
+        script = npm_shim_entry(path)
+        if script is None:
             raise AcpError("Cannot resolve CBC .cmd shim; set SACHA_CBC_ENTRY or local entry to the executable or Node.js entry")
-        path = (path.parent / candidates.pop()).resolve(strict=True)
-        if not path.is_file():
-            raise AcpError("CBC .cmd shim does not identify a script file")
+        path = script
     elif suffix in {".ps1", ".bat"}:
         raise AcpError("Use a native CBC executable, npm .cmd shim, or Node.js entry")
     elif suffix == ".exe" or (os.name != "nt" and suffix not in {".js", ".cjs", ".mjs"}):
         return [str(path)]
     bundled_node = Path(command).expanduser().resolve().parent / "node.exe"
-    node = str(bundled_node) if bundled_node.is_file() else shutil.which("node")
+    node = str(bundled_node) if bundled_node.is_file() else find_program("node", "node.exe")
     if not node:
         raise AcpError("Node.js was not found for the CBC script entry")
     return [node, str(path)]

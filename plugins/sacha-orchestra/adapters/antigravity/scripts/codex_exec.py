@@ -7,8 +7,6 @@ import json
 import math
 import os
 from pathlib import Path
-import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -17,21 +15,9 @@ import tempfile
 # Load shared receipt helpers from the plugin root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 try:
-    from acp_common import check_result_file, emit_result
+    from acp_common import check_result_file, emit_result, find_program, npm_shim_entry
 finally:
     del sys.path[0]
-
-
-def find_program(*names):
-    if os.name != "nt":
-        return shutil.which(names[0])
-    # An absolute candidate keeps Windows executable discovery inside the PATH entries.
-    for directory in map(Path, os.environ.get("PATH", "").split(os.pathsep)):
-        if directory.is_absolute():
-            for name in names:
-                if executable := shutil.which(str(directory / name)):
-                    return executable
-    return None
 
 
 def launcher():
@@ -49,21 +35,12 @@ def launcher():
     if path.suffix.lower() == ".exe":
         return [str(path)]
     if path.suffix.lower() == ".cmd":
-        # Read npm's script argument as data. Never pass it or the prompt through cmd.exe.
-        targets = {
-            match.replace("\\", "/").lstrip("/")
-            for match in re.findall(r'"%(?:~dp0|dp0%)([^"\r\n]+)"\s+%\*',
-                                    path.read_text(encoding="utf-8-sig"), re.IGNORECASE)
-        }
-        if len(targets) == 1:
-            target = targets.pop()
-            entry = (path.parent / target).resolve()
-            if "%" not in target and entry.suffix.lower() in {".js", ".cjs", ".mjs"} and entry.is_file():
-                bundled_node = path.parent / "node.exe"
-                node = str(bundled_node) if bundled_node.is_file() else find_program("node.exe")
-                if node:
-                    return [node, str(entry)]
-                raise FileNotFoundError("Node.js was not found for the Codex npm shim")
+        if entry := npm_shim_entry(path):
+            bundled_node = path.parent / "node.exe"
+            node = str(bundled_node) if bundled_node.is_file() else find_program("node.exe")
+            if node:
+                return [node, str(entry)]
+            raise FileNotFoundError("Node.js was not found for the Codex npm shim")
     raise ValueError("Use a native Codex .exe or a standard npm .cmd shim for SACHA_CODEX_EXECUTABLE")
 
 

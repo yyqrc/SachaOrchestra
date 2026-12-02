@@ -1,6 +1,7 @@
 """Behavior tests for the setup-project production entrypoint."""
 
 import json
+import shutil
 import subprocess
 import sys
 from unittest import mock
@@ -12,11 +13,29 @@ else:
 
 
 class SetupProjectTests(ProjectTestCase):
+    def test_isolated_cli_imports_only_copied_plugin_modules(self) -> None:
+        plugin = SETUP_SCRIPT.parents[3]
+        copied = self.root / "copied-plugin"
+        sources = [plugin / "scripts/project_integration.py", *SETUP_SCRIPT.parent.glob("*.py")]
+        for source in sources:
+            target = copied / source.relative_to(plugin)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "integration_config.py").write_text("raise RuntimeError('cwd import')\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(copied / SETUP_SCRIPT.relative_to(plugin)), "--help"],
+            cwd=outside, capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("--project-skill-evidence-file", result.stdout)
+
     def test_render_agents_block_injects_project_rules(self) -> None:
         base = generator.render_agents_block()
-        self.assertIn(b"`../../core/interaction.md`", base)
-        using_sacha = SETUP_SCRIPT.parents[2] / "using-sacha"
-        self.assertTrue((using_sacha / "../../core/interaction.md").is_file())
+        self.assertIn(b"`using-sacha`", base)
+        self.assertNotIn(b"sacha-orchestra:using-sacha", base)
+        self.assertNotIn(b"../../core/interaction.md", base)
         rules = "## 测试规则\n- 规则A\n- 规则B".encode("utf-8")
         with_rules = generator.render_agents_block(
             {"test-provider:project-rules": rules},
@@ -56,12 +75,11 @@ class SetupProjectTests(ProjectTestCase):
             ])
 
     def test_project_rules_are_reconciled_by_canonical_provider(self) -> None:
-        project = self.root / "project-rules-reconcile"
-        project.mkdir()
+        project = self.create_project("project-rules-reconcile")
         unity_rules = "# Unity discipline\n- Unity rule".encode("utf-8")
         engine_rules = "# Engine discipline\n- Engine rule".encode("utf-8")
 
-        first = self.confirmed_setup(self.config(
+        first = self.apply_setup(self.config(
             project,
             project_rules_sources=(("cgame-unity:project-rules", unity_rules),),
         ))
@@ -75,7 +93,7 @@ class SetupProjectTests(ProjectTestCase):
         self.assertEqual("unchanged", preserved["agents_block"]["action"])
         self.assertEqual(["cgame-unity:project-rules"], preserved["project_rules_reconciliation"]["keep"])
 
-        merged = self.confirmed_setup(self.config(
+        merged = self.apply_setup(self.config(
             project,
             expected_agents_sha256=digest(agents),
             project_rules_sources=(("cgame-engine:project-rules", engine_rules),),
@@ -89,7 +107,7 @@ class SetupProjectTests(ProjectTestCase):
         self.assertEqual(1, text.count(generator.AGENTS_BEGIN))
         self.assertEqual(1, text.count(generator.AGENTS_END))
 
-        removed = self.confirmed_setup(self.config(
+        removed = self.apply_setup(self.config(
             project,
             expected_agents_sha256=digest(agents),
             remove_project_rules_skills=("cgame-engine:project-rules",),
@@ -98,8 +116,7 @@ class SetupProjectTests(ProjectTestCase):
         self.assertEqual({"cgame-unity:project-rules": unity_rules}, generator._extract_project_rules(agents.read_bytes()))
 
     def test_legacy_project_rules_require_explicit_attribution(self) -> None:
-        project = self.root / "legacy-project-rules"
-        project.mkdir()
+        project = self.create_project("legacy-project-rules")
         agents = project / "AGENTS.md"
         agents.write_text(
             f"{generator.AGENTS_BEGIN}\n"
@@ -122,7 +139,7 @@ class SetupProjectTests(ProjectTestCase):
         ))
         self.assertEqual("refused", no_asset["status"])
 
-        migrated = self.confirmed_setup(self.config(
+        migrated = self.apply_setup(self.config(
             project,
             expected_agents_sha256=digest(agents),
             project_rules_sources=((
@@ -135,10 +152,9 @@ class SetupProjectTests(ProjectTestCase):
         text = agents.read_text(encoding="utf-8")
 
     def test_project_rules_legacy_source_hash_is_removed_on_refresh(self) -> None:
-        project = self.root / "legacy-hashed-project-rules"
-        project.mkdir()
+        project = self.create_project("legacy-hashed-project-rules")
         rules = b"# Current rules\n- attributed"
-        self.confirmed_setup(self.config(
+        self.apply_setup(self.config(
             project, project_rules_sources=(("cgame-unity:project-rules", rules),),
         ))
         rendered = generator.render_agents_block(
@@ -153,7 +169,7 @@ class SetupProjectTests(ProjectTestCase):
         agents = project / "AGENTS.md"
         agents.write_bytes(rendered.replace(begin_line, begin_line + hash_line, 1))
 
-        refreshed = self.confirmed_setup(self.config(
+        refreshed = self.apply_setup(self.config(
             project,
             expected_agents_sha256=digest(agents),
         ))
@@ -162,8 +178,7 @@ class SetupProjectTests(ProjectTestCase):
         self.assertIn(rules, agents.read_bytes())
 
     def test_dry_run_commit_and_idempotent_rerun(self) -> None:
-        project = self.root / "basic"
-        project.mkdir()
+        project = self.create_project("basic")
 
         dry_run = generator.run_setup(self.config(project))
         self.assertEqual("dry_run", dry_run["transaction"])
@@ -175,36 +190,9 @@ class SetupProjectTests(ProjectTestCase):
             self.assertNotIn("current_sha256", target)
         self.assertEqual([], list(project.iterdir()))
 
-        missing_confirmation = generator.run_setup(self.config(project), write=True)
-        self.assertEqual(
-            ("refused", "no_write"),
-            (
-                missing_confirmation["status"],
-                missing_confirmation["transaction"],
-            ),
-        )
-        self.assertEqual([], list(project.iterdir()))
-
-        changed_config = self.config(project, spec_base="plans")
-        stale_confirmation = generator.run_setup(
-            changed_config,
-            write=True,
-            confirmed_planned_delta_sha256=dry_run["write_confirmation"][
-                "planned_delta_sha256"
-            ],
-        )
-        self.assertEqual(
-            ("refused", "no_write"),
-            (stale_confirmation["status"], stale_confirmation["transaction"]),
-        )
-        self.assertEqual([], list(project.iterdir()))
-
         committed = generator.run_setup(
             self.config(project),
             write=True,
-            confirmed_planned_delta_sha256=dry_run["write_confirmation"][
-                "planned_delta_sha256"
-            ],
         )
         self.assertEqual("committed", committed["transaction"])
         self.assertTrue((project / generator.PROJECT_CONFIG).is_file())
@@ -224,10 +212,9 @@ class SetupProjectTests(ProjectTestCase):
         self.assertEqual("no_changes", repeated["transaction"])
 
     def test_existing_agents_without_expected_allows_no_changes(self) -> None:
-        project = self.root / "unchanged-agents"
-        project.mkdir()
+        project = self.create_project("unchanged-agents")
 
-        committed = self.confirmed_setup(self.config(project))
+        committed = self.apply_setup(self.config(project))
         self.assertEqual("committed", committed["transaction"])
         before = {
             path.relative_to(project).as_posix(): path.read_bytes()
@@ -249,12 +236,11 @@ class SetupProjectTests(ProjectTestCase):
         )
 
     def test_existing_agents_without_expected_allows_config_change(self) -> None:
-        project = self.root / "workflow-state-only"
-        project.mkdir()
+        project = self.create_project("workflow-state-only")
         (project / "TEAM.md").write_text("# Team rules\n", encoding="utf-8")
 
         initial_config = self.config(project, ignored_rule_candidates=("TEAM.md",))
-        initial = self.confirmed_setup(initial_config)
+        initial = self.apply_setup(initial_config)
         self.assertEqual("committed", initial["transaction"])
         agents = project / "AGENTS.md"
         workflow = project / generator.PROJECT_CONFIG
@@ -280,9 +266,6 @@ class SetupProjectTests(ProjectTestCase):
         committed = generator.run_setup(
             changed_config,
             write=True,
-            confirmed_planned_delta_sha256=dry_run["write_confirmation"][
-                "planned_delta_sha256"
-            ],
         )
 
         self.assertEqual(("ok", "committed"), (committed["status"], committed["transaction"]))
@@ -290,10 +273,9 @@ class SetupProjectTests(ProjectTestCase):
         self.assertNotEqual(workflow_before, workflow.read_bytes())
 
     def test_agents_update_without_expected_refuses_without_writing(self) -> None:
-        project = self.root / "agents-update-missing-expected"
-        project.mkdir()
+        project = self.create_project("agents-update-missing-expected")
 
-        initial = self.confirmed_setup(self.config(project))
+        initial = self.apply_setup(self.config(project))
         self.assertEqual("committed", initial["transaction"])
         before = {
             path.relative_to(project).as_posix(): path.read_bytes()
@@ -312,9 +294,6 @@ class SetupProjectTests(ProjectTestCase):
         refused = generator.run_setup(
             changed_config,
             write=True,
-            confirmed_planned_delta_sha256=dry_run["write_confirmation"][
-                "planned_delta_sha256"
-            ],
         )
 
         self.assertEqual(("refused", "no_write"), (refused["status"], refused["transaction"]))
@@ -332,10 +311,9 @@ class SetupProjectTests(ProjectTestCase):
         )
 
     def test_stale_agents_expected_refuses_even_when_unchanged(self) -> None:
-        project = self.root / "stale-unchanged-agents"
-        project.mkdir()
+        project = self.create_project("stale-unchanged-agents")
 
-        initial = self.confirmed_setup(self.config(project))
+        initial = self.apply_setup(self.config(project))
         self.assertEqual("committed", initial["transaction"])
         baseline = generator.run_setup(self.config(project))
         self.assertEqual("unchanged", baseline["agents_block"]["action"])
@@ -397,102 +375,41 @@ class SetupProjectTests(ProjectTestCase):
 
         self.assertEqual([], list(target.parent.glob(".sacha-setup-*.tmp")))
 
-    def test_setup_cli_requires_exact_planned_delta_confirmation(self) -> None:
-        project = self.root / "confirmation-cli"
-        project.mkdir()
-        command = (
-            sys.executable,
-            "-B",
-            str(SETUP_SCRIPT),
-            "--project-root",
-            str(project),
-            "--scm-provider",
-            "none",
-            "--spec-base-kind",
-            "project-relative",
-            "--spec-base",
-            "docs",
-            "--documentation-policy",
-            "disabled",
-        )
 
-        dry_run_process = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
-        self.assertEqual(0, dry_run_process.returncode, dry_run_process.stderr)
-        dry_run = json.loads(dry_run_process.stdout)
-        self.assertEqual(("ready", "dry_run"), (dry_run["status"], dry_run["transaction"]))
-        self.assertEqual(
-            {
-                "spec_storage": None,
-                "roadmap_storage": None,
-                "documentation": None,
-            },
-            dry_run["write_confirmation"]["current"],
-        )
-        self.assertEqual("docs/plan", dry_run["write_confirmation"]["planned"]["spec_storage"]["root"])
-        self.assertEqual(
-            "spec.md",
-            dry_run["write_confirmation"]["planned"]["spec_storage"]["file_name"],
-        )
-        self.assertEqual([], list(project.iterdir()))
-
-        legacy_noun = "pla" + "n"
-        rejected_legacy_cli = subprocess.run(
-            (
-                sys.executable,
-                "-B",
-                str(SETUP_SCRIPT),
-                "--project-root",
-                str(project),
-                f"--{legacy_noun}-root-kind",
-                "project-relative",
-                f"--{legacy_noun}-root",
-                "docs/plan",
-            ),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
-        self.assertEqual(2, rejected_legacy_cli.returncode)
-        self.assertEqual([], list(project.iterdir()))
-
-        unconfirmed_process = subprocess.run(
-            (*command, "--write"),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
-        self.assertEqual(2, unconfirmed_process.returncode)
-        unconfirmed = json.loads(unconfirmed_process.stdout)
-        self.assertEqual(
-            ("refused", "no_write"),
-            (unconfirmed["status"], unconfirmed["transaction"]),
-        )
-        self.assertEqual([], list(project.iterdir()))
-
-        confirmed_process = subprocess.run(
-            (
-                *command,
-                "--write",
-                "--confirmed-planned-delta-sha256",
-                dry_run["write_confirmation"]["planned_delta_sha256"],
-            ),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
-        self.assertEqual(0, confirmed_process.returncode, confirmed_process.stderr)
-        confirmed = json.loads(confirmed_process.stdout)
-        self.assertEqual(("ok", "committed"), (confirmed["status"], confirmed["transaction"]))
-        self.assertTrue((project / generator.PROJECT_CONFIG).is_file())
+    def test_setup_cli_dry_run_single_step_write_commit_and_sha_guards(self) -> None:
+        for flag in ("--write", "--commit"):
+            with self.subTest(flag=flag):
+                project = self.create_project(flag[2:])
+                command = [*self.setup_cli_command(project), "--manage-agents"]
+                def invoke(*extra):
+                    process = subprocess.run([*command, *extra], capture_output=True, text=True, encoding="utf-8")
+                    return process, json.loads(process.stdout)
+                process, preview = invoke()
+                self.assertEqual(0, process.returncode, process.stderr)
+                self.assertEqual(("ready", "dry_run"), (preview["status"], preview["transaction"]))
+                self.assertEqual("docs/plan", preview["spec_storage"]["root"])
+                self.assertEqual("spec.md", preview["spec_storage"]["file_name"])
+                self.assertEqual([], list(project.iterdir()))
+                process, result = invoke(flag)
+                self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+                self.assertEqual(("ok", "committed"), (result["status"], result["transaction"]))
+                config = project / generator.PROJECT_CONFIG
+                agents = project / "AGENTS.md"
+                before = config.read_bytes(), agents.read_bytes()
+                for guard in ("--expected-agents-sha256", "--expected-project-config-sha256"):
+                    process, result = invoke(flag, guard, "0" * 64)
+                    self.assertEqual(2, process.returncode, process.stderr)
+                    self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
+                    self.assertEqual(before, (config.read_bytes(), agents.read_bytes()))
+                process, repeated = invoke(flag, "--expected-agents-sha256", digest(agents),
+                                           "--expected-project-config-sha256", digest(config))
+                self.assertEqual(0, process.returncode, process.stderr)
+                self.assertEqual("no_changes", repeated["transaction"])
+        legacy = self.create_project("legacy-cli-option")
+        process = subprocess.run([*self.setup_cli_command(legacy), "--plan-root", "docs/plan"],
+                                 capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(2, process.returncode)
+        self.assertEqual([], list(legacy.iterdir()))
 
     def test_setup_cli_accepts_body_assessed_project_skill(self) -> None:
         project = self.root / "project-skill-cli"
@@ -508,16 +425,7 @@ Inspect project state and return a bounded report.
         evidence = self.project_skill_evidence(
             project,
             skill,
-            [{
-                "goal": "Inspect current project state.",
-                "kind": "inspect",
-                "admission": "schedulable",
-                "side_effect": "read_only",
-                "evidence": ["8"],
-                "required_paths": [],
-                "runtime_prerequisites": [],
-                "reason": "The body defines a bounded inspection and report.",
-            }],
+            admission='schedulable', side_effect='read_only', required_paths=[], reason='The body defines a bounded inspection and report.',
             load_policy="on-demand",
         )
         process = subprocess.run(
@@ -554,14 +462,63 @@ Inspect project state and return a bounded report.
         result = json.loads(process.stdout)
         self.assertEqual(("ready", "dry_run"), (result["status"], result["transaction"]))
         self.assertEqual(
-            ["Inspect current project state."],
-            [item["goal"] for item in result["project_skill_candidates"]],
+            ["local-check"],
+            [item["skill"] for item in result["project_skill_candidates"]],
         )
         self.assertFalse((project / generator.PROJECT_CONFIG).exists())
 
+    def test_setup_cli_merges_inline_and_repeated_evidence_files(self) -> None:
+        project = self.root / "evidence-file-cli"
+        evidence = []
+        for name in ("inline-check", "object-check", "array-check"):
+            skill = self.create_project_skill(project, name, "# Check\n\n检查项目并返回报告。\n")
+            evidence.append(self.project_skill_evidence(project, skill, admission='schedulable', side_effect='read_only', required_paths=[], reason='正文规定检查和报告。', load_policy="on-demand"))
+        object_file, array_file = self.root / "单项 证据.json", self.root / "多项 证据.json"
+        object_file.write_text(evidence[1], encoding="utf-8")
+        self.write_json(array_file, [json.loads(evidence[2])], ensure_ascii=False)
+        command = [
+            sys.executable, "-B", str(SETUP_SCRIPT), "--project-root", str(project),
+            "--scm-provider", "none", "--spec-base-kind", "project-relative", "--spec-base", "docs",
+            "--documentation-policy", "disabled", "--skill-root-binding", ".agents/skills::authority",
+            "--assess-project-skills", "--reconcile-skill-loading",
+            "--project-skill-evidence", evidence[0],
+            "--project-skill-evidence-file", str(object_file),
+            "--project-skill-evidence-file", str(array_file),
+        ]
+        for name in ("inline-check", "object-check", "array-check"):
+            command.extend(("--visible-project-skill", name))
+        process = subprocess.run(command, capture_output=True, encoding="utf-8", check=False)
+        self.assertEqual(0, process.returncode, process.stdout + process.stderr)
+        result = json.loads(process.stdout)
+        self.assertEqual("ready", result["status"], result)
+        self.assertEqual(
+            {json.loads(item)["skill"] for item in evidence},
+            {item["skill"] for item in result["project_skill_candidates"]},
+        )
+        self.assertFalse((project / generator.PROJECT_CONFIG).exists())
+
+    def test_setup_cli_refuses_invalid_evidence_files_before_writing(self) -> None:
+        project = self.create_project("invalid-evidence-file-cli")
+        evidence_file = self.root / "bad-evidence.json"
+        cases = (b"[", b"null", b"[{}, 1]", b"\xff", None)
+        for content in cases:
+            with self.subTest(content=content):
+                if content is None:
+                    evidence_file.unlink(missing_ok=True)
+                else:
+                    evidence_file.write_bytes(content)
+                process = subprocess.run(
+                    [sys.executable, "-B", str(SETUP_SCRIPT), "--project-root", str(project),
+                     "--project-skill-evidence-file", str(evidence_file), "--write"],
+                    capture_output=True, encoding="utf-8", check=False,
+                )
+                self.assertEqual(2, process.returncode, process.stderr)
+                result = json.loads(process.stdout)
+                self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
+                self.assertEqual([], list(project.iterdir()))
+
     def test_documentation_policy_is_explicit_and_external_root_is_preserved(self) -> None:
-        project = self.root / "documentation"
-        project.mkdir()
+        project = self.create_project("documentation")
         external = self.root / "missing-iwiki"
 
         missing_policy = generator.run_setup(
@@ -573,7 +530,7 @@ Inspect project state and return a bounded report.
         )
         self.assertEqual("refused", missing_policy["status"])
 
-        configured = self.confirmed_setup(
+        configured = self.apply_setup(
             self.config(
                 project,
                 documentation_policy="required-at-closeout",
@@ -618,17 +575,11 @@ Inspect project state and return a bounded report.
         )
         self.assertEqual(("ready", "dry_run"), (missing["status"], missing["transaction"]))
         self.assertEqual("docs/plan", missing["spec_storage"]["root"])
-        self.assertEqual(
-            "default",
-            missing["write_confirmation"]["sources"]["spec_storage"],
-        )
-        self.assertIsNone(missing["write_confirmation"]["planned"]["roadmap_storage"])
 
-        project = self.root / "spec-storage"
-        project.mkdir()
+        project = self.create_project("spec-storage")
         external_spec = self.root / "iwiki" / "docs"
         (external_spec / "plan").mkdir(parents=True)
-        configured = self.confirmed_setup(
+        configured = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -731,12 +682,11 @@ Inspect project state and return a bounded report.
         self.assertEqual("refused", ignored_legacy_storage["status"])
 
     def test_roadmap_root_is_explicit_preserved_and_independent(self) -> None:
-        project = self.root / "roadmap-storage"
-        project.mkdir()
+        project = self.create_project("roadmap-storage")
         external_roadmap = self.root / "iwiki" / "docs" / "roadmap"
         external_roadmap.mkdir(parents=True)
 
-        configured = self.confirmed_setup(
+        configured = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -782,8 +732,7 @@ Inspect project state and return a bounded report.
 
 
     def test_documentation_root_kind_and_bounds_are_enforced(self) -> None:
-        project = self.root / "documentation-bounds"
-        project.mkdir()
+        project = self.create_project("documentation-bounds")
 
         relative = generator.run_setup(
             self.config(
@@ -827,19 +776,17 @@ Inspect project state and return a bounded report.
         self.assertEqual("refused", missing_authorization["status"])
 
     def test_generated_configuration_keeps_rule_discovery_exclusions(self) -> None:
-        project = self.root / "config-exclusions"
-        project.mkdir()
+        project = self.create_project("config-exclusions")
         (project / "TEAM.md").write_text("# Compatibility pointer\n", encoding="utf-8")
         config = self.config(project, ignored_rule_candidates=("TEAM.md",))
-        self.assertEqual("committed", self.confirmed_setup(config)["transaction"])
+        self.assertEqual("committed", self.apply_setup(config)["transaction"])
         stored = json.loads((project / generator.PROJECT_CONFIG).read_bytes())
         self.assertEqual(["TEAM.md"], stored["ignored_rule_candidates"])
         self.assertEqual([], generator.run_setup(self.config(project))["changed_files"])
 
     def test_missing_json_with_current_managed_entry_is_not_reinitialized(self) -> None:
-        project = self.root / "missing-configuration"
-        project.mkdir()
-        self.confirmed_setup(self.config(project))
+        project = self.create_project("missing-configuration")
+        self.apply_setup(self.config(project))
         target = project / generator.PROJECT_CONFIG
         target.unlink()
         dry = generator.run_setup(self.config(project))
@@ -865,8 +812,7 @@ Inspect project state and return a bounded report.
             ("../escape.md", str((self.root / "absolute.md").resolve()))
         ):
             with self.subTest(path=unsafe_path):
-                project = self.root / f"unsafe-{index}"
-                project.mkdir()
+                project = self.create_project(f"unsafe-{index}")
                 result = generator.run_setup(
                     self.config(project, legacy_workflow_rule_path=unsafe_path),
                     write=True,
@@ -928,10 +874,13 @@ Inspect project state and return a bounded report.
                     "## Human-authored note\nKeep this exact text.\n",
                     encoding="utf-8",
                 )
-                state.write_text(json.dumps({
-                    "generator": "sacha-orchestra:setup-project", "schemaVersion": 1,
-                    "ignoredRuleCandidates": ["TEAM.md"],
-                }), encoding="utf-8")
+                self.write_json(
+                    state,
+                    {
+                        "generator": "sacha-orchestra:setup-project", "schemaVersion": 1,
+                        "ignoredRuleCandidates": ["TEAM.md"],
+                    },
+                )
                 start, end = generator.LEGACY_AGENTS_MARKERS
                 before = b"# Local rules\r\n[Legacy notes](handbook/old-integration.md)\r\n"
                 after = b"\r\nKeep this suffix.\r\n"
@@ -952,7 +901,7 @@ Inspect project state and return a bounded report.
                 denied = generator.run_setup(generator.SetupConfig(project_root=project))
                 self.assertIn("--migrate-legacy", denied["conflicts"][0])
                 self.assertFalse((project / generator.PROJECT_CONFIG).exists())
-                result = self.confirmed_setup(config)
+                result = self.apply_setup(config)
                 self.assertEqual("committed", result["transaction"], result["conflicts"])
                 stored = json.loads((project / generator.PROJECT_CONFIG).read_bytes())
                 self.assertEqual(2, stored["schema_version"])
@@ -995,7 +944,7 @@ Inspect project state and return a bounded report.
             if index == 1:
                 legacy.write_bytes(original + b"Concurrent human note\n")
 
-        result = self.confirmed_setup(
+        result = self.apply_setup(
             generator.SetupConfig(project_root=project, migrate_legacy=True, manage_agents=True),
             _test_hooks={"before_replace": modify_source},
         )
@@ -1005,8 +954,7 @@ Inspect project state and return a bounded report.
         self.assertEqual(original + b"Concurrent human note\n", legacy.read_bytes())
 
     def test_refuses_invalid_or_orphaned_workflow_state(self) -> None:
-        project = self.root / "invalid-workflow-state"
-        project.mkdir()
+        project = self.create_project("invalid-workflow-state")
         source = project / "docs" / "workflow-rule.md"
         source.parent.mkdir()
         source.write_text("<!-- Generator: sacha-orchestra:setup-project -->\n<!-- Schema Version: 4 -->\n- Spec：`docs/plan`\n- 项目文档：`disabled`\n", encoding="utf-8")
@@ -1020,29 +968,26 @@ Inspect project state and return a bounded report.
         orphan = self.root / "orphaned-workflow-state"
         orphan_state = orphan / "docs" / "workflow-rule.state.json"
         orphan_state.parent.mkdir(parents=True)
-        orphan_state.write_text(
-            json.dumps(
-                {
-                    "generator": "sacha-orchestra:setup-project",
-                    "schemaVersion": 1,
-                    "ignoredRuleCandidates": [],
-                }
-            ),
-            encoding="utf-8",
+        self.write_json(
+            orphan_state,
+            {
+                "generator": "sacha-orchestra:setup-project",
+                "schemaVersion": 1,
+                "ignoredRuleCandidates": [],
+            },
         )
         orphaned = generator.run_setup(self.config(orphan, migrate_legacy=True))
         self.assertEqual("refused", orphaned["status"])
         self.assertEqual("no_write", orphaned["transaction"])
 
     def test_rolls_back_when_second_target_write_fails(self) -> None:
-        project = self.root / "rollback"
-        project.mkdir()
+        project = self.create_project("rollback")
 
         def fail_second(index, _relative, _prepared):
             if index == 1:
                 raise OSError("injected second replacement failure")
 
-        result = self.confirmed_setup(
+        result = self.apply_setup(
             self.config(project),
             _test_hooks={"before_replace": fail_second},
         )

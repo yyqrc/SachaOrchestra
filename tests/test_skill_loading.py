@@ -30,11 +30,7 @@ class SkillLoadingTests(ProjectTestCase):
         )
         skill.write_text(original, encoding="utf-8")
         def current_config():
-            evidence = self.project_skill_evidence(project, skill, [{
-                "goal": "Read project data.", "kind": "inspect", "admission": "schedulable",
-                "side_effect": "read_only", "evidence": ["10"], "required_paths": [],
-                "runtime_prerequisites": [], "reason": "The body defines a read-only result.",
-            }], load_policy="on-demand")
+            evidence = self.project_skill_evidence(project, skill, admission='schedulable', side_effect='read_only', required_paths=[], reason='The body defines a read-only result.', load_policy="on-demand")
             return self.config(
                 project, manage_agents=False, skill_root_bindings=(".agents/skills::authority",),
                 assess_project_skills=True, visible_project_skills=("inspect-data",),
@@ -291,7 +287,7 @@ class SkillLoadingTests(ProjectTestCase):
             "old-plugin:legacy-review::review-only",
             "old-plugin:extra::on-demand",
         )
-        first = self.confirmed_setup(
+        first = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -320,31 +316,12 @@ class SkillLoadingTests(ProjectTestCase):
         )
         before_update = workflow.read_bytes()
         update_preview = generator.run_setup(updated_config)
-        self.assertEqual(
-            {
-                "spec_storage": "existing-binding",
-                "roadmap_storage": "unconfigured",
-                "documentation": "existing-binding",
-            },
-            update_preview["write_confirmation"]["sources"],
-        )
-        self.assertEqual(
-            "docs/plan",
-            update_preview["write_confirmation"]["current"]["spec_storage"]["root"],
-        )
-        unconfirmed = generator.run_setup(updated_config, write=True)
-        self.assertEqual(
-            ("refused", "no_write"),
-            (unconfirmed["status"], unconfirmed["transaction"]),
-        )
+        self.assertEqual("ready", update_preview["status"], update_preview["conflicts"])
         self.assertEqual(before_update, workflow.read_bytes())
 
         updated = generator.run_setup(
             updated_config,
             write=True,
-            confirmed_planned_delta_sha256=update_preview["write_confirmation"][
-                "planned_delta_sha256"
-            ],
         )
         content = workflow.read_text(encoding="utf-8")
         self.assertEqual("committed", updated["transaction"])
@@ -457,8 +434,7 @@ class SkillLoadingTests(ProjectTestCase):
 
 
     def test_skill_loading_requires_explicit_policy(self) -> None:
-        project = self.root / "policy-required"
-        project.mkdir()
+        project = self.create_project("policy-required")
 
         result = generator.run_setup(
             self.config(
@@ -516,93 +492,34 @@ Read dependency boundaries and report structural risks without writing files.
         )
         self.assertEqual("refused", guessed["status"])
 
-    def test_project_skill_body_can_admit_multiple_units_with_one_policy(self) -> None:
-        project = self.root / "project-skill-composite"
-        (project / "tools").mkdir(parents=True)
-        (project / "tools" / "static.py").write_text("# static\n", encoding="utf-8")
-        (project / "tools" / "remote.py").write_text("# remote\n", encoding="utf-8")
-        skill = self.create_project_skill(
-            project,
-            "renderdoc-rdc-analysis",
-            """
-# RenderDoc analysis
 
-## Static capture analysis
-Run `tools/static.py` and return a structured capture report.
-
-## Android remote replay
-Run `tools/remote.py` against an explicitly selected device.
-""",
-        )
+    def test_skill_level_evidence_uses_one_side_effect_and_one_policy(self) -> None:
+        project = self.create_project("project-skill-flat")
+        tools = project / "tools"
+        tools.mkdir()
+        for name in ("static.py", "remote.py"):
+            (tools / name).write_text("# fixture\n", encoding="utf-8")
+        skill = self.create_project_skill(project, "capture-analysis",
+                                          "# Analysis\n\nUse tools/static.py and tools/remote.py.\n")
         evidence = self.project_skill_evidence(
-            project,
-            skill,
-            [
-                {
-                    "goal": "Analyze an RDC capture without changing runtime state.",
-                    "kind": "inspect",
-                    "admission": "schedulable",
-                    "side_effect": "read_only",
-                    "evidence": ["8-9"],
-                    "required_paths": ["tools/static.py"],
-                    "runtime_prerequisites": [],
-                    "reason": "The body defines a bounded static analysis workflow and output.",
-                },
-                {
-                    "goal": "Replay a capture on an explicitly selected Android device.",
-                    "kind": "operate",
-                    "admission": "schedulable",
-                    "side_effect": "runtime_state",
-                    "evidence": ["11-12"],
-                    "required_paths": ["tools/remote.py"],
-                    "runtime_prerequisites": ["selected Android device"],
-                    "reason": "The body defines a separate remote replay workflow.",
-                },
-            ],
-            load_policy="on-demand",
+            project, skill, side_effect="runtime_state",
+            required_paths=["tools/static.py", "tools/remote.py"], load_policy="on-demand",
         )
-        config = self.config(
-            project,
-            manage_agents=False,
-            skill_root_bindings=(".agents/skills::authority",),
-            assess_project_skills=True,
-            visible_project_skills=("renderdoc-rdc-analysis",),
-            project_skill_evidence=(evidence,),
-            reconcile_skill_loading=True,
-        )
-
+        config = self.config(project, manage_agents=False,
+                             skill_root_bindings=(".agents/skills::authority",),
+                             assess_project_skills=True, visible_project_skills=("capture-analysis",),
+                             project_skill_evidence=(evidence,), reconcile_skill_loading=True)
         preview = generator.run_setup(config)
-
         self.assertEqual("ready", preview["status"], preview["conflicts"])
         self.assertEqual([], preview["unassessed_project_skills"])
         self.assertEqual([], preview["skill_policy_decisions_required"])
-        self.assertEqual(
-            [
-                "Analyze an RDC capture without changing runtime state.",
-                "Replay a capture on an explicitly selected Android device.",
-            ],
-            [
-                item["goal"]
-                for item in preview["project_skill_candidates"]
-            ],
-        )
-        self.assertEqual(
-            [
-                {"skill": "renderdoc-rdc-analysis", "after": {
-                    "skill": "renderdoc-rdc-analysis",
-                    "load_policy": "on-demand",
-                }},
-            ],
-            preview["skill_loading_reconciliation"]["add"],
-        )
-
-        written = self.confirmed_setup(config)
-        workflow = (project / generator.PROJECT_CONFIG).read_text(encoding="utf-8")
+        candidate, = preview["project_skill_candidates"]
+        self.assertEqual(("capture-analysis", "runtime_state"), (candidate["skill"], candidate["side_effect"]))
+        self.assertEqual(["tools/static.py", "tools/remote.py"], candidate["required_paths"])
+        written = self.apply_setup(config)
         self.assertEqual("committed", written["transaction"])
-        self.assertEqual(
-            [{"skill": "renderdoc-rdc-analysis", "load_policy": "on-demand"}],
-            list(json.loads(workflow)["skill_loadings"]),
-        )
+        stored = json.loads((project / generator.PROJECT_CONFIG).read_bytes())
+        self.assertEqual([{"skill": "capture-analysis", "load_policy": "on-demand"}], stored["skill_loadings"])
 
     def test_project_skill_policy_and_runtime_visibility_are_gates(self) -> None:
         project = self.root / "project-skill-gates"
@@ -615,17 +532,8 @@ Run `tools/remote.py` against an explicitly selected device.
 Run the project wrapper and report compile and link results.
 """,
         )
-        unit = {
-            "goal": "Build the current project through its wrapper.",
-            "kind": "build",
-            "admission": "schedulable",
-            "side_effect": "project_generated_state",
-            "evidence": ["8"],
-            "required_paths": [],
-            "runtime_prerequisites": [],
-            "reason": "The body defines an executable build goal.",
-        }
-        evidence = self.project_skill_evidence(project, skill, [unit])
+        fields = {'admission': 'schedulable', 'side_effect': 'project_generated_state', 'required_paths': [], 'reason': 'The body defines an executable build goal.'}
+        evidence = self.project_skill_evidence(project, skill, **fields)
         common = {
             "manage_agents": False,
             "skill_root_bindings": (".agents/skills::authority",),
@@ -649,7 +557,7 @@ Run the project wrapper and report compile and link results.
             [{
                 "skill": "local-build",
                 "description": "Project-local test Skill.",
-                "side_effects": ["project_generated_state"],
+                "side_effect": "project_generated_state",
             }],
             undecided["skill_policy_decisions_required"],
         )
@@ -658,16 +566,7 @@ Run the project wrapper and report compile and link results.
         unavailable_evidence = self.project_skill_evidence(
             project,
             skill,
-            [{
-                "goal": "Build the current project through its wrapper.",
-                "kind": "build",
-                "admission": "unavailable",
-                "side_effect": "project_generated_state",
-                "evidence": ["8"],
-                "required_paths": ["tools/missing-build-wrapper.py"],
-                "runtime_prerequisites": [],
-                "reason": "The body goal exists, but its required static entrypoint is absent.",
-            }],
+            admission='unavailable', side_effect='project_generated_state', required_paths=['tools/missing-build-wrapper.py'], reason='The body goal exists, but its required static entrypoint is absent.',
         )
         unavailable = generator.run_setup(
             self.config(
@@ -683,74 +582,67 @@ Run the project wrapper and report compile and link results.
         self.assertEqual([], unavailable["project_skill_candidates"])
         self.assertEqual(
             ["tools/missing-build-wrapper.py"],
-            unavailable["project_skill_assessments"][0]["units"][0][
-                "missing_required_paths"
-            ],
+            unavailable["project_skill_assessments"][0]["required_paths"],
         )
 
-    def test_project_skill_evidence_must_match_body_and_required_paths(self) -> None:
-        project = self.root / "project-skill-evidence"
-        skill = self.create_project_skill(
-            project,
-            "local-verify",
-            """
-# Local verify
 
-Run `tools/verify.py` and return its pass/fail evidence.
-""",
-        )
-        unit = {
-            "goal": "Verify the current project through its local entrypoint.",
-            "kind": "verify",
-            "admission": "schedulable",
-            "side_effect": "read_only",
-            "evidence": ["8"],
-            "required_paths": [],
-            "runtime_prerequisites": [],
-            "reason": "The body defines a bounded verification goal and output.",
-        }
-        stale = self.project_skill_evidence(
-            project,
-            skill,
-            [unit],
-            skill_sha256="0" * 64,
-            load_policy="on-demand",
-        )
-        frontmatter = self.project_skill_evidence(
-            project,
-            skill,
-            [{**unit, "evidence": ["2"]}],
-            load_policy="on-demand",
-        )
-        missing_path = self.project_skill_evidence(
-            project,
-            skill,
-            [{**unit, "required_paths": ["tools/verify.py"]}],
-            load_policy="on-demand",
-        )
-        common = {
-            "manage_agents": False,
-            "skill_root_bindings": (".agents/skills::authority",),
-            "assess_project_skills": True,
-            "visible_project_skills": ("local-verify",),
-            "reconcile_skill_loading": True,
-        }
-
-        for label, evidence in (
-            ("stale", stale),
-            ("frontmatter", frontmatter),
-            ("missing-path", missing_path),
-        ):
-            with self.subTest(label=label):
-                result = generator.run_setup(
-                    self.config(
-                        project,
-                        **common,
-                        project_skill_evidence=(evidence,),
-                    )
-                )
-                self.assertEqual("refused", result["status"])
+    def test_flat_evidence_hash_identity_fields_and_paths_are_guarded(self) -> None:
+        project = self.create_project("project-skill-evidence")
+        skill = self.create_project_skill(project, "local-verify", "# Verify")
+        valid = json.loads(self.project_skill_evidence(project, skill, load_policy="on-demand"))
+        common = dict(manage_agents=False, skill_root_bindings=(".agents/skills::authority",),
+                      assess_project_skills=True, visible_project_skills=("local-verify",),
+                      reconcile_skill_loading=True)
+        invalid = [
+            {**valid, "skill_sha256": "0" * 64}, {**valid, "skill": "wrong-name"},
+            {**valid, "skill": "plugin:local-verify"}, {**valid, "admission": "unknown"},
+            {**valid, "side_effect": "unknown"}, {**valid, "reason": ""},
+            {**valid, "reason": None}, {**valid, "load_policy": None}, {**valid, "extra": True},
+            *({**valid, "required_paths": value} for value in (
+                ["tools/missing.py"], ["../escape.py"], ["C:/outside.py"], "not-an-array", [12])),
+            *({key: value for key, value in valid.items() if key != missing}
+              for missing in ("skill", "skill_path", "skill_sha256", "admission", "side_effect")),
+        ]
+        for evidence in invalid:
+            with self.subTest(evidence=evidence):
+                result = generator.run_setup(self.config(
+                    project, **common, project_skill_evidence=(json.dumps(evidence),)), write=True)
+                self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
                 self.assertEqual([], result["project_skill_candidates"])
+                self.assertEqual([skill.relative_to(project).as_posix()], result["unassessed_project_skills"])
+                self.assertFalse((project / generator.PROJECT_CONFIG).exists())
+        for admission in ("support_only", "unavailable"):
+            evidence = {**valid, "admission": admission}
+            result = generator.run_setup(self.config(project, **common, project_skill_evidence=(json.dumps(evidence),)))
+            self.assertEqual("refused", result["status"])
+            del evidence["load_policy"]
+            result = generator.run_setup(self.config(project, **common, project_skill_evidence=(json.dumps(evidence),)))
+            self.assertEqual("ready", result["status"], result["conflicts"])
+            self.assertEqual([], result["project_skill_candidates"])
+        ready = generator.run_setup(self.config(project, **common, project_skill_evidence=(json.dumps(valid),)))
+        self.assertEqual("ready", ready["status"], ready["conflicts"])
+        self.assertEqual([], ready["project_skill_candidates"][0]["required_paths"])
+
+    def test_evidence_files_preserve_body_hash_and_duplicate_checks(self) -> None:
+        project = self.root / "file-evidence-checks"
+        skill = self.create_project_skill(project, "local-check", "# Check\n\nInspect and report.\n")
+        evidence = json.loads(self.project_skill_evidence(project, skill, admission='schedulable', side_effect='read_only', required_paths=[], reason='The body defines inspection and a report.', load_policy="on-demand"))
+        path = self.root / "evidence.json"
+        for payload, expected in (
+            (evidence, "ready"), ([evidence], "ready"),
+            ({**evidence, "skill_sha256": "0" * 64}, "refused"),
+            ([evidence, evidence], "refused"),
+        ):
+            with self.subTest(payload=payload):
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                loaded = generator._read_project_skill_evidence_files([path])
+                result = generator.run_setup(self.config(
+                    project, manage_agents=False, skill_root_bindings=(".agents/skills::authority",),
+                    assess_project_skills=True, visible_project_skills=("local-check",),
+                    reconcile_skill_loading=True, project_skill_evidence=loaded,
+                ))
+                self.assertEqual(expected, result["status"], result["conflicts"])
+                self.assertFalse((project / generator.PROJECT_CONFIG).exists())
 
     def test_support_only_project_skill_is_assessed_without_mapping(self) -> None:
         project = self.root / "project-skill-support"
@@ -766,16 +658,7 @@ Format evidence for another workflow; this is not a standalone execution goal.
         evidence = self.project_skill_evidence(
             project,
             skill,
-            [{
-                "goal": "Format supporting handoff context.",
-                "kind": "coordinate",
-                "admission": "support_only",
-                "side_effect": "read_only",
-                "evidence": ["8"],
-                "required_paths": [],
-                "runtime_prerequisites": [],
-                "reason": "The body explicitly describes a helper, not a schedulable goal.",
-            }],
+            admission='support_only', side_effect='read_only', required_paths=[], reason='The body explicitly describes a helper, not a schedulable goal.',
         )
 
         result = generator.run_setup(

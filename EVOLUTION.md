@@ -4,12 +4,14 @@
 
 ## 当前版本线
 
-- 当前发布版本：`1.2.0`。发布身份以 annotated tag `v1.2.0` 及远端核对结果为准。
-- 当前源码版本：`1.2.0`。
-- 2.0 待发布范围（第 1 步）：Antigravity 暂停原生子代理派发，普通调查、规划、实施和自检由主会话推进。单插件保留 13 个公开技能，显式入口分别使用两宿主的调用策略。反馈入口改名为 `sacha-feedback`。Manager、标记完成和存档、项目文档移入内部流程，用户仍可用 `using-sacha` 直达明确的收尾或文档请求。
-- 2.0 待发布范围（第 2 步）：发布规则由两份共享 Core 与各角色、内部流程共同承担。Antigravity 的跨模型探索与独立评审自动优先选用获准的本机 Codex，其次本机 CBC，独立顶层会话按适配器参与评审。旧项目的受管入口若仍指向已退役的交互文件，从当前 `using-sacha` 导航进入，后续获授权的 setup 可刷新入口。
-- 2.0 待发布范围与兼容边界（第 3 步）：项目接入改用唯一的 `.sacha/project.json`（JSON schema 2）。由 [setup-project](plugins/sacha-orchestra/skills/setup-project/SKILL.md#迁移-1x-项目) 显式迁移受管 Markdown v3/v4 和旧状态文件。旧文件原样保留。Markdown v2 不支持迁移。文档生成沿用原子写入、并发替换保护和原有写入授权。
-- 本版范围（`1.2.0`）：转为 Codex + Antigravity（反重力）双优先，保留开放标准与 Codex 两份部署清单，统一入口、触发与导航。Codex 受管代理仅保留研究、实施和评审三类能力模板，由适配器逐次选模。CBC 移除内部模型和 npm 包路径硬编码，支持通用 Windows shim 和发布目录外的本机覆盖。两个项目生成器共享模板加载、路径校验与接入规则解析，修复子目录查找 Git 标记、围栏代码中的注释被误拒及发布校验漏检。核心合同合并重复规则，保留独立安装所需的表达引导并补充开发侧治理约束。
+- 当前发布版本：`2.0.0`。发布身份以 annotated tag `v2.0.0` 及远端核对结果为准。
+- 当前源码版本：`2.0.0`。
+- 本版范围（`2.0.0`）：
+  - 入口与双宿主边界：Antigravity 暂停原生子代理派发，普通调查、规划、实施和自检由主会话推进；单插件保留 13 个公开技能，显式入口分别使用两宿主的调用策略；反馈入口改名为 `sacha-feedback`；`manager`、`closeout`、`document-project` 移入 `internal/*/WORKFLOW.md`，用户仍可用 `using-sacha` 直达。
+  - 核心规则与适配器：发布规则由两份共享 Core、5 张主/角色卡按需跳读提示与各内部流程共同承担；`adapters/codex/external-agents.md` 并入 `adapters/codex/runtime-adapter.md` 第 3.2 节，清除正文散落模型代号并统一 Gemini `config_options` 选型；Antigravity 跨模型探索与独立评审自动优先选用获准的本机 Codex，其次本机 CBC，独立顶层会话按适配器参与评审。
+  - 接入、文档与工程校验：项目接入改用唯一的 `.sacha/project.json`（JSON schema 2），`setup-project` 拆分为职责模块并简化为扁平 Skill 级证据与单步 `--write`/`--commit` 写入（仍保留 `--migrate-legacy` 从 1.x v3/v4 迁移）；`setup-agents.py` 复用 `project_integration.change_file()` 并更新 2.0 代理合同模板；`generate_project_document.py` 修复围栏代码注释/内部引用误杀与章节摘要；`validate_skill.py` 补全 `agents/openai.yaml` 校验与双宿主同步检查；`acp_common.find_program()` 与 shim 解析统一服务于 `codex_exec`、`cbc_acp` 与 `scripts/release.py`；仓库移除 `backups/global-codex/2026-09-05/global-codex.zip` 追踪并显式规范 LF 行尾。
+- `2.0.0` 成熟度基线：源码全量 `unittest` **220 项通过**（含 `tests/test_cli_contracts.py` 11 项 `python -I` 隔离进程/PATH-shim/Windows `JobObject` 回收与本机 CLI `--help` 契约冒烟测试）、17 个技能 `validate_skill.py` 全部通过、287 个本地链接与 155 个锚点引用核对通过，且经过 Wave 1–4 Codex + Antigravity 双边共识 `Accepted`。此基线不自动证明安装后新会话发现或外部业务工程实际迁移结果。
+- 前序基线范围（`1.2.0`）：转为 Codex + Antigravity（反重力）双优先，保留开放标准与 Codex 两份部署清单，统一入口、触发与导航。Codex 受管代理仅保留研究、实施和评审三类能力模板，由适配器逐次选模。CBC 移除内部模型和 npm 包路径硬编码，支持通用 Windows shim 和发布目录外的本机覆盖。两个项目生成器共享模板加载、路径校验与接入规则解析，修复子目录查找 Git 标记、围栏代码中的注释被误拒及发布校验漏检。核心合同合并重复规则，保留独立安装所需的表达引导并补充开发侧治理约束。
 - 当前 breaking boundary：移除 Claude Code 适配与市场入口，以及 DeepSeek Harness（DSH）适配、配套包和配套测试。原使用方需改用 Codex 或 Antigravity。DSH 的 `backups/dsh/` 本机备份排除依赖安装，位于发布范围外且由 Git 忽略。Antigravity 的任务迁移与反馈按适配器处理无法向既有顶层独立会话追加消息的限制。
   - **Codex 代理。** 移除两个内部 DeepSeek 固定模型模板，既有 DeepSeek 安装文件停止管理并保留。实施代理从 `sacha-executer.toml`（`sacha_executer`）迁到 `sacha-executor.toml`（`sacha_executor`）。后续获授权的 setup 先写入并核对新配置，再清理归属标记和旧身份均匹配的旧文件。冲突时保留原文件，派发仍以当前会话发现的类型为准。
   - **CBC。** 新会话须提供 `--model`、`SACHA_CBC_MODEL` 或用户级 `CODEX_HOME/sacha-cbc.json` 中的默认模型。续接默认沿用回执确认型号。自定义入口可通过发布目录外的本机配置指定。

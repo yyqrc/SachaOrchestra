@@ -94,17 +94,9 @@ class ProjectTestCase(unittest.TestCase):
         values.update(overrides)
         return generator.SetupConfig(**values)
 
-    def confirmed_setup(self, config, **kwargs):
-        dry_run = generator.run_setup(config)
-        self.assertEqual("ready", dry_run["status"], dry_run["conflicts"])
-        return generator.run_setup(
-            config,
-            write=True,
-            confirmed_planned_delta_sha256=dry_run["write_confirmation"][
-                "planned_delta_sha256"
-            ],
-            **kwargs,
-        )
+
+    def apply_setup(self, config, **kwargs):
+        return generator.run_setup(config, write=True, **kwargs)
 
     @staticmethod
     def create_project_skill(
@@ -132,27 +124,24 @@ class ProjectTestCase(unittest.TestCase):
         )
         return skill
 
+
     @staticmethod
     def project_skill_evidence(
-        project: Path,
-        skill: Path,
-        units: list[dict[str, object]],
-        *,
-        skill_sha256: str | None = None,
-        load_policy: str | None = None,
+        project: Path, skill: Path, *, admission="schedulable", side_effect="read_only",
+        required_paths=None, reason=None, skill_sha256=None, load_policy=None,
     ) -> str:
         value = {
-            "skill": skill.parent.name,
-            "skill_path": skill.relative_to(project).as_posix(),
+            "skill": skill.parent.name, "skill_path": skill.relative_to(project).as_posix(),
             "skill_sha256": skill_sha256 or digest(skill),
-            "units": units,
+            "admission": admission, "side_effect": side_effect,
         }
+        if required_paths is not None:
+            value["required_paths"] = required_paths
+        if reason is not None:
+            value["reason"] = reason
         if load_policy is not None:
             value["load_policy"] = load_policy
-        return json.dumps(
-            value,
-            ensure_ascii=False,
-        )
+        return json.dumps(value, ensure_ascii=False)
 
     @staticmethod
     def document_input(**overrides):
@@ -251,7 +240,7 @@ class ProjectTestCase(unittest.TestCase):
         project.mkdir()
         roadmap_root = project / "docs" / "roadmap"
         roadmap_root.mkdir(parents=True)
-        self.confirmed_setup(
+        self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -278,7 +267,7 @@ class ProjectTestCase(unittest.TestCase):
             document_root = Path(documentation_root)
         document_root.mkdir(parents=True, exist_ok=True)
         (document_root / "changes").mkdir(exist_ok=True)
-        result = self.confirmed_setup(
+        result = self.apply_setup(
             self.config(
                 project,
                 manage_agents=False,
@@ -290,3 +279,32 @@ class ProjectTestCase(unittest.TestCase):
         )
         self.assertEqual("committed", result["transaction"])
         return project, document_root
+
+    def create_project(self, name: str) -> Path:
+        project = self.root / name
+        project.mkdir()
+        return project
+
+    @staticmethod
+    def write_json(path: Path, value, **kwargs):
+        return path.write_text(json.dumps(value, **kwargs), encoding="utf-8")
+
+    def template_catalog(self, profiles):
+        return {
+            "schema_version": 1,
+            "selection": {
+                "strategy": "manifest-ranked",
+                "read_templates_before_selection": False,
+                "tie_policy": "ask-human",
+                "allow_profile_merge": False,
+                "allow_ad_hoc_profile": False,
+            },
+            "generation_policy": self.documentation_generation_policy(),
+            "profiles": profiles,
+        }
+
+    @staticmethod
+    def setup_cli_command(project: Path):
+        return [sys.executable, "-B", str(SETUP_SCRIPT), "--project-root", str(project),
+                "--scm-provider", "none", "--spec-base-kind", "project-relative",
+                "--spec-base", "docs", "--documentation-policy", "disabled"]

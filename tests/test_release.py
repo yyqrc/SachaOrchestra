@@ -80,13 +80,15 @@ class ReleaseScriptTests(unittest.TestCase):
             "codex.cmd": r"C:\Tools\codex.cmd",
             "codex.exe": r"C:\Tools\codex.exe",
         }
-        with mock.patch.object(release.sys, "platform", "win32"), mock.patch.object(
-            release.shutil, "which", side_effect=paths.get
+        lookup = mock.Mock(return_value=paths["codex.cmd"])
+        with mock.patch.object(release.sys, "platform", "win32"), mock.patch.dict(
+            release.sys.modules, {"acp_common": mock.Mock(find_program=lookup)}
         ):
             self.assertEqual(release.codex_cli(), paths["codex.cmd"])
+            lookup.assert_called_once_with("codex.cmd", "codex.exe")
 
     def test_codex_cli_missing_is_reported(self) -> None:
-        with mock.patch.object(release.shutil, "which", return_value=None), self.assertRaises(
+        with mock.patch.dict(release.sys.modules, {"acp_common": mock.Mock(find_program=lambda *names: None)}), self.assertRaises(
             release.ReleaseError
         ):
             release.codex_cli()
@@ -234,6 +236,56 @@ class ReleaseScriptTests(unittest.TestCase):
                     else:
                         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                         self.assertIn(expected_error, result.stdout)
+
+    def test_skill_validator_checks_openai_yaml_and_bidirectional_policy(self) -> None:
+        interface = "interface:\n  display_name: Example\n  short_description: A useful skill\n"
+        opt_out = "policy:\n  allow_implicit_invocation: false\n"
+        cases = (
+            (False, interface, None),
+            (False, interface + "policy: {}\n", None),
+            (False, interface + "policy:\n  allow_implicit_invocation: true\n", None),
+            (True, interface + opt_out, None),
+            (False, "[]\n", "root must be a mapping"),
+            (False, "{}\n", "interface must be a mapping"),
+            (False, "interface: []\n", "interface must be a mapping"),
+            (False, "interface:\n  short_description: Example\n", "interface.display_name"),
+            (False, interface.replace("Example", "'  '"), "interface.display_name"),
+            (False, interface.replace("Example", "42"), "interface.display_name"),
+            (False, "interface:\n  display_name: Example\n", "interface.short_description"),
+            (False, interface.replace("A useful skill", "''"), "interface.short_description"),
+            (False, interface.replace("A useful skill", "false"), "interface.short_description"),
+            (False, interface + "policy: null\n", "policy must be a mapping"),
+            (False, interface + "policy: []\n", "policy must be a mapping"),
+            (False, interface + opt_out.replace("false", "'false'"), "must be a boolean"),
+            (False, interface + opt_out.replace("false", "0"), "must be a boolean"),
+            (True, interface, "must agree"),
+            (True, interface + "policy: {}\n", "must agree"),
+            (True, interface + opt_out.replace("false", "true"), "must agree"),
+            (False, interface + opt_out, "must agree"),
+            (False, interface + interface, "duplicate YAML keys"),
+            (False, interface.replace("  display_name:", "  display_name: Earlier\n  display_name:"), "duplicate YAML keys"),
+            (True, interface + opt_out + "  allow_implicit_invocation: false\n", "duplicate YAML keys"),
+            (False, interface + "extra: !!python/object:builtins.object {}\n", "could not determine a constructor"),
+            (False, "interface: [\n", "expected"),
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            skill = Path(temp) / "example"
+            (skill / "agents").mkdir(parents=True)
+            for disabled, metadata, error in cases:
+                with self.subTest(disabled=disabled, metadata=metadata):
+                    (skill / "SKILL.md").write_text(
+                        "---\nname: example\ndescription: Example\n"
+                        + ("disable-model-invocation: true\n" if disabled else "")
+                        + "---\n# Instructions\n", encoding="utf-8",
+                    )
+                    (skill / "agents/openai.yaml").write_text(metadata, encoding="utf-8")
+                    result = subprocess.run(
+                        [release.sys.executable, "-B", str(SCRIPT.with_name("validate_skill.py")), str(skill)],
+                        capture_output=True, encoding="utf-8", check=False,
+                    )
+                    self.assertEqual(0 if error is None else 1, result.returncode, result.stdout + result.stderr)
+                    if error is not None:
+                        self.assertIn(error, result.stdout)
 
     def test_deployment_metadata_change_only_runs_release_coherence(self) -> None:
         for path in (
@@ -391,6 +443,18 @@ class ReleaseScriptTests(unittest.TestCase):
                 )
                 self.assertEqual(unittest_modules(commands), expected)
 
+    def test_setup_project_modules_select_both_setup_and_skill_loading_tests(self) -> None:
+        for name in (
+            "generate_project_integration.py", "integration_config.py", "integration_discovery.py",
+            "skill_assessment.py", "agents_block.py", "resolve_provider_queries.py",
+        ):
+            with self.subTest(module=name):
+                path = "plugins/sacha-orchestra/skills/setup-project/scripts/" + name
+                self.assertEqual(
+                    ["tests.test_setup_project", "tests.test_skill_loading"],
+                    release.narrow_test_modules([path], set()),
+                )
+
     def test_codex_external_acp_helpers_have_release_tests(self) -> None:
         adapter = SCRIPT.parents[1] / "plugins" / "sacha-orchestra" / "adapters" / "codex"
         self.assertTrue((adapter / "runtime-adapter.md").is_file())
@@ -401,14 +465,14 @@ class ReleaseScriptTests(unittest.TestCase):
         ]
         self.assertEqual(sorted(executable_helpers), ["scripts/agy_acp.py"])
         helper = "plugins/sacha-orchestra/adapters/codex/scripts/agy_acp.py"
-        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_agy_acp"])
+        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_agy_acp", "tests.test_cli_contracts"])
         helper = "plugins/sacha-orchestra/scripts/acp_common.py"
         self.assertEqual(
             release.narrow_test_modules([helper], set()),
-            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_codex_exec", "tests.test_codex_queue"],
+            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_cli_contracts", "tests.test_codex_exec", "tests.test_codex_queue"],
         )
         helper = "plugins/sacha-orchestra/scripts/cbc_acp.py"
-        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cbc_acp"])
+        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cbc_acp", "tests.test_cli_contracts"])
         path = "plugins/sacha-orchestra/adapters/codex/runtime-adapter.md"
         commands = release.validation_commands(
             "0.1.0", [path], deltas={path: ("before\n", "after\n")}
@@ -421,12 +485,12 @@ class ReleaseScriptTests(unittest.TestCase):
         self.assertTrue(helper.is_file())
         path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py"
         self.assertEqual(
-            release.narrow_test_modules([path], set()), ["tests.test_codex_exec", "tests.test_codex_queue"],
+            release.narrow_test_modules([path], set()), ["tests.test_cli_contracts", "tests.test_codex_exec", "tests.test_codex_queue"],
         )
         helper = adapter / "scripts" / "codex_queue.py"
         self.assertTrue(helper.is_file())
         path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_queue.py"
-        self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_codex_queue"])
+        self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_cli_contracts", "tests.test_codex_queue"])
 
     def test_shared_project_test_support_selects_both_consumers(self) -> None:
         path = "tests/project_test_support.py"
@@ -437,7 +501,7 @@ class ReleaseScriptTests(unittest.TestCase):
         )
         self.assertEqual(
             unittest_modules(commands),
-            {"tests.test_setup_project", "tests.test_document_project"},
+            {"tests.test_setup_project", "tests.test_document_project", "tests.test_skill_loading"},
         )
 
     def test_runtime_scenario_paths_select_direct_tests(self) -> None:

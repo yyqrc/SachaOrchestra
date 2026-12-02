@@ -609,6 +609,38 @@ class SetupAgentsTests(unittest.TestCase):
         self.assertEqual(concurrent, second_target.read_bytes())
         self.assertEqual({first_target, second_target}, set(first_target.parent.iterdir()))
 
+    def test_atomic_replacement_restores_a_save_after_the_preimage_check(self) -> None:
+        self.assertEqual("ok", self.apply()["status"])
+        original = self.templates[self.primary_name].replace(b"description =", b"# older\ndescription =", 1)
+        self.primary_target.write_bytes(original)
+        shared = sys.modules[setup_agents.change_file.__module__]
+        replace = shared.replace_and_keep_displaced
+        concurrent = b"# saved by another writer\n"
+
+        def save_before_replace(target, incoming, backup, failure):
+            if backup.name == "previous":
+                target.write_bytes(concurrent)
+            return replace(target, incoming, backup, failure)
+
+        with mock.patch.object(shared, "replace_and_keep_displaced", save_before_replace):
+            result = self.apply()
+        self.assertEqual(("refused", "rolled_back"), (result["status"], result["transaction"]))
+        self.assertEqual(concurrent, self.primary_target.read_bytes())
+        self.assertEqual([], list(self.primary_target.parent.glob(".sacha-*")))
+
+    def test_rollback_preserves_a_concurrent_save_of_the_written_target(self) -> None:
+        concurrent = b"# saved after installation\n"
+
+        def save_after_replace(target):
+            target.write_bytes(concurrent)
+            raise RuntimeError("injected verification failure")
+
+        result = self.apply(_test_hooks={"after_replace": save_after_replace})
+        self.assertEqual(("error", "rollback_failed"), (result["status"], result["transaction"]))
+        first = self.targets[setup_agents.AGENT_DEFINITIONS[0].name]
+        self.assertEqual(concurrent, first.read_bytes())
+        self.assertEqual([first], list(first.parent.iterdir()))
+
     def test_replace_failure_removes_all_prepared_temporary_files(self) -> None:
         with mock.patch.object(setup_agents.os, "replace", side_effect=OSError("injected")):
             result = self.apply()

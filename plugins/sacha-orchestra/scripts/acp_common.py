@@ -6,6 +6,8 @@ import json
 import math
 import os
 import queue
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +20,33 @@ ROLES = ("sacha-explorer", "sacha-reviewer")
 REQUEST_TIMEOUT = 30
 CANCEL_GRACE = 5
 STDERR_LIMIT = 4096
+
+
+def find_program(*names):
+    if os.name != "nt":
+        return shutil.which(names[0])
+    # Absolute candidates keep Windows discovery inside explicit PATH entries.
+    for directory in map(Path, os.environ.get("PATH", "").split(os.pathsep)):
+        if directory.is_absolute():
+            for name in names:
+                if executable := shutil.which(str(directory / name)):
+                    return executable
+    return None
+
+
+def npm_shim_entry(path: Path) -> Path | None:
+    """Read npm's script argument as data; never execute the batch wrapper."""
+    targets = {
+        match.replace("\\", "/").lstrip("/")
+        for match in re.findall(r'"%(?:~dp0|dp0%)([^"\r\n]+)"\s+%\*',
+                                path.read_text(encoding="utf-8-sig"), re.IGNORECASE)
+    }
+    if len(targets) == 1:
+        target = targets.pop()
+        entry = (path.parent / target).resolve()
+        if "%" not in target and entry.suffix.lower() in {".js", ".cjs", ".mjs"} and entry.is_file():
+            return entry
+    return None
 
 
 class AcpError(RuntimeError):

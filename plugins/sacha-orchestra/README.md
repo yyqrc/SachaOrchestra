@@ -14,7 +14,9 @@ Codex 与 Antigravity（反重力）先根据 `using-sacha` 的简短说明判�
 
 - 高级入口：`planner`、`executor`、`reviewer`；显式 `explore` 在窄授权下只读调查，可按[探索卡](skills/explore/SKILL.md)保存必要决定或预览独立界面草稿。
 - 明确调用 `roadmap` 可编写长期项目路线图，必要时用 `explore` 补齐事实。路线图由 `document-project` 保存到配置指定的目录。需要另开任务编写 Spec 时，会说明新任务的目标并沿用已有创建授权。路线图的写入授权只适用于原任务。
-- 明确要求写项目文档时，`using-sacha` 直接进入[项目文档流程](internal/document-project/WORKFLOW.md)。明确指定的合规发布文档路径覆盖本次写入，其他目标按项目接入配置处理。[自动存档](internal/document-project/WORKFLOW.md#自动存档)沿该流程。
+- 明确要求写项目文档时，`using-sacha` 直接进入[项目文档流程](internal/document-project/WORKFLOW.md)。
+  明确指定的合规发布文档路径覆盖本次写入，其他目标按项目接入配置处理。
+  [自动存档](internal/document-project/WORKFLOW.md#自动存档)沿该流程。
 - 明确要求「把 Spec 标为已完成」或「存档」时，`using-sacha` 直接进入[收尾流程](internal/closeout/WORKFLOW.md)。完成条件满足时只更新原规格状态行。两项一起请求时，先标记完成，再写入存档。
 - `sacha-feedback` 只由 Human 在另一个真实任务手动调用，可提交流程问题、使用反馈或插件开发想法。来源任务交付唯一目标任务 reference 后结束，目标任务按普通任务重新判断。
 - [内部协调流程](internal/manager/WORKFLOW.md)仅供主任务在需要统一协调时读取。
@@ -36,10 +38,14 @@ Codex 与 Antigravity（反重力）先根据 `using-sacha` 的简短说明判�
 ## 运行规则
 
 - [共同规则](core/invariants.md)定义授权、单写入者、评审独立性、证据和术语。[交互规则](core/interaction.md)规定提问、进度及交付。
-- [using-sacha](skills/using-sacha/SKILL.md) 判断入口。按任务读取[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
+- [using-sacha](skills/using-sacha/SKILL.md) 判断入口。
+  按任务读取[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
 
-项目接入使用项目根的 `.sacha/project.json`。已经接入 1.x 的项目可在获得授权后运行 [setup-project 迁移](skills/setup-project/SKILL.md#迁移-1x-项目)，沿用已有绑定与策略，更新 AGENTS 的受管入口。旧 Markdown 和状态文件原样保留。
-- [Codex Adapter](adapters/codex/runtime-adapter.md)支持主任务派发原生子代理。[Codex 外部 Agent 调用说明](adapters/codex/external-agents.md)说明只读探索、评审和续接，自动优先选用获准的 Gemini，其次 CBC。
+项目接入使用项目根的 `.sacha/project.json`。
+已经接入 1.x 的项目可在获得授权后运行 [setup-project 迁移](skills/setup-project/SKILL.md#迁移-1x-项目)，沿用已有绑定与策略，更新 AGENTS 的受管入口。
+旧 Markdown 和状态文件原样保留。
+- [Codex Adapter](adapters/codex/runtime-adapter.md)支持主任务派发原生子代理。
+  [Codex 外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)说明只读探索、评审和续接，自动优先选用获准的 Gemini，其次 CBC。
 - [Antigravity Adapter](adapters/antigravity/runtime-adapter.md)在主会话完成普通调查、规划、实施和自检。跨模型探索与独立评审自动优先选用获准的本机 Codex，其次本机 CBC。独立顶层会话的评审用途见适配器。
 - [外部 Agent 共用约定](adapters/external-agents.md)说明只读调用、续接、回执、失败恢复及 CBC 配置。
 

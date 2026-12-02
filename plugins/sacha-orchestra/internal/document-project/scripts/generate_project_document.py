@@ -101,10 +101,10 @@ SECTIONS = (
 INTERNAL_REFERENCES = (
     re.compile(r"(?<![A-Za-z0-9_.-])\.codex(?:[\\/]|$)", re.IGNORECASE),
     re.compile(r"(?<![A-Za-z0-9_.-])(?:execution-report|review)\.md\b", re.IGNORECASE),
-    re.compile(r"\b(?:source_thread_id|thread_id)\b", re.IGNORECASE),
+    re.compile(r"\bsource_thread_id\b", re.IGNORECASE),
     re.compile(r"<codex_delegation\b", re.IGNORECASE),
     re.compile(r"\bSO-[A-Z0-9][A-Z0-9-]{5,}\b"),
-    re.compile(r"(?:^|[\s`'\"(\[{=:;,])(?:[A-Za-z]:[\\/]|\\\\)", re.IGNORECASE),
+    re.compile(r"(?:^|[\s`'\"(\[{=:;,])(?:[A-Za-z]:[\\/]|\\\\[^\s\\/`'\")\]]+[\\/])", re.IGNORECASE),
 )
 ROADMAP_FORBIDDEN_REFERENCES = tuple(
     pattern
@@ -706,7 +706,9 @@ def render_profile_document(
     heading_matches = (
         _roadmap_heading_matches(text)
         if is_roadmap
-        else list(re.finditer(r"(?m)^(?P<heading>#{1,6})(?P<rest> [^\r\n]+)\r?$", text))
+        else list(_matches_outside_fences(
+            text, re.compile(r"(?m)^(?P<heading>#{1,6})(?P<rest> [^\r\n]+)\r?$")
+        ))
     )
     if (
         not heading_matches
@@ -1286,7 +1288,11 @@ def generate_project_document(
         if "template_profile" in document:
             generated = render_profile_document(document, document_template)
             parsed_title = document["title"]
-            parsed_sections = [heading for level, heading in document_template["headings"] if level == "##"]
+            parsed_sections = [
+                re.sub(r"[ \t]+#+[ \t]*\Z", "", match["rest"]).strip(" \t")
+                for match in _roadmap_heading_matches(generated.decode("utf-8"))
+                if match["heading"] == "##"
+            ]
         else:
             generated = render_document(
                 document,

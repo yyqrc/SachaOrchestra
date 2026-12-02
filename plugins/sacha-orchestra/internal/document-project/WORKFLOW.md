@@ -7,7 +7,10 @@
 ## 输入与首查
 
 1. 先识别入口，再决定是否读取项目根的 `.sacha/project.json`：
-   - 显式发布文档目标是用户在文档请求中直接指定的项目 root 内 Markdown 文件，类型须为 `change-archive` 或 `system-guide`。配置派生位置、目录、Roadmap 和 Project Context 不走该入口。用 `human-request` 沿用此写入授权，无需读取项目接入配置。选 `create` 或 `update`，更新时读取原件并提供 `expected_target_sha256`。
+   - 显式发布文档目标是用户在文档请求中直接指定的项目 root 内 Markdown 文件，类型须为 `change-archive` 或 `system-guide`。
+     配置派生位置、目录、Roadmap 和 Project Context 不走该入口。
+     用 `human-request` 沿用此写入授权，无需读取项目接入配置。
+     选 `create` 或 `update`，更新时读取原件并提供 `expected_target_sha256`。
    - 用户明确请求文档但未指定发布文档目标时，按已确认的项目接入配置处理。只有旧版配置时，按 [setup-project 迁移](../../skills/setup-project/SKILL.md#迁移-1x-项目)处理接入缺口。只处理该文档请求。
    - Roadmap 调用时沿用其已选定的 `template_profile`、完整正文和写入参数。阶段、依赖和各阶段对应的实施规格由 Roadmap 确定。
    - `closeout` 把“存档”或组合动作的文档分支映射为 `human-request` 时，按同一显式请求处理；不读取、完成或替代 Spec；
@@ -20,21 +23,30 @@
 
 ## 自动存档
 
-`on-request` 只响应用户明确请求。项目为 `required-at-closeout`、唯一已批准的 Spec 已核实完成且已有本次写入授权时，主任务才考虑自动存档。只在有值得长期留存的行为、接口、设计或运维变化，或接手者确需现状、取舍、限制及入口时写。已有 Spec 或文档可满足同一目的就引用；只有接手说明且无持久产品变更时用 `change-archive`，填 `persistent_product_delta: false`。项目上下文候选从最终实现及 Review 证据确认后，按写入授权更新。
+`on-request` 只响应用户明确请求。
+项目为 `required-at-closeout`、唯一已批准的 Spec 已核实完成且已有本次写入授权时，主任务才考虑自动存档。
+只在有值得长期留存的行为、接口、设计或运维变化，或接手者确需现状、取舍、限制及入口时写。
+已有 Spec 或文档可满足同一目的就引用；
+只有接手说明且无持久产品变更时用 `change-archive`，填 `persistent_product_delta: false`。
+项目上下文候选从最终实现及 Review 证据确认后，按写入授权更新。
 
 自动存档缺授权、用途或内容仍需用户决定时跳过并说明。写入失败保留完成状态，报告原因。作为验收条件的文档和用户明确要求的组合顺序按[收尾流程](../closeout/WORKFLOW.md)办理。
 
 ## 动作顺序
 
 1. 准备 `change-archive`、`system-guide` 或 `roadmap` 正文时选一次模板。使用模板目录时读取 `profiles.json`。显式发布文档目标由调用方提供项目内模板目录路径，其他模式沿用项目接入配置：
-   - 按 `document_type` 过滤，再依据 `primary_purpose`、`primary_question`、`choose_when`、`avoid_when` 和内容要求选模板配置。并列项只差排版时，更新沿用原样式，新建沿用项目同类文档的样式，优先选择与之匹配的配置。没有可核实的先例时，取清单中第一个等价项。
+   - 按 `document_type` 过滤，再依据 `primary_purpose`、`primary_question`、`choose_when`、`avoid_when` 和内容要求选模板配置。
+     并列项只差排版时，更新沿用原样式，新建沿用项目同类文档的样式，优先选择与之匹配的配置。
+     没有可核实的先例时，取清单中第一个等价项。
    - 先用当前请求和项目先例判断并列项。仍有实质差异需用户决定时，自动存档跳过；明确请求或验收要求的文档按 `tie_policy: ask-human` 只问该差异。
    - 选定后只读取该 Profile 的 `template`。正文覆盖 `required_topics`，可选结构按 `generation_policy` 和已有样式处理。局部更新时保留范围外的原文和结构。
    - 未绑定模板目录时按文档类型使用插件内 `canonical-change-archive-v1`、`canonical-system-guide-v1` 或 `canonical-roadmap-v1` 内置模板。
 2. `project-context` 使用最终 Spec、真实证据、Review 和现有 `CONTEXT.md` 复核当前任务候选，不使用模板目录。
 3. `roadmap` 直接把[路线图文档输入](assets/roadmap.json)交给生成器校验并写入。章节语义和旧标题兼容沿用 [Roadmap 技能](../../skills/roadmap/SKILL.md)。
 4. 准备写入内容时，明确文档主题和使用方，保留项目要求的条件、约束与例外。正文说明项目当前状态，任务过程留在任务记录中。清除占位符和模板说明。局部更新遇到范围外的原文导致整篇校验失败时，保留原文并说明具体原因。
-5. 目标、内容和写入授权清楚时，直接运行 `python -B scripts/generate_project_document.py --project-root <root> --input-json <json> --write`。用户要求预览，或确需只读核对目标、冲突或影响时，去掉 `--write` 试跑。生成器在写入时仍校验目标、模板、授权和文件原有状态。
+5. 目标、内容和写入授权清楚时，直接运行 `python -B scripts/generate_project_document.py --project-root <root> --input-json <json> --write`。
+   用户要求预览，或确需只读核对目标、冲突或影响时，去掉 `--write` 试跑。
+   生成器在写入时仍校验目标、模板、授权和文件原有状态。
    - 显式发布文档目标沿用该请求的授权。自动存档在项目策略为 `required-at-closeout` 且 `bounded-closeout` 覆盖本次写入时，直接使用 `--write`。
    - 项目要求逐次授权，或更新已有项目上下文定义时，用 `--per-write-confirmed --write` 传递具体授权。原显式存档或 Roadmap 请求覆盖目标和改动时直接传入该参数；超出授权只核对缺项。
 6. 生成器按明确的 `mode` 写入显式发布文档目标和 Roadmap，Context 只更新受管区。新建只占用空缺路径。更新时由生成器保留并核对被替换的内容，系统不支持时停止更新。

@@ -143,8 +143,7 @@ class TurnWatch:
         is_user = (
             (record.get("type") == "event_msg" and kind == "user_message")
             or (record.get("type") == "response_item" and kind == "message"
-                and payload.get("role") == "user"
-                and object_value(record.get("metadata")).get("client_authored") is not False)
+                and payload.get("role") == "user")
         )
         receipt = self.receipt
         if self.prompt is not None and not receipt["message_seen"]:
