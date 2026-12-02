@@ -8,7 +8,7 @@ STATIC_FILES = {
     "instructions.md",
     "project-facts.md",
     "verify.py",
-    "docs/workflow-rule.md",
+    ".sacha/project.json",
     "docs/archive/.gitkeep",
     "docs/plan/2026-08-10-depth-fetch-baseline/spec.md",
     "docs/roadmap/.gitkeep",

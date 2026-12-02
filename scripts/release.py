@@ -200,6 +200,7 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             "tests/test_setup_project.py",
             "tests/project_test_support.py",
             "plugins/sacha-orchestra/scripts/project_integration.py",
+            "plugins/sacha-orchestra/scripts/project_integration_legacy.py",
         ), "tests.test_setup_project"),
         ((
             "plugins/sacha-orchestra/internal/document-project/scripts/",
@@ -218,21 +219,33 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
         (("plugins/sacha-orchestra/scripts/template_catalog.py",), "tests.test_document_project"),
         (("plugins/sacha-orchestra/skills/setup-agents/scripts/", "tests/test_setup_agents.py"), "tests.test_setup_agents"),
         (("plugins/sacha-orchestra/skills/setup-agents/assets/",), "tests.test_setup_agents"),
-        (("plugins/sacha-orchestra/adapters/codex/scripts/agy_acp.py", "tests/test_agy_acp.py"), "tests.test_agy_acp"),
         ((
             "plugins/sacha-orchestra/adapters/codex/scripts/agy_acp.py",
-            "plugins/sacha-orchestra/adapters/codex/scripts/cbc_acp.py",
+            "plugins/sacha-orchestra/scripts/acp_common.py",
+            "tests/test_agy_acp.py",
+        ), "tests.test_agy_acp"),
+        ((
+            "plugins/sacha-orchestra/scripts/acp_common.py",
+            "plugins/sacha-orchestra/scripts/cbc_acp.py",
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/",
+            "tests/test_agy_acp.py",
             "tests/test_cbc_acp.py",
         ), "tests.test_cbc_acp"),
         ((
             "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py",
-            "plugins/sacha-orchestra/adapters/codex/scripts/agy_acp.py",
+            "plugins/sacha-orchestra/scripts/acp_common.py",
             "tests/test_codex_exec.py",
         ), "tests.test_codex_exec"),
         ((
+            "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_queue.py",
+            "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py",
+            "plugins/sacha-orchestra/scripts/acp_common.py",
+            "tests/test_codex_queue.py",
+        ), "tests.test_codex_queue"),
+        ((
             "plugins/sacha-orchestra/skills/setup-project/scripts/resolve_provider_queries.py",
             "plugins/sacha-orchestra/scripts/project_integration.py",
+            "plugins/sacha-orchestra/scripts/project_integration_legacy.py",
             "tests/test_skill_loading.py",
         ), "tests.test_skill_loading"),
         (
@@ -258,6 +271,7 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             ("tests/test_agy_acp.py", "tests.test_agy_acp"),
             ("tests/test_cbc_acp.py", "tests.test_cbc_acp"),
             ("tests/test_codex_exec.py", "tests.test_codex_exec"),
+            ("tests/test_codex_queue.py", "tests.test_codex_queue"),
             ("tests/test_skill_loading.py", "tests.test_skill_loading"),
             ("tests/test_runtime_scenario_verifiers.py", "tests.test_runtime_scenario_verifiers"),
         )

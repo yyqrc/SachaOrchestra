@@ -10,14 +10,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from agy_acp import (
+from acp_common import (
     ROLES, AcpClient, AcpError, RemoteError, check_result_file, configure, emit_result,
     load_resume_session, open_session, resolve_read_dirs,
 )
 
 
 TOOLS = "Read,Glob,Grep"
-TEMPLATES = Path(__file__).resolve().parents[3] / "skills/setup-agents/assets/agy"
+TEMPLATES = Path(__file__).resolve().parents[1] / "skills/setup-agents/assets/agy"
 
 
 def local_config():

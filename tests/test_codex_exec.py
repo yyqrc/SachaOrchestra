@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -204,6 +205,21 @@ class CodexExecTests(unittest.TestCase):
             self.assertEqual(self.cli["launcher"](), [str(native)])
         with patch.dict(os.environ, {"SACHA_CODEX_EXECUTABLE": "", "PATH": str(self.root)}):
             self.assertEqual(self.cli["launcher"](), [str(native)])
+
+    def test_cli_imports_receipt_helpers_without_codex_adapter(self):
+        plugin = SCRIPT.parents[3]
+        copy = self.root / "plugin"
+        helpers = (SCRIPT, plugin / "scripts" / "acp_common.py")
+        for source in helpers:
+            target = copy / source.relative_to(plugin)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
+        result = subprocess.run(
+            [sys.executable, "-I", "-B", str(copy / SCRIPT.relative_to(plugin)), "--help"],
+            cwd=self.work, capture_output=True, text=True, encoding="utf-8", timeout=20,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("--result-file", result.stdout)
 
     @unittest.skipUnless(os.name == "nt", "Windows npm shim")
     def test_windows_shim_resolves_node_entry_without_executing_batch(self):

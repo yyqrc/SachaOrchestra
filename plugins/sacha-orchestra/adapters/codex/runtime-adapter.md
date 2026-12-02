@@ -188,7 +188,7 @@ Codex 接入[方案评审](../../skills/reviewer/SKILL.md#进入评审)和[分�
 
 <a name="32-antigravity-acp"></a>
 
-CBC、Gemini 的选路、ACP 调用、续接、恢复及结果展示统一见[外部 Agent 调用说明](external-agents.md)。
+CBC、Gemini 的选路见[本宿主调用说明](external-agents.md)，ACP 调用、续接、回执与结果展示见[共用约定](../external-agents.md)。
 
 ## 4. 进度与证据边界
 

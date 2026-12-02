@@ -32,7 +32,7 @@ description: 仅在用户明确要求配置或检查 Sacha 管理的 Codex 或 A
 
 - 试运行（`dry-run`）冲突、计划变化或最终结果面向 Human 展示时读取 [交互规则](../../core/interaction.md)。
 - 说明实际创建、更新、移除或保留了哪些 Agent 配置，给出涉及的路径和配置验证结果。只完成预检时说明尚未写入。出现冲突或影响使用的警告时，说明受影响项及下一步。需要核对或排障时，引用工具返回的 `action`、`transaction`、`delta` 或 `warning`。只有结果使用方需要核对时才提供 `per-file`、`planned` 或 `installed` 哈希。
-- 分别报告文件回读、角色发现、握手及是否保存了 ACP 调用的认证方式。真实会话按 [Codex 外部 Agent 的证据要求](../../adapters/codex/external-agents.md#6-结果与证据)核对。
+- 分别报告文件回读、角色发现、握手及是否保存了 ACP 调用的认证方式。真实会话按[外部 Agent 共用证据要求](../../adapters/external-agents.md#4-结果与证据)核对。
 
 ## 停止与禁止边界
 

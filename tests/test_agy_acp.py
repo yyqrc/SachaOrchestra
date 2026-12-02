@@ -21,6 +21,7 @@ SPEC = importlib.util.spec_from_file_location("sacha_agy_acp", SCRIPT)
 assert SPEC and SPEC.loader
 acp = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(acp)
+common = sys.modules["acp_common"]
 
 
 USAGE_UPDATE = {
@@ -234,7 +235,7 @@ class AcpClientTests(unittest.TestCase):
         out = io.StringIO()
         with patch.dict(os.environ, env), patch.object(sys, "argv", args), \
                 patch.object(acp, "connection_path", return_value=self.connection), \
-                patch.object(acp.subprocess, "Popen", side_effect=start_fake) as started, \
+                patch.object(common.subprocess, "Popen", side_effect=start_fake) as started, \
                 contextlib.redirect_stdout(out):
             code = acp.main()
         self.process_starts = started.call_count
@@ -303,7 +304,7 @@ class AcpClientTests(unittest.TestCase):
                 raise PermissionError("fixture publish denied")
 
             err = io.StringIO()
-            with self.subTest(raced=raced), patch.object(acp.os, "link", side_effect=publish), \
+            with self.subTest(raced=raced), patch.object(common.os, "link", side_effect=publish), \
                     contextlib.redirect_stderr(err):
                 code, result = self.invoke("完成评审", extra=("--result-file", str(target)))
             self.assertEqual((4, "completed", "end_turn", 0),
@@ -408,14 +409,14 @@ class AcpClientTests(unittest.TestCase):
         with patch.dict(os.environ, {"SACHA_TEST_FAIL_START": "1"}):
             code, failed = self.invoke("fixture prompt", extra=("--result-file", str(target)))
         self.assertEqual((2, "not_sent", 7), (code, failed["turn_state"], failed["process_exit_code"]))
-        self.assertLessEqual(len(failed["stderr"].encode("utf-8")), acp.STDERR_LIMIT)
+        self.assertLessEqual(len(failed["stderr"].encode("utf-8")), common.STDERR_LIMIT)
         self.assertTrue(failed["stderr"].endswith("启动失败 [REDACTED]"))
         self.assertIn("启动失败", self.raw_result)
         self.assertEqual(self.raw_result, target.read_text(encoding="utf-8"))
 
     def test_timeout_when_the_prompt_cannot_be_written_to_the_pipe(self):
         with patch.dict(os.environ, {"SACHA_TEST_STALLED_STDIN": "1"}), \
-                patch.object(acp, "CANCEL_GRACE", 0.25):
+                patch.object(common, "CANCEL_GRACE", 0.25):
             code, stalled = self.invoke("x" * 250_000, extra=("--timeout", "0.25"))
         self.assertEqual((2, "timeout", "unknown"),
                          (code, stalled["cancel_requested"], stalled["turn_state"]))
@@ -424,7 +425,7 @@ class AcpClientTests(unittest.TestCase):
         self.assertNotEqual(0, stalled["process_exit_code"])
 
     def test_forced_shutdown_does_not_create_a_continuable_result(self):
-        with patch.object(acp, "CANCEL_GRACE", 0.25):
+        with patch.object(common, "CANCEL_GRACE", 0.25):
             code, stalled = self.invoke("hang_after_result")
         self.assertEqual((2, "incomplete", "end_turn", True),
                          (code, stalled["status"], stalled["stop_reason"], stalled["forced_shutdown"]))

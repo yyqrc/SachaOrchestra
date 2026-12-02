@@ -35,11 +35,14 @@ REQUIRED_ENTRYPOINTS = (
     SETUP_AGENTS_SCRIPT,
     DOCUMENTATION_SCRIPT,
     PLUGIN / "adapters" / "codex" / "scripts" / "agy_acp.py",
-    PLUGIN / "adapters" / "codex" / "scripts" / "cbc_acp.py",
+    PLUGIN / "scripts" / "acp_common.py",
+    PLUGIN / "scripts" / "cbc_acp.py",
     PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_exec.py",
+    PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_queue.py",
     SETUP_PROJECT_SCRIPT.with_name("resolve_provider_queries.py"),
     PLUGIN / "scripts" / "template_catalog.py",
     PLUGIN / "scripts" / "project_integration.py",
+    PLUGIN / "scripts" / "project_integration_legacy.py",
     INTERNAL / "manager" / "WORKFLOW.md",
     INTERNAL / "closeout" / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "WORKFLOW.md",
@@ -49,6 +52,7 @@ REQUIRED_ENTRYPOINTS = (
     DOCUMENTATION_ROOT / "assets" / "system-guide.md",
     PLUGIN / "adapters" / "codex" / "runtime-adapter.md",
     PLUGIN / "adapters" / "antigravity" / "runtime-adapter.md",
+    PLUGIN / "adapters" / "external-agents.md",
 )
 
 def load_json(path: Path) -> object:

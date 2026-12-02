@@ -27,7 +27,7 @@
 | `path` | [术语定义](../plugins/sacha-orchestra/core/invariants.md#术语) | 相关记录负责人、Planner、Explore、Reviewer、setup-project 技能与 document-project 流程和脚本 | 核对直接文件位置是否使用 `path`，以及非文件引用是否被误写为文件路径。 |
 | `reference` | [术语定义](../plugins/sacha-orchestra/core/invariants.md#术语) | 核心规则、角色或支持技能、运行环境适配器、工作记录与报告模板 | 核对非文件引用能否按其类型定位，以及是否混用文件 `path` 或引入 `locator` 别名。 |
 | 显式发布文档目标 | [术语定义](../plugins/sacha-orchestra/internal/document-project/WORKFLOW.md#输入与首查) | `PLUGIN_DESIGN.md`、入口规则、适用角色卡、document-project 流程、插件 README | 核对用户是否直接提供类型符合要求的项目内文件路径。由配置派生的输出按项目接入策略处理。 |
-| Project Integration | [术语定义](../plugins/sacha-orchestra/core/invariants.md#术语) | 适用角色卡、setup-project、角色技能、document-project、roadmap | 核对接入配置是否只提供接入信息，以及任务状态和动作授权是否另有依据。 |
+| Project Integration | [术语定义](../plugins/sacha-orchestra/core/invariants.md#术语) | 适用角色卡、setup-project、角色技能、document-project、roadmap | 核对项目根的 `.sacha/project.json` 是否提供唯一接入配置，以及任务状态和动作授权是否另有依据。 |
 | 规范技能 / canonical Skill | [术语定义](../plugins/sacha-orchestra/core/invariants.md#术语) | 适用角色卡、setup-project 技能与生成器、能力提供方接入指南 | 核对技能身份能否按当前目录唯一定位，以及别名或内部工作单元是否被误作技能身份。 |
 | 技能加载策略 | [术语定义](../plugins/sacha-orchestra/skills/using-sacha/SKILL.md#领域技能加载) | 适用角色卡、setup-project 技能、Planner、Explore、Executor、Reviewer 技能、能力提供方接入指南 | 核对实际使用方能否读取四种策略的条件，以及动作是否另有授权并满足技能前置。 |
 | Project Context | [术语定义](../plugins/sacha-orchestra/core/invariants.md#术语) | setup-project、document-project 流程与生成器、适用角色卡 | 检查是否只保存跨任务使用的项目术语和约束。任务进度、接入配置和 Spec 按各自位置维护。 |

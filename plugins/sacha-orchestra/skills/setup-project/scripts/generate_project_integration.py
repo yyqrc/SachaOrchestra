@@ -23,15 +23,11 @@ shared = importlib.util.module_from_spec(_shared_spec)
 _shared_spec.loader.exec_module(shared)
 
 
-GENERATOR_MARKER = shared.GENERATOR_MARKER
-SCHEMA_VERSION = shared.SCHEMA_VERSION
-LEGACY_SCHEMA_VERSION = shared.LEGACY_SCHEMA_VERSION
-SCHEMA_MARKER = f"<!-- Schema Version: {SCHEMA_VERSION} -->"
-LEGACY_IGNORED_RULE_CANDIDATES_MARKER = "Sacha ignored rule candidates"
-WORKFLOW_STATE_GENERATOR = "sacha-orchestra:setup-project"
-WORKFLOW_STATE_SCHEMA_VERSION = 1
-AGENTS_BEGIN = "<!-- BEGIN SACHA ORCHESTRA MANAGED BLOCK -->"
-AGENTS_END = "<!-- END SACHA ORCHESTRA MANAGED BLOCK -->"
+PROJECT_CONFIG = shared.PROJECT_CONFIG
+LEGACY_WORKFLOW = "docs/workflow-rule.md"
+AGENTS_BEGIN = "<!-- sacha-orchestra:begin -->"
+AGENTS_END = "<!-- sacha-orchestra:end -->"
+LEGACY_AGENTS_MARKERS = ("<!-- BEGIN SACHA ORCHESTRA MANAGED BLOCK -->", "<!-- END SACHA ORCHESTRA MANAGED BLOCK -->")
 PROJECT_RULES_BEGIN = "<!-- BEGIN SACHA PROJECT RULES: "
 PROJECT_RULES_END = "<!-- END SACHA PROJECT RULES: "
 PROJECT_RULES_HASH = "<!-- SOURCE SHA-256: "
@@ -63,10 +59,7 @@ DOCUMENTATION_POLICIES = shared.DOCUMENTATION_POLICIES
 DOCUMENTATION_WRITE_AUTHORIZATIONS = shared.WRITE_AUTHORIZATIONS
 DEFAULT_SPEC_BASE_KIND = "project-relative"
 DEFAULT_SPEC_BASE = "docs"
-SPEC_DIRECTORY_PATTERN = "<YYYY-MM-DD>-<short-slug>/"
-SPEC_FILE_NAME = "spec.md"
 ROADMAP_FILE_PATTERN = shared.ROADMAP_FILE_PATTERN
-DECISIONS_FILE_NAME = "decisions.md"
 SKILL_ROOT_DECISIONS = {"authority", "mirror", "independent", "ignore"}
 MAX_DISCOVERY_FILES = 256
 MAX_DISCOVERY_FILE_BYTES = 256 * 1024
@@ -82,7 +75,8 @@ class SetupError(RuntimeError):
 class SetupConfig:
     project_root: Path
     agents_path: str = "AGENTS.md"
-    workflow_rule_path: str = "docs/workflow-rule.md"
+    migrate_legacy: bool = False
+    legacy_workflow_rule_path: str | None = None
     spec_base_kind: str | None = None
     spec_base: str | None = None
     roadmap_root_kind: str | None = None
@@ -109,8 +103,7 @@ class SetupConfig:
     project_skill_evidence: tuple[str, ...] = ()
     manage_agents: bool = False
     expected_agents_sha256: str | None = None
-    replace_unmanaged_workflow: bool = False
-    expected_workflow_sha256: str | None = None
+    expected_project_config_sha256: str | None = None
     project_rules_sources: tuple[tuple[str, bytes], ...] = ()
     remove_project_rules_skills: tuple[str, ...] = ()
     replace_legacy_project_rules: bool = False
@@ -259,16 +252,8 @@ def _normalize_documentation_template_catalog(
     return {
         "path_kind": str(path_kind),
         "path": normalized_path,
+        "portability": "portable" if path_kind == "project-relative" else "non-portable",
     }
-
-
-def _derive_spec_storage_root(spec_base: str) -> str:
-    base = spec_base.rstrip("/\\")
-    return f"{base}{shared.path_separator(base)}plan"
-
-
-def _project_context_path(spec_storage: Mapping[str, str]) -> str:
-    return shared.context_path(str(spec_storage["root"]), SetupError, "normalized Spec storage root")
 
 
 def _normalize_storage_root(
@@ -330,13 +315,14 @@ def _normalize_spec_storage(
         )
     if spec_base is None:
         raise SetupError("spec_base is required")
-    _, base_warnings = _normalize_storage_root(
+    base, base_warnings = _normalize_storage_root(
         root,
         root_kind=root_kind,
         configured_root=spec_base,
         label="spec_base",
     )
-    spec_storage_root = _derive_spec_storage_root(spec_base)
+    spec_base = base["root"].rstrip("/\\")
+    spec_storage_root, context = shared.spec_paths(spec_base)
     location, storage_warnings = _normalize_storage_root(
         root,
         root_kind=root_kind,
@@ -346,8 +332,10 @@ def _normalize_spec_storage(
     warnings = base_warnings or storage_warnings
     return {
         **location,
-        "directory_pattern": SPEC_DIRECTORY_PATTERN,
-        "file_name": SPEC_FILE_NAME,
+        "base": spec_base,
+        "context_path": context,
+        "directory_pattern": shared.SPEC_DIRECTORY_PATTERN,
+        "file_name": shared.SPEC_FILE_NAME,
     }, warnings
 
 
@@ -892,231 +880,40 @@ def _parse_skill_identity(text: str, relative: str) -> tuple[str, str]:
     return name, description
 
 
-def _parse_workflow_state(data: bytes) -> tuple[str, ...]:
-    try:
-        value = json.loads(data.decode("utf-8-sig"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise SetupError("managed workflow state is not valid UTF-8 JSON") from exc
-    if not isinstance(value, dict):
-        raise SetupError("managed workflow state must be a JSON object")
-    if value.get("generator") != WORKFLOW_STATE_GENERATOR:
-        raise SetupError("workflow state generator is missing or unknown")
-    if value.get("schemaVersion") != WORKFLOW_STATE_SCHEMA_VERSION:
-        raise SetupError("workflow state schema version is unsupported")
-    ignored = value.get("ignoredRuleCandidates")
-    if not isinstance(ignored, list) or not all(isinstance(item, str) for item in ignored):
-        raise SetupError("workflow state 的 `ignoredRuleCandidates` 必须是字符串列表")
-    return tuple(ignored)
-
-
-def _parse_existing_project_values(
-    data: bytes,
-    workflow_state: bytes | None = None,
-) -> dict[str, object]:
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return {}
-    if GENERATOR_MARKER not in text:
-        return {}
-    versions = shared.schema_versions(text)
-    if not versions:
-        raise SetupError("managed workflow rule is missing a schema version")
-    schema_version = int(versions[0])
-    if schema_version not in {LEGACY_SCHEMA_VERSION, SCHEMA_VERSION}:
-        raise SetupError(
-            f"managed workflow rule must use Schema Version {LEGACY_SCHEMA_VERSION} or {SCHEMA_VERSION}"
-        )
-
-    def backtick_value(label: str) -> str | None:
-        match = re.search(rf"(?m)^- {re.escape(label)}：`([^`]+)`", text)
-        return None if match is None else match.group(1)
-
-    scm_match = re.search(r"(?m)^- provider = `([^`]+)`\r?$", text)
-    scm_provider = None
-    if scm_match and scm_match.group(1) in {"git", "svn", "none"}:
-        scm_provider = scm_match.group(1)
-    if scm_provider is None:
-        scm_line = re.search(r"(?m)^- SCM：(.+?)\r?$", text)
-        if scm_line:
-            scm_sources = re.findall(r"`([^`]+)`", scm_line.group(1))
-            if any(PurePosixPath(source.replace("\\", "/")).name == ".git" for source in scm_sources):
-                scm_provider = "git"
-            elif any(PurePosixPath(source.replace("\\", "/")).name == ".svn" for source in scm_sources):
-                scm_provider = "svn"
-            elif scm_line.group(1).strip() == "未配置":
-                scm_provider = "none"
-
-    rule_bindings = []
-    rule_section = re.search(r"(?ms)^### Rule bindings\s*\n(.*?)(?=^### )", text)
-    if rule_section:
-        for path, purpose, policy in re.findall(
-            r"(?m)^- `([^`]+)`：purpose = (.*?)；load policy = `([^`]+)`\r?$",
-            rule_section.group(1),
-        ):
-            rule_bindings.append({"path": path, "purpose": purpose, "load_policy": policy})
-        if not rule_bindings:
-            for policy, entries in re.findall(
-                r"(?m)^- `([^`]+)`：(.+?)\r?$",
-                rule_section.group(1),
-            ):
-                for path, purpose in re.findall(r"`([^`]+)` = ([^；\r\n]+)", entries):
-                    rule_bindings.append({
-                        "path": path,
-                        "purpose": purpose,
-                        "load_policy": policy,
-                    })
-    ignored_rule_candidates = []
-    ignored_rule_metadata = re.search(
-        rf"(?m)^<!-- {re.escape(LEGACY_IGNORED_RULE_CANDIDATES_MARKER)}: (.+) -->\r?$",
-        text,
+def _legacy_source(root: Path, config: SetupConfig) -> tuple[dict, dict[Path, tuple]]:
+    path_input = config.legacy_workflow_rule_path
+    candidate, _ = _normalize_relative_path(root, config.agents_path, "agents_path")
+    if path_input is None and candidate.is_file():
+        text = candidate.read_bytes()
+        bounds = _agents_bounds(text)
+        if bounds:
+            block = text[bounds[0]:bounds[1]].decode("utf-8")
+            if not config.migrate_legacy and f"读取 `{PROJECT_CONFIG}`" in block:
+                raise SetupError("Managed AGENTS references a missing .sacha/project.json; restore the configuration")
+            match = re.search(r"读取 `([^`]+\.md)`。沿用已有授权", block)
+            if match:
+                path_input = match[1]
+    path, _ = _normalize_relative_path(root, path_input or LEGACY_WORKFLOW, "legacy_workflow_rule_path")
+    state_path, _ = _normalize_relative_path(
+        root, path.with_suffix(".state.json").relative_to(root).as_posix(), "legacy workflow state",
     )
-    if ignored_rule_metadata:
-        try:
-            parsed_ignored_rules = json.loads(ignored_rule_metadata.group(1))
-        except json.JSONDecodeError as exc:
-            raise SetupError("受管的旧版忽略规则 metadata 格式错误") from exc
-        if not isinstance(parsed_ignored_rules, list) or not all(
-            isinstance(item, str) for item in parsed_ignored_rules
-        ):
-            raise SetupError("受管的旧版忽略规则 metadata 必须是字符串列表")
-        ignored_rule_candidates = parsed_ignored_rules
-    else:
-        ignored_rule_section = re.search(r"(?ms)^### Ignored rule candidates\s*\n(.*?)(?=^### )", text)
-        if ignored_rule_section:
-            ignored_rule_candidates = re.findall(r"(?m)^- `([^`]+)`\r?$", ignored_rule_section.group(1))
-        ignored_rule_line = re.search(
-            r"(?m)^- Setup (?:refresh exclusions|忽略)：(.+?)\r?$",
-            text,
-        )
-        if ignored_rule_line and not ignored_rule_candidates:
-            ignored_rule_candidates = re.findall(r"`([^`]+)`", ignored_rule_line.group(1))
-    if workflow_state is not None:
-        ignored_rule_candidates = list(_parse_workflow_state(workflow_state))
-
-    skill_root_bindings = []
-    skill_section = re.search(r"(?ms)^### Skill roots\s*\n(.*?)(?=^### )", text)
-    if skill_section:
-        for path, decision, authority in re.findall(
-            r"(?m)^- `([^`]+)`：`([^`]+)`(?:；authority = `([^`]+)`)?\r?$",
-            skill_section.group(1),
-        ):
-            skill_root_bindings.append({
-                "path": path,
-                "decision": decision,
-                "authority": authority or None,
-            })
-
-    skill_loadings = []
-    skill_loading_dirty = []
-    if schema_version == SCHEMA_VERSION:
-        loading_section = re.search(r"(?ms)^### Skill loading\s*\n(.*?)(?=^### )", text)
-        if loading_section:
-            current_policy: str | None = None
-            for line in loading_section.group(1).splitlines():
-                if not line.strip() or line.strip() == "- 无":
-                    continue
-                policy_match = re.fullmatch(r"- `([^`]+)`", line)
-                if policy_match:
-                    current_policy = policy_match.group(1)
-                    continue
-                skill_match = re.fullmatch(r"[ \t]+- `([^`]+)`", line)
-                if skill_match and current_policy is not None:
-                    skill_loadings.append({
-                        "skill": skill_match.group(1),
-                        "load_policy": current_policy,
-                    })
-                    continue
-                skill_loading_dirty.append(line.strip())
-    else:
-        capability_section = re.search(r"(?ms)^### Capability bindings\s*\n(.*?)(?=^### )", text)
-        if capability_section:
-            for line in capability_section.group(1).splitlines():
-                stripped = line.strip()
-                if not stripped or stripped == "- 无":
-                    continue
-                grouped = re.fullmatch(r"- `([^`]+)`：(.+)", stripped)
-                if grouped:
-                    pairs = re.findall(r"`([^`]+)` -> `([^`]+)`", grouped.group(2))
-                    if pairs:
-                        skill_loadings.extend({
-                            "legacy_id": capability_id,
-                            "skill": skill,
-                            "load_policy": grouped.group(1),
-                        } for capability_id, skill in pairs)
-                        continue
-                match = re.fullmatch(
-                    r"- `([^`]+)` -> `([^`]+)`；load policy = `([^`]+)`"
-                    r"(?:；fallback = `discoverable-domain-skill-or-native-role`)?",
-                    stripped,
-                )
-                if match is None:
-                    skill_loading_dirty.append(stripped)
-                    continue
-                skill_loadings.append({
-                    "legacy_id": match.group(1),
-                    "skill": match.group(2),
-                    "load_policy": match.group(3),
-                })
-    legacy_documentation = shared.section(text, "### Project documentation", stop_at_h2=True)
-    documentation: dict[str, object] = {
-        key.replace(" ", "_"): None if value == "none" else value
-        for key, value in shared.documentation_fields(legacy_documentation or "", for_refresh=True)
-    }
-    compact_documentation = shared.compact_documentation(text)
-    if compact_documentation:
-        policy, root, authorization = compact_documentation.groups()
-        root_kind, portability = (
-            shared.storage_classification(root, for_refresh=True) if root else (None, "not-applicable")
-        )
-        documentation = {
-            "policy": policy,
-            "root_kind": root_kind,
-            "root": root,
-            "portability": portability,
-            "write_authorization": authorization,
-        }
-    catalogs = shared.catalog_bindings(text)
-    if catalogs:
-        path_kind, path = catalogs[0]
-        documentation["template_catalog"] = {"path_kind": path_kind, "path": path}
-    spec_storage: dict[str, str | None] = {}
-    spec_roots = shared.compact_values(text, "Spec")
-    if spec_roots:
-        root = spec_roots[0]
-        kind, portability = shared.storage_classification(root, for_refresh=True)
-        spec_storage = {
-            "root_kind": kind, "root": root, "portability": portability,
-            "directory_pattern": SPEC_DIRECTORY_PATTERN, "file_name": SPEC_FILE_NAME,
-        }
-    roadmap_storage: dict[str, str | None] = {}
-    roadmap_roots = shared.compact_values(text, "Roadmap")
-    roadmap_patterns = shared.compact_values(text, "Roadmap 文件")
-    if roadmap_roots:
-        if roadmap_patterns and roadmap_patterns[0] != ROADMAP_FILE_PATTERN:
-            raise SetupError("managed Roadmap file pattern is unsupported")
-        root = roadmap_roots[0]
-        kind, portability = shared.storage_classification(root, for_refresh=True)
-        roadmap_storage = {
-            "root_kind": kind, "root": root, "portability": portability,
-            "file_pattern": ROADMAP_FILE_PATTERN,
-        }
-    elif roadmap_patterns:
-        raise SetupError("managed Roadmap file pattern exists without a Roadmap root")
-    return {
-        "schema_version": schema_version,
-        "agents_path": backtick_value("Project AGENTS"),
-        "human_guide": backtick_value("Human Guide"),
-        "scm_provider": scm_provider,
-        "rule_bindings": tuple(rule_bindings),
-        "ignored_rule_candidates": tuple(ignored_rule_candidates),
-        "skill_root_bindings": tuple(skill_root_bindings),
-        "skill_loadings": tuple(skill_loadings),
-        "skill_loading_dirty": tuple(skill_loading_dirty),
-        "documentation": documentation,
-        "spec_storage": spec_storage,
-        "roadmap_storage": roadmap_storage,
-    }
+    snapshots = {source: _file_state(source) for source in (path, state_path)}
+    workflow = snapshots[path][1]
+    state = snapshots[state_path][1]
+    if workflow is None and state is None:
+        if config.migrate_legacy or path_input is not None:
+            raise SetupError("No legacy workflow rule found for migration")
+        return {}, snapshots
+    if workflow is None:
+        raise SetupError("legacy workflow state exists without its workflow rule")
+    if not config.migrate_legacy:
+        raise SetupError("Legacy project integration found. Run setup with --migrate-legacy.")
+    module_path = _shared_path.with_name("project_integration_legacy.py")
+    spec = importlib.util.spec_from_file_location("sacha_project_integration_legacy", module_path)
+    assert spec is not None and spec.loader is not None
+    legacy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(legacy)
+    return legacy.parse_legacy(workflow, state, SetupError), snapshots
 
 
 def _discover_project_integration(
@@ -1124,8 +921,7 @@ def _discover_project_integration(
     *,
     agents_path: Path,
     agents_rel: str,
-    workflow_path: Path,
-    workflow_rel: str,
+    legacy_sources: set[str],
     configured_rule_paths: tuple[str, ...],
     configured_skill_roots: tuple[str, ...],
     human_guide: str | None,
@@ -1145,6 +941,8 @@ def _discover_project_integration(
             resolved, relative = _relative_existing_path(root, path)
         except SetupError as exc:
             unresolved.append({"path": "<invalid>", "reason": str(exc)})
+            return
+        if relative in legacy_sources:
             return
         if resolved.is_file():
             entry = rule_paths.setdefault(relative, {"path": resolved, "sources": set(), "depth": depth})
@@ -1168,12 +966,15 @@ def _discover_project_integration(
             unresolved.append({"kind": "skill_root", "path": relative, "reason": "configured_skill_root_missing_or_not_directory"})
 
     add_rule(agents_path, required=False, source="configured_project_agents", depth=0)
-    add_rule(workflow_path, required=False, source="configured_workflow_rule", depth=0)
     if human_guide:
         human_path, _ = _normalize_relative_path(root, human_guide, "human_guide")
         add_rule(human_path, required=False, source="configured_human_guide", depth=1)
     for name in CONVENTIONAL_RULE_NAMES:
         add_rule(root / name, required=False, source="conventional_rule_name", depth=1)
+    for item in configured_rule_bindings:
+        add_rule(root / item["path"], required=True, source="rule_binding", depth=1)
+    for name in ignored_rule_candidates:
+        add_rule(root / name, required=False, source="ignored_rule_candidate", depth=2)
     for raw in configured_rule_paths:
         try:
             path, _ = _normalize_relative_path(root, raw, "rule_path")
@@ -1189,6 +990,8 @@ def _discover_project_integration(
     for raw in CONVENTIONAL_SKILL_ROOTS:
         path, _ = _normalize_relative_path(root, raw, "skill_root")
         add_skill_root(path, required=False, source="conventional_skill_root")
+    for item in configured_skill_root_bindings:
+        add_skill_root(root / item["path"], required=True, source="skill_root_binding")
 
     agents_text = ""
     if agents_path.is_file():
@@ -1218,6 +1021,8 @@ def _discover_project_integration(
             first_text, _ = _read_discovery_text(first_path, first_rel)
         except SetupError as exc:
             unresolved.append({"kind": "rule", "path": first_rel, "reason": str(exc)})
+            continue
+        if shared.LEGACY_WORKFLOW_MARKER in first_text:
             continue
         for raw in _extract_relative_paths(first_text):
             candidates = [first_path.parent / raw, root / raw]
@@ -1251,12 +1056,13 @@ def _discover_project_integration(
                 "suggested_purpose": "human guide path",
                 "suggested_load_policy": "on-demand",
                 "human_guide": True,
-                "generated_target": False,
                 "sha256": None,
             })
             continue
         try:
             text, digest = _read_discovery_text(path, relative)
+            if relative != agents_rel and shared.LEGACY_WORKFLOW_MARKER in text:
+                continue
             files_seen += 1
             scanned_rules.append({"path": relative, "sha256": digest})
             if relative == agents_rel:
@@ -1269,7 +1075,6 @@ def _discover_project_integration(
                 "suggested_purpose": purpose,
                 "suggested_load_policy": policy,
                 "human_guide": relative == human_guide,
-                "generated_target": relative == workflow_rel and GENERATOR_MARKER in text,
                 "sha256": digest,
             })
         except SetupError as exc:
@@ -1329,7 +1134,7 @@ def _discover_project_integration(
     effective_rule_bindings = {agents_rel: default_agents_binding, **rule_binding_map}
     for item in rule_candidates:
         path = str(item["path"])
-        if path == agents_rel or path == workflow_rel or item["human_guide"]:
+        if path == agents_rel or item["human_guide"]:
             continue
         if path not in effective_rule_bindings and path not in ignored_rule_set:
             unresolved.append({"kind": "rule_binding", "path": path, "reason": "rule_candidate_requires_binding_or_ignore"})
@@ -1407,7 +1212,7 @@ def _discover_project_integration(
     return {
         "status": status,
         "agents_path": agents_rel,
-        "workflow_rule_path": workflow_rel,
+        "project_config_path": PROJECT_CONFIG,
         "scm": {"provider": selected_provider, "evidence": scm_evidence},
         "rule_candidates": public_rule_candidates,
         "rule_bindings": [effective_rule_bindings[path] for path in sorted(effective_rule_bindings)],
@@ -1499,127 +1304,6 @@ def _reconcile_skill_loadings(
     return tuple(desired_map[key] for key in sorted(desired_map)), changes, blocked
 
 
-def render_workflow_rule(
-    agents_path: str,
-    workflow_rule_path: str,
-    spec_storage: Mapping[str, str],
-    roadmap_storage: Mapping[str, str],
-    human_guide: str | None,
-    discovery: Mapping[str, object],
-    skill_loadings: tuple[dict[str, str], ...],
-    documentation: Mapping[str, object],
-) -> bytes:
-    scm = discovery["scm"]
-    evidence = [item["source"] for item in scm["evidence"] if item["provider"] == scm["provider"]]
-    scm_evidence = "、".join(f"`{item}`" for item in evidence) or "未配置"
-    rule_groups: dict[str, list[str]] = {}
-    for item in discovery["rule_bindings"]:
-        rule_groups.setdefault(item["load_policy"], []).append(
-            f"`{item['path']}` = {item['purpose']}"
-        )
-    rule_lines = [
-        f"- `{policy}`：" + "；".join(entries)
-        for policy, entries in rule_groups.items()
-    ]
-    skill_lines = []
-    for item in discovery["skill_root_bindings"]:
-        suffix = f"；authority = `{item['authority']}`" if item["decision"] == "mirror" else ""
-        skill_lines.append(f"- `{item['path']}`：`{item['decision']}`{suffix}")
-    skill_loading_groups: dict[str, list[str]] = {}
-    for item in skill_loadings:
-        skill_loading_groups.setdefault(item["load_policy"], []).append(item["skill"])
-    skill_loading_blocks = [
-        "\n".join((
-            f"- `{policy}`",
-            *(f"  - `{skill}`" for skill in sorted(skill_loading_groups[policy])),
-        ))
-        for policy in SKILL_LOAD_POLICY_ORDER
-        if policy in skill_loading_groups
-    ]
-    unresolved_lines = [
-        f"- {item.get('kind', 'unknown')}：`{item.get('path', '.')}`（{item.get('reason', 'unresolved')}）"
-        for item in discovery["unresolved"]
-    ]
-    conflict_lines = [
-        f"- {item.get('kind', 'unknown')}：{item.get('reason', 'conflict')}"
-        for item in discovery["conflicts"]
-    ]
-    binding_lines = [
-        f"- Project AGENTS：`{agents_path}`",
-        f"- SCM：{scm_evidence}",
-    ]
-    if human_guide:
-        binding_lines.append(
-            f"- Human Guide：`{human_guide}`（只读引用；setup 不管理正文）"
-        )
-    ignored_rules = discovery["ignored_rule_candidates"]
-    if ignored_rules:
-        binding_lines.append(
-            f"- Setup 不绑定为项目规则：已分类 {len(ignored_rules)} 项"
-        )
-
-    sections = [
-        f"{GENERATOR_MARKER}\n{SCHEMA_MARKER}\n# Sacha Orchestra 项目接入",
-        "`setup-project` 生成；只记录项目差异。",
-        "## 项目绑定\n\n" + "\n".join(binding_lines),
-    ]
-    if rule_lines:
-        sections.append("### Rule bindings\n\n" + "\n".join(rule_lines))
-    if skill_lines:
-        sections.append("### Skill roots\n\n" + "\n".join(skill_lines))
-    if skill_loading_blocks:
-        sections.append("### Skill loading\n\n" + "\n\n".join(skill_loading_blocks))
-    storage_lines = [
-        f"- Spec：`{spec_storage['root']}`",
-        f"- 任务目录：`{spec_storage['directory_pattern']}`",
-        f"- 文件：`{spec_storage['file_name']}`；探索决定：`{DECISIONS_FILE_NAME}`（按需，与 Spec 同目录）",
-    ]
-    if roadmap_storage:
-        storage_lines.append(f"- Roadmap：`{roadmap_storage['root']}`")
-        storage_lines.append(
-            f"- Roadmap 文件：`{roadmap_storage['file_pattern']}`"
-        )
-    if documentation["policy"] == "disabled":
-        storage_lines.append("- 项目文档：`disabled`")
-    else:
-        storage_lines.append(
-            f"- 项目文档：`{documentation['policy']}` -> `{documentation['root']}`；"
-            f"write = `{documentation['write_authorization']}`"
-        )
-        catalog = documentation.get("template_catalog")
-        if catalog:
-            storage_lines.append(
-                f"- document-template catalog：path kind = `{catalog['path_kind']}`；"
-                f"path = `{catalog['path']}`"
-            )
-    storage_lines.append(
-        f"- 项目 Context：`{_project_context_path(spec_storage)}`"
-        "（术语与跨任务约束；setup 只记录 path，不创建正文）"
-    )
-    sections.append("### Storage\n\n" + "\n".join(storage_lines))
-    if unresolved_lines:
-        sections.append("### Unresolved\n\n" + "\n".join(unresolved_lines))
-    if conflict_lines:
-        sections.append("### Conflicts\n\n" + "\n".join(conflict_lines))
-    text = "\n\n".join(sections) + "\n"
-    return text.encode("utf-8")
-
-
-def render_workflow_state(discovery: Mapping[str, object]) -> bytes:
-    return (
-        json.dumps(
-            {
-                "generator": WORKFLOW_STATE_GENERATOR,
-                "schemaVersion": WORKFLOW_STATE_SCHEMA_VERSION,
-                "ignoredRuleCandidates": discovery["ignored_rule_candidates"],
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n"
-    ).encode("utf-8")
-
-
 def _normalize_project_rules_skill(value: str) -> str:
     skill = value.strip()
     if not CANONICAL_SKILL.fullmatch(skill):
@@ -1636,6 +1320,7 @@ def _normalize_project_rules_content(content: bytes) -> bytes:
     reserved = (
         AGENTS_BEGIN,
         AGENTS_END,
+        *LEGACY_AGENTS_MARKERS,
         PROJECT_RULES_BEGIN,
         PROJECT_RULES_END,
         PROJECT_RULES_HASH,
@@ -1648,6 +1333,21 @@ def _normalize_project_rules_content(content: bytes) -> bytes:
     return normalized.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
 
 
+def _agents_bounds(preimage: bytes) -> tuple[int, int] | None:
+    pairs = ((AGENTS_BEGIN, AGENTS_END), LEGACY_AGENTS_MARKERS)
+    markers = [(start.encode(), end.encode()) for start, end in pairs]
+    found = [(start, end) for start, end in markers if start in preimage or end in preimage]
+    if not found:
+        return None
+    if len(found) != 1 or any(preimage.count(marker) != 1 for marker in found[0]):
+        raise SetupError("Project AGENTS contains duplicate or broken managed markers")
+    start, end = found[0]
+    first, last = preimage.index(start), preimage.index(end) + len(end)
+    if last <= first:
+        raise SetupError("Project AGENTS managed markers are out of order")
+    return first, last
+
+
 def _extract_project_rules(
     preimage: bytes | None,
     *,
@@ -1655,18 +1355,10 @@ def _extract_project_rules(
 ) -> dict[str, bytes]:
     if preimage is None:
         return {}
-    text = preimage.decode("utf-8")
-    begin_count = text.count(AGENTS_BEGIN)
-    end_count = text.count(AGENTS_END)
-    if begin_count == 0 and end_count == 0:
+    bounds = _agents_bounds(preimage)
+    if not bounds:
         return {}
-    if begin_count != 1 or end_count != 1:
-        raise SetupError("Project AGENTS contains duplicate or broken managed markers")
-    start = text.index(AGENTS_BEGIN) + len(AGENTS_BEGIN)
-    finish = text.find(AGENTS_END, start)
-    if finish < 0:
-        raise SetupError("Project AGENTS managed markers are out of order")
-    managed = text[start:finish]
+    managed = preimage[bounds[0]:bounds[1]].decode("utf-8")
     if LEGACY_PROJECT_RULES_HEADING in managed:
         if not replace_legacy:
             raise SetupError(
@@ -1720,13 +1412,8 @@ def _has_legacy_project_rules(preimage: bytes | None) -> bool:
     """Return whether the validated managed block contains unattributed legacy rules."""
     if preimage is None:
         return False
-    text = preimage.decode("utf-8")
-    if AGENTS_BEGIN not in text:
-        return False
-    start = text.index(AGENTS_BEGIN) + len(AGENTS_BEGIN)
-    finish = text.index(AGENTS_END, start)
-    managed = text[start:finish]
-    return LEGACY_PROJECT_RULES_HEADING in managed
+    bounds = _agents_bounds(preimage)
+    return bool(bounds and LEGACY_PROJECT_RULES_HEADING.encode("utf-8") in preimage[bounds[0]:bounds[1]])
 
 
 def _reconcile_project_rules(
@@ -1765,12 +1452,12 @@ def _reconcile_project_rules(
     return planned, reconciliation
 
 
-def render_agents_block(workflow_rule_path: str, project_rules: Mapping[str, bytes] | None = None) -> bytes:
+def render_agents_block(project_rules: Mapping[str, bytes] | None = None) -> bytes:
     text = f"""{AGENTS_BEGIN}
 ## Sacha Orchestra 接入
 
 - 现状或可行性若能直接核实，按当前问题回答。用户转而要求准备方案或实施改动时，区分已查明的现状与这次新增或改动的操作。新操作的作用对象、结果或验收仍有实质取舍，或确需正式规划、协调、独立评审或恢复时，使用 `sacha-orchestra:using-sacha`。首次使用时，从技能正文所在目录先读 `../../core/interaction.md` 的进度部分，再读技能正文。可以直接处理的任务按项目规则继续，按需使用领域技能并完成必要验证。
-- 工作需要项目接入配置时，读取 `{workflow_rule_path}`。沿用已有授权，只询问缺少的决定或授权。入口和角色流转按插件内规则处理。
+- 工作需要项目接入配置时，读取 `{PROJECT_CONFIG}`。沿用已有授权，只询问缺少的决定或授权。入口和角色流转按插件内规则处理。
 {AGENTS_END}"""
     body = text.encode("utf-8")
     if project_rules:
@@ -1792,25 +1479,16 @@ def render_agents_block(workflow_rule_path: str, project_rules: Mapping[str, byt
 def _merge_agents(preimage: bytes | None, managed_block: bytes) -> bytes:
     if preimage is None:
         return managed_block + b"\n"
-    begin = AGENTS_BEGIN.encode("utf-8")
-    end = AGENTS_END.encode("utf-8")
-    begin_count = preimage.count(begin)
-    end_count = preimage.count(end)
-    if begin_count == 0 and end_count == 0:
+    bounds = _agents_bounds(preimage)
+    if bounds is None:
         separator = b"" if not preimage else (b"\n" if preimage.endswith(b"\n") else b"\n\n")
         return preimage + separator + managed_block + b"\n"
-    if begin_count != 1 or end_count != 1:
-        raise SetupError("Project AGENTS contains duplicate or broken managed markers")
-    start = preimage.find(begin)
-    finish = preimage.find(end)
-    if start < 0 or finish < start:
-        raise SetupError("Project AGENTS managed markers are out of order")
-    finish += len(end)
+    start, finish = bounds
     return preimage[:start] + managed_block + preimage[finish:]
 
 
 def _base_result(
-    workflow_rel: str,
+    config_rel: str,
     agents_rel: str,
     manage_agents: bool,
 ) -> dict[str, object]:
@@ -1818,8 +1496,7 @@ def _base_result(
         "status": "ready",
         "transaction": "dry_run",
         "discovery": {"status": "not_run"},
-        "workflow_rule": {"path": workflow_rel, "action": "unknown"},
-        "workflow_state": {"path": "<unknown>", "action": "unknown"},
+        "project_config": {"path": config_rel, "action": "unknown"},
         "agents_block": {"path": agents_rel, "enabled": manage_agents, "action": "disabled"},
         "project_rules_reconciliation": {"keep": [], "add": [], "update": [], "remove": []},
         "project_skill_assessments": [],
@@ -1927,22 +1604,16 @@ def run_setup(
         }
 
     try:
-        workflow_path, workflow_rel = _normalize_relative_path(root, config.workflow_rule_path, "workflow_rule_path")
-        workflow_state_path = workflow_path.with_suffix(".state.json")
-        workflow_state_rel = workflow_state_path.relative_to(root).as_posix()
-        workflow_state_data = (
-            workflow_state_path.read_bytes() if workflow_state_path.is_file() else None
-        )
-        if workflow_state_data is not None:
-            _parse_workflow_state(workflow_state_data)
-        if workflow_state_data is not None and not workflow_path.is_file():
-            raise SetupError("managed workflow state exists without its workflow rule")
-        existing_values: dict[str, object] = {}
-        if workflow_path.is_file():
-            existing_values = _parse_existing_project_values(
-                workflow_path.read_bytes(),
-                workflow_state_data,
-            )
+        project_config_path = shared.config_path(root, SetupError)
+        project_config_state = _file_state(project_config_path)
+        config_existed, config_preimage, config_hash = project_config_state
+        legacy_sources = {}
+        if config_existed:
+            if config.migrate_legacy or config.legacy_workflow_rule_path is not None:
+                raise SetupError("This project already has .sacha/project.json")
+            existing_values = shared.parse_project_config(config_preimage, SetupError)
+        else:
+            existing_values, legacy_sources = _legacy_source(root, config)
         effective_agents_path = config.agents_path
         if config.agents_path == "AGENTS.md" and existing_values.get("agents_path"):
             effective_agents_path = str(existing_values["agents_path"])
@@ -2010,14 +1681,8 @@ def run_setup(
             existing_spec_storage = existing_values.get("spec_storage", {})
             if existing_spec_storage:
                 spec_base_kind = existing_spec_storage.get("root_kind")
-                spec_base = shared.spec_base_from_storage_root(
-                    str(existing_spec_storage.get("root", "")), SetupError, "normalized Spec storage root",
-                )
+                spec_base = existing_spec_storage["base"]
                 spec_storage_source = "existing-binding"
-            elif workflow_path.is_file():
-                spec_base_kind = None
-                spec_base = None
-                spec_storage_source = "missing-existing-binding"
             else:
                 spec_base_kind = DEFAULT_SPEC_BASE_KIND
                 spec_base = DEFAULT_SPEC_BASE
@@ -2050,7 +1715,9 @@ def run_setup(
             roadmap_root=roadmap_root,
         )
         expected_agents = _normalize_hash(config.expected_agents_sha256, "expected_agents_sha256")
-        expected_workflow = _normalize_hash(config.expected_workflow_sha256, "expected_workflow_sha256")
+        expected_config = _normalize_hash(config.expected_project_config_sha256, "expected_project_config_sha256")
+        if expected_config is not None and config_hash != expected_config:
+            raise SetupError("Project configuration expected SHA-256 is stale")
         confirmed_planned_delta = _normalize_hash(
             confirmed_planned_delta_sha256,
             "confirmed_planned_delta_sha256",
@@ -2084,21 +1751,26 @@ def run_setup(
         skill_loading_dirty = tuple(
             str(item) for item in existing_values.get("skill_loading_dirty", ())
         )
-        if workflow_path == agents_path:
-            raise SetupError("workflow rule and Project AGENTS must be different files")
+        if agents_path == project_config_path or agents_path in legacy_sources:
+            raise SetupError("Project AGENTS must be separate from project configuration and migration sources")
+        if config.migrate_legacy and agents_path.is_file() and _agents_bounds(agents_path.read_bytes()) and not config.manage_agents:
+            raise SetupError("Migration must update the existing managed AGENTS block with --manage-agents")
     except (OSError, UnicodeError, SetupError) as exc:
         result = _base_result("<invalid>", "<invalid>", config.manage_agents)
         message = str(exc) if isinstance(exc, (SetupError, UnicodeError)) else f"filesystem operation failed: {type(exc).__name__}"
         result.update(status="refused", transaction="no_write", conflicts=[message])
         return result
 
-    result = _base_result(workflow_rel, agents_rel, config.manage_agents)
+    result = _base_result(PROJECT_CONFIG, agents_rel, config.manage_agents)
+    if config.migrate_legacy:
+        result["legacy_migration"] = {"policy": "retain", "sources": [
+            path.relative_to(root).as_posix() for path, state in legacy_sources.items() if state[0]
+        ]}
     discovery = _discover_project_integration(
         root,
         agents_path=agents_path,
         agents_rel=agents_rel,
-        workflow_path=workflow_path,
-        workflow_rel=workflow_rel,
+        legacy_sources={path.relative_to(root).as_posix() for path in legacy_sources},
         configured_rule_paths=config.rule_paths,
         configured_skill_roots=config.skill_roots,
         human_guide=human_guide,
@@ -2186,90 +1858,7 @@ def run_setup(
     discovery_blocked = discovery["status"] != "complete"
     targets: list[dict[str, object]] = []
     try:
-        workflow_existed, workflow_preimage, workflow_hash = _file_state(workflow_path)
-        workflow_generated = render_workflow_rule(
-            agents_rel,
-            workflow_rel,
-            spec_storage,
-            roadmap_storage,
-            human_guide,
-            discovery,
-            effective_skill_loadings,
-            documentation,
-        )
-        workflow_action = "unchanged" if workflow_preimage == workflow_generated else ("update" if workflow_existed else "create")
-        result["workflow_rule"] = {
-            "path": workflow_rel,
-            "action": workflow_action,
-            "planned_content": workflow_generated.decode("utf-8"),
-        }
-        result["targets"][workflow_rel] = _target_record(workflow_rel, workflow_existed, workflow_hash)
-        if workflow_existed:
-            assert workflow_preimage is not None
-            has_generator = GENERATOR_MARKER.encode("utf-8") in workflow_preimage
-            schema_markers = re.findall(rb"<!-- Schema Version: ([^>]+) -->", workflow_preimage)
-            if has_generator and schema_markers in (
-                [str(LEGACY_SCHEMA_VERSION).encode("ascii")],
-                [str(SCHEMA_VERSION).encode("ascii")],
-            ):
-                pass
-            elif has_generator or schema_markers:
-                result["workflow_rule"]["action"] = "refuse"
-                raise SetupError("workflow rule has incomplete or unknown generator/schema markers")
-            else:
-                if not write:
-                    workflow_action = "replace_unmanaged_workflow"
-                    result["workflow_rule"]["action"] = workflow_action
-                elif not config.replace_unmanaged_workflow:
-                    result["workflow_rule"]["action"] = "refuse"
-                    raise SetupError("existing workflow rule is unmanaged; explicit replacement is required")
-                elif expected_workflow is None or expected_workflow != workflow_hash:
-                    result["workflow_rule"]["action"] = "refuse"
-                    raise SetupError("unmanaged workflow rule expected SHA-256 is missing or stale")
-            if write and workflow_preimage != workflow_generated and has_generator:
-                if expected_workflow is None or expected_workflow != workflow_hash:
-                    result["workflow_rule"]["action"] = "refuse"
-                    raise SetupError("managed workflow rule expected SHA-256 is missing or stale")
-        if workflow_action != "unchanged":
-            targets.append({
-                "path": workflow_path,
-                "relative": workflow_rel,
-                "existed": workflow_existed,
-                "preimage": workflow_preimage,
-                "pre_hash": workflow_hash,
-                "generated": workflow_generated,
-                "generated_hash": sha256_bytes(workflow_generated),
-            })
-
-        workflow_state_existed, workflow_state_preimage, workflow_state_hash = _file_state(
-            workflow_state_path
-        )
-        workflow_state_generated = render_workflow_state(discovery)
-        workflow_state_action = (
-            "unchanged"
-            if workflow_state_preimage == workflow_state_generated
-            else ("update" if workflow_state_existed else "create")
-        )
-        result["workflow_state"] = {
-            "path": workflow_state_rel,
-            "action": workflow_state_action,
-        }
-        result["targets"][workflow_state_rel] = _target_record(
-            workflow_state_rel,
-            workflow_state_existed,
-            workflow_state_hash,
-        )
-        if workflow_state_action != "unchanged":
-            targets.append({
-                "path": workflow_state_path,
-                "relative": workflow_state_rel,
-                "existed": workflow_state_existed,
-                "preimage": workflow_state_preimage,
-                "pre_hash": workflow_state_hash,
-                "generated": workflow_state_generated,
-                "generated_hash": sha256_bytes(workflow_state_generated),
-            })
-
+        project_rules = existing_values.get("project_rules", [])
         if config.manage_agents:
             agents_existed, agents_preimage, agents_hash = _file_state(agents_path)
             result["agents_block"] = {
@@ -2304,9 +1893,10 @@ def run_setup(
                 config.remove_project_rules_skills,
             )
             result["project_rules_reconciliation"] = project_rules_reconciliation
+            project_rules = sorted(planned_project_rules)
             agents_generated = _merge_agents(
                 agents_preimage,
-                render_agents_block(workflow_rel, planned_project_rules),
+                render_agents_block(planned_project_rules),
             )
             agents_action = "unchanged" if agents_preimage == agents_generated else ("update" if agents_existed else "create")
             result["agents_block"] = {
@@ -2327,6 +1917,29 @@ def run_setup(
                     "generated": agents_generated,
                     "generated_hash": sha256_bytes(agents_generated),
                 })
+        project_config = {
+            "generator": shared.CONFIG_GENERATOR, "schema_version": shared.SCHEMA_VERSION,
+            "agents_path": agents_rel, "human_guide": human_guide,
+            "scm_provider": discovery["scm"]["provider"],
+            "spec_storage": spec_storage, "roadmap_storage": roadmap_storage or None,
+            "documentation": {"template_catalog": None, **documentation},
+            "rule_bindings": discovery["rule_bindings"],
+            "ignored_rule_candidates": discovery["ignored_rule_candidates"],
+            "skill_root_bindings": discovery["skill_root_bindings"],
+            "skill_loadings": effective_skill_loadings,
+            "project_rules": project_rules,
+        }
+        generated = (json.dumps(project_config, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        shared.parse_project_config(generated, SetupError)
+        action = "unchanged" if generated == config_preimage else ("update" if config_existed else "create")
+        result["project_config"] = {"path": PROJECT_CONFIG, "action": action, "planned_content": generated.decode("utf-8")}
+        result["targets"][PROJECT_CONFIG] = _target_record(PROJECT_CONFIG, config_existed, config_hash)
+        if action != "unchanged":
+            targets.insert(0, {
+                "path": project_config_path, "relative": PROJECT_CONFIG,
+                "existed": config_existed, "preimage": config_preimage, "pre_hash": config_hash,
+                "generated": generated, "generated_hash": sha256_bytes(generated),
+            })
     except (OSError, UnicodeError, SetupError) as exc:
         message = str(exc) if isinstance(exc, (SetupError, UnicodeError)) else f"filesystem operation failed: {type(exc).__name__}"
         result.update(status="refused", transaction="no_write", conflicts=[message])
@@ -2358,6 +1971,9 @@ def run_setup(
         "planned": planned_configuration,
         "sources": configuration_sources,
         "changed_files": result["changed_files"],
+        "legacy_sources": {
+            path.relative_to(root).as_posix(): state[2] for path, state in legacy_sources.items()
+        },
         "targets": [
             {
                 "path": target["relative"],
@@ -2422,9 +2038,19 @@ def run_setup(
         )
         return result
 
+    def check_sources() -> None:
+        shared.config_path(root, SetupError)
+        for path, snapshot in legacy_sources.items():
+            if _file_state(path) != snapshot:
+                raise SetupError("Legacy migration source changed after validation")
+        if not any(target["path"] == project_config_path for target in targets):
+            if _file_state(project_config_path) != project_config_state:
+                raise SetupError("Project configuration changed after validation")
+
     created_dirs: list[Path] = []
     prepared: dict[str, Path] = {}
     try:
+        check_sources()
         for target in targets:
             created_dirs.extend(_create_parent_dirs(root, target["path"].parent))
         for target in targets:
@@ -2445,14 +2071,18 @@ def run_setup(
             hook = hooks.get("before_replace")
             if hook:
                 hook(index, target["relative"], dict(prepared))
+            check_sources()
             existed, _, current_hash = _file_state(target["path"])
             if existed != target["existed"] or current_hash != target["pre_hash"]:
                 raise SetupError("target changed immediately before replacement")
             temp_path = prepared[target["relative"]]
-            os.replace(temp_path, target["path"])
+            shared.change_file(
+                target["path"], target["preimage"], target["generated"], SetupError,
+                prepared=temp_path, label="project-config",
+            )
             prepared.pop(target["relative"], None)
             # Record the replacement before any post-replacement observation.
-            # If hashing or an internal seam fails after os.replace, the target
+            # If hashing or an internal seam fails after the atomic change, the target
             # must still enter compensation accounting.
             replaced_targets.append(target)
             result["replaced"].append(target["relative"])
@@ -2461,11 +2091,19 @@ def run_setup(
                 hook(index, target["relative"], target["path"])
             if sha256_bytes(target["path"].read_bytes()) != target["generated_hash"]:
                 raise OSError("post-replacement hash validation failed")
+        check_sources()
     except Exception as exc:  # fault injection deliberately exercises this boundary
-        result["conflicts"].append(f"replacement failed: {type(exc).__name__}")
+        result["conflicts"].append(f"replacement failed: {type(exc).__name__}: {exc}")
+        atomic_transaction = exc.transaction if isinstance(exc, shared.AtomicWriteConflict) else "no_write"
+        if atomic_transaction == "partial_write":
+            result["restore_failed"].append(target["relative"])
+            result["recovery_steps"].append(str(exc))
         if not replaced_targets:
             result["cleanup_failed"] = _cleanup_paths(root, list(prepared.values()), created_dirs)
-            result.update(status="refused", transaction="no_write")
+            result.update(
+                status="refused" if atomic_transaction == "no_write" else "failed",
+                transaction=atomic_transaction,
+            )
             return result
         for target in reversed(replaced_targets):
             relative = target["relative"]
@@ -2476,14 +2114,10 @@ def run_setup(
                 existed, _, current_hash = _file_state(target["path"])
                 if not existed or current_hash != target["generated_hash"]:
                     raise SetupError("current file no longer matches generated hash; refusing to overwrite concurrent change")
-                if target["existed"]:
-                    restore_temp = _prepare_temp(target["path"], target["preimage"])
-                    try:
-                        os.replace(restore_temp, target["path"])
-                    finally:
-                        restore_temp.unlink(missing_ok=True)
-                else:
-                    target["path"].unlink()
+                shared.change_file(
+                    target["path"], target["generated"], target["preimage"], SetupError,
+                    label="project-config",
+                )
                 restored_exists, _, restored_hash = _file_state(target["path"])
                 if restored_exists != target["existed"] or restored_hash != target["pre_hash"]:
                     raise OSError("compensating restore validation failed")
@@ -2506,7 +2140,7 @@ def run_setup(
                         "且确认无并发改动时删除该本次新建文件。"
                     )
                 result["recovery_steps"].append(step)
-                result["conflicts"].append(f"restore failed for {relative}: {type(restore_exc).__name__}")
+                result["conflicts"].append(f"restore failed for {relative}: {type(restore_exc).__name__}: {restore_exc}")
 
         result["cleanup_failed"] = _cleanup_paths(root, list(prepared.values()), created_dirs)
         if result["restore_failed"]:
@@ -2549,7 +2183,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate Sacha Project Integration files safely.")
     parser.add_argument("--project-root", required=True, type=Path)
     parser.add_argument("--agents-path", default="AGENTS.md")
-    parser.add_argument("--workflow-rule-path", default="docs/workflow-rule.md")
+    parser.add_argument("--migrate-legacy", action="store_true")
+    parser.add_argument("--legacy-workflow-rule-path")
     parser.add_argument("--spec-base-kind", choices=tuple(sorted(shared.PATH_KINDS)))
     parser.add_argument(
         "--spec-base",
@@ -2591,8 +2226,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--project-skill-evidence", action="append", default=[])
     parser.add_argument("--manage-agents", action="store_true")
     parser.add_argument("--expected-agents-sha256")
-    parser.add_argument("--replace-unmanaged-workflow", action="store_true")
-    parser.add_argument("--expected-workflow-sha256")
+    parser.add_argument("--expected-project-config-sha256")
     parser.add_argument("--confirmed-planned-delta-sha256")
     parser.add_argument(
         "--project-rules-file",
@@ -2625,7 +2259,8 @@ def main() -> int:
     config = SetupConfig(
         project_root=args.project_root,
         agents_path=args.agents_path,
-        workflow_rule_path=args.workflow_rule_path,
+        migrate_legacy=args.migrate_legacy,
+        legacy_workflow_rule_path=args.legacy_workflow_rule_path,
         spec_base_kind=args.spec_base_kind,
         spec_base=args.spec_base,
         roadmap_root_kind=args.roadmap_root_kind,
@@ -2652,8 +2287,7 @@ def main() -> int:
         project_skill_evidence=tuple(args.project_skill_evidence),
         manage_agents=args.manage_agents,
         expected_agents_sha256=args.expected_agents_sha256,
-        replace_unmanaged_workflow=args.replace_unmanaged_workflow,
-        expected_workflow_sha256=args.expected_workflow_sha256,
+        expected_project_config_sha256=args.expected_project_config_sha256,
         project_rules_sources=project_rules_sources,
         remove_project_rules_skills=remove_project_rules_skills,
         replace_legacy_project_rules=args.replace_legacy_project_rules,

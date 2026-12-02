@@ -13,7 +13,7 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
 ## 输入与首查
 
 1. 用户提供项目起始目录时沿用。否则由[解析器](scripts/resolve_provider_queries.py)根据项目接入配置、`AGENTS.md` 和版本控制信息确定唯一项目根目录。仍有多个候选时保留 `unresolved`。
-2. 刷新时读取并沿用已有的项目规则绑定、技能加载策略、技能根目录策略、文档位置和写入策略。核对新发现或实际变化的技能时，用运行环境目录核实 `name`、`description` 与 `path`，必要时用 Provider 资料核对副作用。按[领域技能加载规则](../using-sacha/SKILL.md#领域技能加载)确认适用的加载策略。完整读取 `authority`/`independent` 正文和调用必需路径，只映射运行环境可见且可独立使用的技能。
+2. 刷新时从项目根的 `.sacha/project.json` 读取并沿用已有的项目规则绑定、技能加载策略、技能根目录策略、文档位置和写入策略。核对新发现或实际变化的技能时，用运行环境目录核实 `name`、`description` 与 `path`，必要时用 Provider 资料核对副作用。按[领域技能加载规则](../using-sacha/SKILL.md#领域技能加载)确认适用的加载策略。完整读取 `authority`/`independent` 正文和调用必需路径，只映射运行环境可见且可独立使用的技能。
 3. `project.rules` 使用用户明示或本轮已选 Provider 的正式资源原始字节。
 
 已选技能依赖独立项目数据绑定时，通过 Provider 的只读入口核对，复用有效绑定和已有禁用决定。缺失或失效时先核对现有授权，在授权内由 Provider 的配置技能处理。确实需要用户决定时按动作顺序第 6 步处理。普通项目接入不授权修改用户级配置。Provider 数据绑定由 Provider 管理，不复制到项目接入配置。
@@ -27,8 +27,14 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
    - 外部 path 标记 `non-portable`；文件系统根无效。
 3. 模板目录可选。生成器校验 `profiles.json`，项目接入配置只保存其目录类型和路径。模板选择见 [`document-project`](../../internal/document-project/WORKFLOW.md#动作顺序)。
 4. 读取受管块，按归属标记保留适用项、刷新同源资源、合并新来源。替换来源不明的旧段须有用户明确指定的来源，并核对原始资源。旧 `SOURCE SHA-256` 随对应内容刷新移除。
-5. 刷新时让生成器复用已有配置，只提供本次需要更改的设置。必须整组提交的绑定列表保留原有的其他项。试运行取得 `delta` 和 `planned_delta_sha256` 后，在已有授权内将该值传给 `--confirmed-planned-delta-sha256` 写入。
+5. 刷新时让生成器复用已有配置，只提供本次需要更改的设置。必须整组提交的绑定列表保留原有的其他项。试运行核对 `changed_files`、`project_config` 与 `write_confirmation.planned_delta_sha256` 后，在已有授权内将该值传给 `--confirmed-planned-delta-sha256` 写入。
 6. 计划变化时重新试运行。只有变化会影响权限、写入位置或实际行为，而且从已有配置、项目规则和用户决定中仍无法确定做法时，才询问需要用户决定的部分。
+
+## 迁移 1.x 项目
+
+用户授权迁移时，用 `--migrate-legacy` 试运行并核对旧文件、保留的绑定和新配置。支持 Schema v3/v4 的受管 `workflow-rule.md` 及其 `workflow-rule.state.json`，Schema v2 Markdown 明确拒绝。生成器优先识别旧 AGENTS 受管块的路径，默认检查 `docs/workflow-rule.md`。非默认旧路径也可用 `--legacy-workflow-rule-path` 明确指定。已有受管 AGENTS 时传 `--manage-agents` 与 `--expected-agents-sha256`，用同一试运行的确认值写入。若旧条目有多种加载策略，先按生成器报告确认仍有效的一项。
+
+迁移提交 `.sacha/project.json`（JSON schema 2）并切换获准更新的 AGENTS 受管块。旧 Markdown 和状态文件原样保留，迁移后由 JSON 提供机器配置。旧文件中仍适用的自定义说明可继续作为历史资料查看，若要作为现行项目规则，应纳入已确认的规则绑定。
 
 ## 输出
 
@@ -39,7 +45,7 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
 
 - 普通任务不调用；写入只来自本轮显式配置/刷新授权。标记外的 AGENTS 保持不变，写入原子且可恢复。
 - 技能提供方可选。没有提供方时，仍检查当前运行环境能读取的项目技能。没有可用的技能绑定时，按项目规则使用已有工具。
-- `workflow-rule.md` 只记录该项目的运行差异，状态文件供接入配置恢复使用。
+- `.sacha/project.json` 保存唯一的项目接入配置与 `project-rules` 来源身份。规则正文保留在 AGENTS 受管块，任务状态及本次授权各有来源。
 - Spec base、Roadmap root、Project Documentation root 和 template catalog root 各自独立；Project Context path 由 Spec base 派生。
 - 模板目录的 Profile 选择和正文生成由 `document-project` 处理。
 - `project-rules` 按规范技能的归属和资源完整内容合并。项目规则文件只保留一个受管区，删除须由用户明确决定。

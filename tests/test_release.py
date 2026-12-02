@@ -294,12 +294,15 @@ class ReleaseScriptTests(unittest.TestCase):
                             manifest.write_text(original, encoding="utf-8")
             for path in (
                 "adapters/codex/scripts/agy_acp.py",
-                "adapters/codex/scripts/cbc_acp.py",
+                "scripts/acp_common.py",
+                "scripts/cbc_acp.py",
                 "adapters/antigravity/scripts/codex_exec.py",
+                "adapters/antigravity/scripts/codex_queue.py",
                 "internal/document-project/scripts/generate_project_document.py",
                 "skills/setup-project/scripts/resolve_provider_queries.py",
                 "scripts/template_catalog.py",
                 "scripts/project_integration.py",
+                "scripts/project_integration_legacy.py",
             ):
                 script = plugin / path
                 original = script.read_bytes()
@@ -317,11 +320,18 @@ class ReleaseScriptTests(unittest.TestCase):
                         self.assertIn(f"Python entrypoint syntax is invalid: {script.name}", result.stdout)
                 finally:
                     script.write_bytes(original)
-            adapter = plugin / "adapters" / "antigravity" / "runtime-adapter.md"
-            adapter.unlink()
-            result = validate()
-            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            self.assertIn("Required production entrypoint is missing", result.stdout)
+            for path in ("antigravity/runtime-adapter.md", "external-agents.md"):
+                adapter = plugin / "adapters" / path
+                with self.subTest(path=path, defect="missing"):
+                    original = adapter.read_bytes()
+                    try:
+                        adapter.unlink()
+                        result = validate()
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        self.assertIn("Required production entrypoint is missing", result.stdout)
+                        self.assertIn(path, result.stdout.replace("\\", "/"))
+                    finally:
+                        adapter.write_bytes(original)
 
     def test_unmapped_production_script_is_rejected(self) -> None:
         path = "scripts/new_producer.py"
@@ -369,6 +379,10 @@ class ReleaseScriptTests(unittest.TestCase):
                 "tests.test_document_project",
                 "tests.test_skill_loading",
             },
+            "plugins/sacha-orchestra/scripts/project_integration_legacy.py": {
+                "tests.test_setup_project",
+                "tests.test_skill_loading",
+            },
         }
         for path, expected in cases.items():
             with self.subTest(path=path):
@@ -385,13 +399,15 @@ class ReleaseScriptTests(unittest.TestCase):
             for path in adapter.rglob("*")
             if path.is_file() and path.suffix in {".js", ".mjs", ".cjs", ".py", ".ps1"}
         ]
-        self.assertEqual(sorted(executable_helpers), ["scripts/agy_acp.py", "scripts/cbc_acp.py"])
+        self.assertEqual(sorted(executable_helpers), ["scripts/agy_acp.py"])
         helper = "plugins/sacha-orchestra/adapters/codex/scripts/agy_acp.py"
+        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_agy_acp"])
+        helper = "plugins/sacha-orchestra/scripts/acp_common.py"
         self.assertEqual(
             release.narrow_test_modules([helper], set()),
-            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_codex_exec"],
+            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_codex_exec", "tests.test_codex_queue"],
         )
-        helper = "plugins/sacha-orchestra/adapters/codex/scripts/cbc_acp.py"
+        helper = "plugins/sacha-orchestra/scripts/cbc_acp.py"
         self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cbc_acp"])
         path = "plugins/sacha-orchestra/adapters/codex/runtime-adapter.md"
         commands = release.validation_commands(
@@ -399,12 +415,18 @@ class ReleaseScriptTests(unittest.TestCase):
         )
         self.assertEqual(unittest_modules(commands), set())
 
-    def test_antigravity_codex_exec_helper_has_release_tests(self) -> None:
+    def test_antigravity_codex_helpers_have_release_tests(self) -> None:
         adapter = SCRIPT.parents[1] / "plugins" / "sacha-orchestra" / "adapters" / "antigravity"
         helper = adapter / "scripts" / "codex_exec.py"
         self.assertTrue(helper.is_file())
         path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py"
-        self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_codex_exec"])
+        self.assertEqual(
+            release.narrow_test_modules([path], set()), ["tests.test_codex_exec", "tests.test_codex_queue"],
+        )
+        helper = adapter / "scripts" / "codex_queue.py"
+        self.assertTrue(helper.is_file())
+        path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_queue.py"
+        self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_codex_queue"])
 
     def test_shared_project_test_support_selects_both_consumers(self) -> None:
         path = "tests/project_test_support.py"

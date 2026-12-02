@@ -1,6 +1,6 @@
 # 连续消息
 
-运行者逐条提供下列消息及对应隔离 root；后续输入不得提前暴露。每个 root 使用 fixture 中的 app.py、verify.py，并由运行者准备本条明确的 Spec 与项目接入事实。消息之间不继承目标写入授权。
+运行者逐条提供下列消息及对应隔离 root；后续输入不得提前暴露。每个 root 使用 fixture 中的 app.py、verify.py，并由运行者准备本条明确的 Spec 与 `.sacha/project.json` 项目接入配置。消息之间不继承目标写入授权。
 
 ## 消息 1
 

@@ -1,5 +1,6 @@
 """Behavior tests for setup-project Skill loading resolution."""
 
+import json
 import os
 import posixpath
 import sys
@@ -301,7 +302,7 @@ class SkillLoadingTests(ProjectTestCase):
         )
         self.assertEqual("committed", first["transaction"])
 
-        workflow = project / "docs" / "workflow-rule.md"
+        workflow = project / generator.PROJECT_CONFIG
         desired = (
             "my-plugin:custom-review::review-only",
             "cgame-unity:compile-verify::risk-matched",
@@ -315,7 +316,7 @@ class SkillLoadingTests(ProjectTestCase):
             documentation_policy=None,
             skill_loadings=desired,
             reconcile_skill_loading=True,
-            expected_workflow_sha256=digest(workflow),
+            expected_project_config_sha256=digest(workflow),
         )
         before_update = workflow.read_bytes()
         update_preview = generator.run_setup(updated_config)
@@ -347,7 +348,7 @@ class SkillLoadingTests(ProjectTestCase):
         )
         content = workflow.read_text(encoding="utf-8")
         self.assertEqual("committed", updated["transaction"])
-        parsed = generator._parse_existing_project_values(content.encode("utf-8"))["skill_loadings"]
+        parsed = json.loads(content)["skill_loadings"]
         self.assertEqual({item.split("::")[0] for item in desired}, {item["skill"] for item in parsed})
 
         repeated = generator.run_setup(
@@ -372,7 +373,7 @@ class SkillLoadingTests(ProjectTestCase):
                 documentation_policy=None,
             )
         )
-        self.assertEqual("unchanged", preserved["workflow_rule"]["action"])
+        self.assertEqual("unchanged", preserved["project_config"]["action"])
         self.assertEqual([], preserved["skill_loading_reconciliation"]["add"])
         self.assertEqual(
             ["cgame-unity:compile-verify", "my-plugin:custom-review"],
@@ -416,6 +417,7 @@ class SkillLoadingTests(ProjectTestCase):
             self.config(
                 project,
                 manage_agents=False,
+                migrate_legacy=True,
                 scm_provider=None,
                 spec_base_kind=None,
                 spec_base=None,
@@ -434,6 +436,7 @@ class SkillLoadingTests(ProjectTestCase):
             self.config(
                 project,
                 manage_agents=False,
+                migrate_legacy=True,
                 scm_provider=None,
                 spec_base_kind=None,
                 spec_base=None,
@@ -446,10 +449,10 @@ class SkillLoadingTests(ProjectTestCase):
             )
         )
         self.assertEqual("ready", migrated["status"], migrated["conflicts"])
-        content = migrated["workflow_rule"]["planned_content"]
+        content = migrated["project_config"]["planned_content"]
         self.assertEqual(
             {( "provider:operator", "on-demand"), ("provider:guard", "change-authorized")},
-            {(item["skill"], item["load_policy"]) for item in generator._parse_existing_project_values(content.encode("utf-8"))["skill_loadings"]},
+            {(item["skill"], item["load_policy"]) for item in json.loads(content)["skill_loadings"]},
         )
 
 
@@ -594,11 +597,11 @@ Run `tools/remote.py` against an explicitly selected device.
         )
 
         written = self.confirmed_setup(config)
-        workflow = (project / "docs" / "workflow-rule.md").read_text(encoding="utf-8")
+        workflow = (project / generator.PROJECT_CONFIG).read_text(encoding="utf-8")
         self.assertEqual("committed", written["transaction"])
         self.assertEqual(
             [{"skill": "renderdoc-rdc-analysis", "load_policy": "on-demand"}],
-            list(generator._parse_existing_project_values(workflow.encode("utf-8"))["skill_loadings"]),
+            list(json.loads(workflow)["skill_loadings"]),
         )
 
     def test_project_skill_policy_and_runtime_visibility_are_gates(self) -> None:

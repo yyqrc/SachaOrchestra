@@ -4,14 +4,11 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
-import errno
 import hashlib
 import importlib.util
 import json
 import os
 import re
-import stat
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
@@ -124,160 +121,17 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest().upper()
 
 
-def _template_catalog_binding(text: str) -> dict[str, Any] | None:
-    catalogs = shared.catalog_bindings(text)
-    if not catalogs:
-        return None
-    if len(catalogs) != 1:
-        raise DocumentError("Project Integration template catalog binding is duplicated")
-    path_kind, path = catalogs[0]
-    if path_kind not in shared.PATH_KINDS:
-        raise DocumentError("template catalog path kind is invalid")
-    return {
-        "path_kind": path_kind,
-        "path": path,
-    }
-
-
-def _roadmap_storage_binding(text: str) -> dict[str, str] | None:
-    root_matches = shared.compact_values(text, "Roadmap")
-    file_matches = shared.compact_values(text, "Roadmap 文件")
-    if not root_matches and not file_matches:
-        return None
-    if len(root_matches) != 1:
-        raise DocumentError("Project Integration Roadmap root is duplicated")
-    if len(file_matches) != 1:
-        raise DocumentError("Project Integration Roadmap file pattern is missing or duplicated")
-    if file_matches[0] != shared.ROADMAP_FILE_PATTERN:
-        raise DocumentError("Project Integration Roadmap file pattern is unsupported")
-    root = root_matches[0]
-    root_kind, portability = shared.storage_classification(root)
-    return {
-        "root_kind": root_kind,
-        "root": root,
-        "portability": portability,
-        "file_pattern": file_matches[0],
-    }
-
-
-def _attach_context_path(
-    text: str,
-    documentation: dict[str, Any],
-) -> dict[str, Any]:
-    roots = shared.compact_values(text, "Spec")
-    if not roots:
-        raise DocumentError("Project Integration Spec storage root is missing")
-    expected = shared.context_path(roots[0], DocumentError, "Project Integration Spec storage root")
-    match = re.search(r"(?m)^- 项目 Context：`([^`]+)`(?:（[^\r\n]*）)?\r?$", text)
-    if match is not None and match.group(1) != expected:
-        raise DocumentError("Project Context path is inconsistent with Spec base")
+def parse_project_config(data: bytes) -> dict[str, Any]:
+    config = shared.parse_project_config(data, DocumentError)
+    documentation = dict(config["documentation"])
+    if documentation["template_catalog"] is None:
+        del documentation["template_catalog"]
     return {
         **documentation,
-        "context_path": expected,
-        "roadmap_storage": _roadmap_storage_binding(text),
+        "context_path": config["spec_storage"]["context_path"],
+        "context_path_kind": config["spec_storage"]["root_kind"],
+        "roadmap_storage": config["roadmap_storage"],
     }
-
-
-def parse_project_integration(data: bytes) -> dict[str, Any]:
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise DocumentError("Project Integration must be UTF-8") from exc
-    versions = shared.schema_versions(text)
-    if (
-        shared.GENERATOR_MARKER not in text
-        or len(versions) != 1
-        or int(versions[0]) not in {shared.LEGACY_SCHEMA_VERSION, shared.SCHEMA_VERSION}
-    ):
-        raise DocumentError(
-            "Project Integration is not a confirmed managed Schema v3/v4 file"
-        )
-    unresolved = shared.section(text, "### Unresolved")
-    if unresolved not in {None, "- 无"}:
-        raise DocumentError("Project Integration has unresolved decisions")
-    conflicts = shared.section(text, "### Conflicts")
-    if conflicts not in {None, "- 无"}:
-        raise DocumentError("Project Integration has conflicts")
-
-    compact = shared.compact_documentation(text)
-    if compact:
-        policy, root, authorization = compact.groups()
-        if policy == "disabled":
-            if _template_catalog_binding(text) is not None:
-                raise DocumentError("disabled Project documentation must not bind a template")
-            return _attach_context_path(text, {
-                "policy": policy,
-                "root_kind": None,
-                "root": None,
-                "portability": "not-applicable",
-                "write_authorization": None,
-            })
-        if root is None or authorization is None:
-            raise DocumentError("enabled Project documentation is incomplete")
-        root_kind, portability = shared.storage_classification(root)
-        result = {
-            "policy": policy,
-            "root_kind": root_kind,
-            "root": root,
-            "portability": portability,
-            "write_authorization": authorization,
-        }
-        if policy not in shared.DOCUMENTATION_POLICIES or policy == "disabled":
-            raise DocumentError("Project documentation policy is invalid")
-        if authorization not in shared.WRITE_AUTHORIZATIONS:
-            raise DocumentError("Project documentation write authorization is invalid")
-        template_catalog = _template_catalog_binding(text)
-        if template_catalog is not None:
-            result["template_catalog"] = template_catalog
-        return _attach_context_path(text, result)
-
-    documentation = shared.section(text, "### Project documentation")
-    if documentation is None:
-        raise DocumentError("confirmed Project Integration is missing ### Project documentation")
-    document_types = re.search(
-        r"(?m)^- document types = `change-archive`、`system-guide`(?:、`project-context`)?\r?$",
-        documentation,
-    )
-    if document_types is None:
-        raise DocumentError("Project documentation document types are invalid")
-    fields = dict(reversed(shared.documentation_fields(documentation)))
-    result = {}
-    for label in ("policy", "root kind", "root", "portability", "write authorization"):
-        if label not in fields:
-            raise DocumentError(f"Project documentation field is missing: {label}")
-        result[label.replace(" ", "_")] = fields[label]
-    policy = result["policy"]
-    if policy not in shared.DOCUMENTATION_POLICIES:
-        raise DocumentError("Project documentation policy is invalid")
-    if policy == "disabled":
-        if any(
-            result[key] != expected
-            for key, expected in (
-                ("root_kind", "none"),
-                ("root", "none"),
-                ("portability", "not-applicable"),
-                ("write_authorization", "none"),
-            )
-        ):
-            raise DocumentError("disabled documentation contains active root or authorization")
-        if _template_catalog_binding(text) is not None:
-            raise DocumentError("disabled Project documentation must not bind a template")
-        return _attach_context_path(text, result)
-    if result["root_kind"] not in shared.PATH_KINDS:
-        raise DocumentError("Project Documentation root kind is invalid")
-    if result["write_authorization"] not in shared.WRITE_AUTHORIZATIONS:
-        raise DocumentError("Project documentation write authorization is invalid")
-    if result["root"] in {None, "none"}:
-        raise DocumentError("enabled Project Documentation root is missing")
-    expected_portability = (
-        "portable" if result["root_kind"] == "project-relative" else "non-portable"
-    )
-    if result["portability"] != expected_portability:
-        raise DocumentError("Project documentation portability is inconsistent")
-    template_catalog = _template_catalog_binding(text)
-    if template_catalog is not None:
-        result["template_catalog"] = template_catalog
-    return _attach_context_path(text, result)
 
 
 def _normalized_relative_path(raw: Any, label: str) -> PurePosixPath:
@@ -462,7 +316,7 @@ def _resolve_context_target(
     candidate = Path(raw)
     if candidate.name.casefold() != shared.CONTEXT_FILE_NAME.casefold():
         raise DocumentError("Project Context path must target CONTEXT.md")
-    if candidate.is_absolute():
+    if documentation["context_path_kind"] == "external-absolute":
         target = shared.resolve_external_path(project_root, raw, "Project Context path", DocumentError, file_target=True)
     else:
         pure = _normalized_relative_path(raw, "Project Context path")
@@ -1181,99 +1035,14 @@ class DocumentWriteConflict(DocumentError):
 
 
 def _replace_and_keep_displaced(target: Path, incoming: Path, backup: Path) -> Path:
-    """Install incoming and retain the object actually displaced by this operation."""
-    if os.name == "nt":
-        replace = ctypes.WinDLL("kernel32", use_last_error=True).ReplaceFileW
-        replace.argtypes = [ctypes.c_wchar_p] * 3 + [ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
-        replace.restype = ctypes.c_int
-        if not replace(str(target), str(incoming), str(backup), 0, None, None):
-            raise ctypes.WinError(ctypes.get_last_error())
-        return backup
-
-    libc = ctypes.CDLL(None, use_errno=True)
-    paths = (os.fsencode(target), os.fsencode(incoming))
-    if sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
-        # AT_FDCWD and RENAME_EXCHANGE; both operands already exist.
-        status = libc.renameat2(-100, paths[0], -100, paths[1], 2)
-    elif sys.platform == "darwin" and hasattr(libc, "renamex_np"):
-        status = libc.renamex_np(*paths, 2)  # RENAME_SWAP
-    else:
-        raise DocumentError("filesystem runtime does not provide atomic exchange")
-    if status != 0:
-        error = ctypes.get_errno()
-        if error in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
-            raise DocumentError(f"atomic file exchange is unsupported for {target} ({os.strerror(error)})")
-        raise OSError(error, os.strerror(error))
-    return incoming
-
-
-def _matches_document(path: Path, expected: bytes) -> bool:
-    info = path.lstat()
-    return (
-        stat.S_ISREG(info.st_mode)
-        and not (getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
-        and path.read_bytes() == expected
-    )
+    return shared.replace_and_keep_displaced(target, incoming, backup, DocumentError)
 
 
 def _change_document(target: Path, before: bytes | None, after: bytes | None) -> None:
-    """Create, replace or undo a write without discarding a concurrent save."""
-    if before is not None and not _matches_document(target, before):
-        raise DocumentError("document changed before write")
-    directory = Path(tempfile.mkdtemp(prefix=".sacha-document-", dir=target.parent))
-    incoming = directory / "incoming"
-    previous = directory / "previous"
-    during_restore = directory / "during-restore"
-    keep_files = False
     try:
-        if after is not None:
-            flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
-            with os.fdopen(os.open(incoming, flags, 0o600), "wb") as handle:
-                handle.write(after)
-                handle.flush()
-                os.fsync(handle.fileno())
-        if before is None:
-            os.link(incoming, target)
-            return
-
-        if after is None:
-            # Capture first; a checked path must never be unlinked by name later.
-            target.rename(previous)
-            displaced = previous
-        else:
-            displaced = _replace_and_keep_displaced(target, incoming, previous)
-        keep_files = True
-        if not _matches_document(displaced, before):
-            if after is None:
-                # A newer file at target takes precedence over this recovery.
-                os.link(displaced, target, follow_symlinks=False)
-            else:
-                if not _matches_document(target, after):
-                    raise OSError("target changed again before recovery")
-                replaced = _replace_and_keep_displaced(target, displaced, during_restore)
-                if not _matches_document(replaced, after):
-                    raise OSError("another save occurred during recovery")
-            keep_files = False
-            raise DocumentWriteConflict("rolled_back", "concurrent save restored at document target")
-        keep_files = False
-    except OSError as exc:
-        # ReplaceFileW can leave the original at the backup name even on failure.
-        if keep_files or os.path.lexists(previous) or os.path.lexists(during_restore):
-            keep_files = True
-            raise DocumentWriteConflict(
-                "partial_write", f"{exc}; inspect {target} and preserved files in {directory}"
-            ) from exc
-        raise
-    finally:
-        if not keep_files:
-            try:
-                for path in (incoming, previous, during_restore):
-                    path.unlink(missing_ok=True)
-                directory.rmdir()
-            except OSError as exc:
-                raise DocumentWriteConflict(
-                    "partial_write", f"could not finish cleanup; inspect {target} and {directory}: {exc}"
-                ) from exc
+        shared.change_file(target, before, after, DocumentError, replace=_replace_and_keep_displaced)
+    except shared.AtomicWriteConflict as exc:
+        raise DocumentWriteConflict(exc.transaction, str(exc)) from exc
 
 
 def _context_preimage(target: Path, expected_sha256: str | None) -> bytes | None:
@@ -1330,9 +1099,11 @@ def _write_with_preimage(
     return _finish_write(result, target, current, generated, hash_error=hash_error, validate=validate)
 
 
-def _check_workflow_unchanged(workflow: Path | None, expected_hash: str | None) -> None:
-    if workflow is not None and sha256_bytes(workflow.read_bytes()) != expected_hash:
-        raise DocumentError("Project Integration changed after validation")
+def _check_config_unchanged(project: Path, expected_hash: str | None) -> None:
+    if expected_hash is not None:
+        path = shared.config_path(project, DocumentError)
+        if sha256_bytes(path.read_bytes()) != expected_hash:
+            raise DocumentError("Project Integration changed after validation")
 
 
 def _publication_template(project: Path, documentation: dict[str, Any], document: dict[str, Any]):
@@ -1362,7 +1133,6 @@ def _template_result(template: dict[str, Any]) -> dict[str, Any]:
 def generate_project_document(
     *,
     project_root: Path,
-    workflow_rule_path: str,
     document_input: Any,
     write: bool = False,
     per_write_confirmed: bool = False,
@@ -1382,16 +1152,17 @@ def generate_project_document(
             raise DocumentError("project root must exist and be a directory")
         document = parse_document_input(document_input)
         explicit_target = "target_path" in document
-        workflow: Path | None = None
-        workflow_hash: str | None = None
+        project_config_hash: str | None = None
         if explicit_target:
             documentation = _explicit_template_documentation(document)
         else:
-            pure_rule = _normalized_relative_path(workflow_rule_path, "workflow_rule_path")
-            workflow = shared.resolve_inside_project(project, pure_rule, "workflow rule", DocumentError)
-            workflow_data = workflow.read_bytes()
-            workflow_hash = sha256_bytes(workflow_data)
-            documentation = parse_project_integration(workflow_data)
+            path = shared.config_path(project, DocumentError)
+            try:
+                config_bytes = path.read_bytes()
+            except FileNotFoundError:
+                raise DocumentError("Missing .sacha/project.json. Run setup-project or migrate the legacy integration.") from None
+            project_config_hash = sha256_bytes(config_bytes)
+            documentation = parse_project_config(config_bytes)
         if document["document_type"] == "roadmap":
             if write and not per_write_confirmed:
                 raise DocumentError("roadmap write requires explicit per-write confirmation")
@@ -1431,7 +1202,7 @@ def generate_project_document(
             if not write:
                 return result
             write_started = True
-            _check_workflow_unchanged(workflow, workflow_hash)
+            _check_config_unchanged(project, project_config_hash)
             current_root = _resolve_roadmap_root(project, documentation)
             current_target = _roadmap_target_path(
                 current_root,
@@ -1483,7 +1254,7 @@ def generate_project_document(
             if not write:
                 return result
             write_started = True
-            _check_workflow_unchanged(workflow, workflow_hash)
+            _check_config_unchanged(project, project_config_hash)
             target = _resolve_context_target(project, documentation)
             current = _context_preimage(target, document["expected_target_sha256"])
             if current != original:
@@ -1549,7 +1320,7 @@ def generate_project_document(
         if not write:
             return result
         write_started = True
-        _check_workflow_unchanged(workflow, workflow_hash)
+        _check_config_unchanged(project, project_config_hash)
         _check_template_unchanged(project, documentation, document, document_template)
         if explicit_target:
             target = _explicit_target_path(project, document["target_path"])
@@ -1621,7 +1392,6 @@ def build_parser() -> argparse.ArgumentParser:
         description="Validate and safely create or update project documentation."
     )
     parser.add_argument("--project-root", required=True, type=Path)
-    parser.add_argument("--workflow-rule-path", default="docs/workflow-rule.md")
     parser.add_argument("--input-json", required=True, type=Path)
     parser.add_argument("--per-write-confirmed", action="store_true")
     parser.add_argument("--write", action="store_true")
@@ -1643,7 +1413,6 @@ def main() -> int:
     else:
         result = generate_project_document(
             project_root=args.project_root,
-            workflow_rule_path=args.workflow_rule_path,
             document_input=document_input,
             write=args.write,
             per_write_confirmed=args.per_write_confirmed,

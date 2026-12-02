@@ -25,5 +25,5 @@
 - **`base`、`root`、`path`、`reference`**：`base` 是直接给定的输入目录，`root` 是解析并生效的目录，`path` 是可直接操作的文件系统位置，`reference` 是非文件证据、运行标识或间接引用。非文件引用不得代替必需的路径，不另用 `locator` 作别名。
 - **Spec（实施规格）**：目标项目可独立使用的设计和验收；只有实际批准后才成为实施与评审基线。普通批准沿用当前任务；明确迁移批准须明确选择另开执行任务，仍核对迁移前提。
 - **Artifact（工作记录）**供实施、恢复、复核或后续使用，不替代事实、授权或状态。**Handoff（交接信息）**仅补接手所需材料，不是流程节点、完成凭证或独立状态。**Execution Report**索引实际变更、验证、偏差和证据；**Review Artifact**保存独立裁决和下一步。
-- **Project Integration（项目接入配置）**定位已确认的规则、技能加载和文档位置，不保存进度或授权。规范技能以宿主目录中唯一的 `name`、`description` 和 `path` 识别；别名或内部工作单元不是技能身份。加载策略只决定何时读取，不授予执行权限。**Project Context（项目上下文）**保存跨任务的稳定术语与约束，不代替接入、任务状态或 Spec。
+- **Project Integration（项目接入配置）**用项目根的 `.sacha/project.json` 定位已确认的规则、技能加载和文档位置，不保存进度或授权。规范技能以宿主目录中唯一的 `name`、`description` 和 `path` 识别；别名或内部工作单元不是技能身份。加载策略只决定何时读取，不授予执行权限。**Project Context（项目上下文）**保存跨任务的稳定术语与约束，不代替接入、任务状态或 Spec。
 - 只为已知使用方保存最少记录。优先沿用项目现有记录、位置和有效引用；运行传输够用时在本次答复或消息交付。具体材料由[入口与恢复](../skills/using-sacha/SKILL.md#恢复)、[规划](../skills/planner/SKILL.md#spec-标准)、[执行](../skills/executor/SKILL.md#核对改动)、[评审](../skills/reviewer/SKILL.md#裁决与复评)及[交接流程](../internal/manager/WORKFLOW.md#恢复与交接)按需处理。

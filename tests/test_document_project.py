@@ -36,36 +36,18 @@ LEGACY_ROADMAP_TITLES = {
 
 
 class DocumentProjectTests(ProjectTestCase):
-    def test_workflow_refresh_and_publication_keep_distinct_decision_checks(self) -> None:
-        rule = (
-            f"{generator.GENERATOR_MARKER}\r\n"
-            "<!-- Schema Version: 3 -->\r\n"
-            "- Spec：`docs/plan`\r\n"
-            "### Project documentation\r\n"
-            "- document types = `change-archive`、`system-guide`\r\n"
-            "- policy = `on-request`\r\n"
-            "- root kind = `project-relative`\r\n"
-            "- root = `docs/archive`\r\n"
-            "- portability = `portable`\r\n"
-            "- write authorization = `per-write-confirmation`\r\n"
-        )
-        data = rule.encode("utf-8-sig")
-        for candidate in (data, data + "### Unresolved\r\n- 待确认\r\n".encode("utf-8")):
-            refreshed = generator._parse_existing_project_values(candidate)
-            self.assertEqual("docs/archive", refreshed["documentation"]["root"])
-            self.assertEqual("docs/plan", refreshed["spec_storage"]["root"])
-        publication = document_generator.parse_project_integration(data)
-        self.assertEqual("docs/archive", publication["root"])
-        self.assertEqual("docs/CONTEXT.md", publication["context_path"])
-        with self.assertRaisesRegex(document_generator.DocumentError, "unresolved decisions"):
-            document_generator.parse_project_integration(
-                data + "### Unresolved\r\n- 待确认\r\n".encode("utf-8")
-            )
-        multiline_root = data.replace(b"`docs/archive`", b"`docs/archive\r\n`")
-        refreshed = generator._parse_existing_project_values(multiline_root)
-        self.assertEqual("docs/archive\r\n", refreshed["documentation"]["root"])
-        with self.assertRaisesRegex(document_generator.DocumentError, "field is missing: root"):
-            document_generator.parse_project_integration(multiline_root)
+    def test_document_config_is_strict_json_and_checks_derived_paths(self) -> None:
+        project = self.root / "config-parser"
+        project.mkdir()
+        dry = generator.run_setup(self.config(project))
+        raw = dry["project_config"]["planned_content"].encode("utf-8")
+        self.assertEqual("docs/CONTEXT.md", document_generator.parse_project_config(raw)["context_path"])
+        with self.assertRaisesRegex(document_generator.DocumentError, "duplicate JSON keys"):
+            document_generator.parse_project_config(b'{"schema_version": 2, "schema_version": 2}')
+        bad = json.loads(raw)
+        bad["spec_storage"]["context_path"] = "other/CONTEXT.md"
+        with self.assertRaisesRegex(document_generator.DocumentError, "inconsistent with Spec base"):
+            document_generator.parse_project_config(json.dumps(bad).encode("utf-8"))
 
     def test_explicit_target_create_and_update_bypass_project_integration(self) -> None:
         project = self.root / "explicit-target"
@@ -132,12 +114,11 @@ class DocumentProjectTests(ProjectTestCase):
         create_input = explicit_input(mode="create", expected=None, body=first_body)
         ready = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=create_input,
         )
         self.assertEqual(("ready", "dry_run"), (ready["status"], ready["transaction"]))
         self.assertEqual("create", ready["mode"])
-        self.assertFalse((project / "docs" / "workflow-rule.md").exists())
+        self.assertFalse((project / generator.PROJECT_CONFIG).exists())
 
         # 仅复制发布内入口与共享依赖，从独立目录运行两个真实 CLI。
         published = DOCUMENT_SCRIPT.parents[3]
@@ -184,7 +165,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         created = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=create_input,
             write=True,
         )
@@ -209,7 +189,7 @@ class DocumentProjectTests(ProjectTestCase):
 
         with mock.patch.object(document_generator, "_replace_and_keep_displaced", save_before_replace):
             conflict = document_generator.generate_project_document(
-                project_root=project, workflow_rule_path="docs/workflow-rule.md",
+                project_root=project,
                 document_input=update_input, write=True,
             )
         self.assertEqual(("failed", "rolled_back"), (conflict["status"], conflict["transaction"]))
@@ -223,7 +203,7 @@ class DocumentProjectTests(ProjectTestCase):
 
         with mock.patch.object(document_generator, "_replace_and_keep_displaced", save_at_both_replacements):
             conflict = document_generator.generate_project_document(
-                project_root=project, workflow_rule_path="docs/workflow-rule.md",
+                project_root=project,
                 document_input=update_input, write=True,
             )
         self.assertEqual(("failed", "partial_write"), (conflict["status"], conflict["transaction"]))
@@ -235,7 +215,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         updated = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=update_input,
             write=True,
         )
@@ -248,7 +227,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         unchanged = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=explicit_input(
                 mode="update",
                 expected=digest(target),
@@ -260,7 +238,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         stale = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=explicit_input(
                 mode="update",
                 expected="0" * 64,
@@ -272,7 +249,6 @@ class DocumentProjectTests(ProjectTestCase):
         missing_preimage = explicit_input(mode="update", expected=None, body=first_body)
         refused = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=missing_preimage,
         )
         self.assertEqual("refused", refused["status"])
@@ -281,7 +257,6 @@ class DocumentProjectTests(ProjectTestCase):
         wrong_trigger["trigger"] = "goal-closeout"
         refused = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=wrong_trigger,
         )
         self.assertEqual("refused", refused["status"])
@@ -290,7 +265,6 @@ class DocumentProjectTests(ProjectTestCase):
         escaped["target_path"] = "../outside.md"
         refused = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=escaped,
         )
         self.assertEqual("refused", refused["status"])
@@ -325,7 +299,6 @@ class DocumentProjectTests(ProjectTestCase):
         self.confirmed_setup(self.config(disabled, manage_agents=False))
         refused = document_generator.generate_project_document(
             project_root=disabled,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(),
         )
         self.assertEqual(("refused", "no_write"), (refused["status"], refused["transaction"]))
@@ -337,21 +310,18 @@ class DocumentProjectTests(ProjectTestCase):
         )
         wrong_trigger = document_generator.generate_project_document(
             project_root=requested,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(trigger="goal-closeout"),
             per_write_confirmed=True,
         )
         self.assertEqual("refused", wrong_trigger["status"])
         needs_confirmation = document_generator.generate_project_document(
             project_root=requested,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(),
         )
         self.assertEqual(("ready", "dry_run"), (needs_confirmation["status"], needs_confirmation["transaction"]))
         self.assertFalse(Path(needs_confirmation["target"]).exists())
         unconfirmed_write = document_generator.generate_project_document(
             project_root=requested,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(),
             write=True,
         )
@@ -359,7 +329,6 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertFalse(Path(needs_confirmation["target"]).exists())
         ready = document_generator.generate_project_document(
             project_root=requested,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(),
             per_write_confirmed=True,
         )
@@ -372,7 +341,6 @@ class DocumentProjectTests(ProjectTestCase):
         )
         guide_without_delta = document_generator.generate_project_document(
             project_root=required,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(
                 document_type="system-guide",
                 trigger="goal-closeout",
@@ -383,7 +351,6 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual(("refused", "no_write"), (guide_without_delta["status"], guide_without_delta["transaction"]))
         bounded = document_generator.generate_project_document(
             project_root=required,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(trigger="goal-closeout"),
         )
         self.assertEqual(("ready", "dry_run"), (bounded["status"], bounded["transaction"]))
@@ -397,7 +364,6 @@ class DocumentProjectTests(ProjectTestCase):
         handover["sections"]["ai_handoff"] = "后续核对时，从项目构建配置和验证入口开始。"
         saved = document_generator.generate_project_document(
             project_root=required,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=handover,
             write=True,
         )
@@ -411,7 +377,6 @@ class DocumentProjectTests(ProjectTestCase):
         )
         unconfirmed_handover = document_generator.generate_project_document(
             project_root=confirmation_required,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=handover,
             write=True,
         )
@@ -423,13 +388,11 @@ class DocumentProjectTests(ProjectTestCase):
 
         explicit_without_confirmation = document_generator.generate_project_document(
             project_root=required,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(trigger="human-request"),
         )
         self.assertEqual("ready", explicit_without_confirmation["status"])
         explicit = document_generator.generate_project_document(
             project_root=required,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(trigger="human-request"),
             per_write_confirmed=True,
         )
@@ -553,10 +516,10 @@ class DocumentProjectTests(ProjectTestCase):
         pipeline.write_text(original_pipeline_before_setup, encoding="utf-8")
         binding = configured["documentation"]["template_catalog"]
         self.assertEqual(
-            {"path_kind": "project-relative", "path": "docs/templates"},
+            {"path_kind": "project-relative", "path": "docs/templates", "portability": "portable"},
             binding,
         )
-        workflow = project / "docs" / "workflow-rule.md"
+        workflow = project / generator.PROJECT_CONFIG
 
         rendered = (
             "# 功能变更 — 实施记录\n\n## 背景与目标\n\n完成持久功能。\n\n"
@@ -564,7 +527,6 @@ class DocumentProjectTests(ProjectTestCase):
         )
         ready = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input={
                 key: value
                 for key, value in {
@@ -584,7 +546,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         system_ready = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input={
                 key: value
                 for key, value in {
@@ -614,7 +575,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         roadmap_ready = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.roadmap_input(template_profile="project-roadmap-v1"),
             per_write_confirmed=True,
         )
@@ -632,7 +592,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         template_instruction = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input={
                 key: value
                 for key, value in {
@@ -653,7 +612,6 @@ class DocumentProjectTests(ProjectTestCase):
         implementation.write_text(original_template + "\n<!-- drift -->\n", encoding="utf-8")
         drift = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input={
                 key: value
                 for key, value in {
@@ -674,7 +632,6 @@ class DocumentProjectTests(ProjectTestCase):
         pipeline.write_text(original_pipeline + "\n<!-- unrelated update -->\n", encoding="utf-8")
         unrelated_template_update = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input={
                 key: value
                 for key, value in {
@@ -722,7 +679,7 @@ class DocumentProjectTests(ProjectTestCase):
                 documentation_root=None,
                 documentation_write_authorization=None,
                 clear_documentation_template_catalog=True,
-                expected_workflow_sha256=workflow_hash,
+                expected_project_config_sha256=workflow_hash,
             )
         )
         self.assertNotIn("template_catalog", cleared["documentation"])
@@ -918,7 +875,6 @@ class DocumentProjectTests(ProjectTestCase):
                     ):
                         result = document_generator.generate_project_document(
                             project_root=project,
-                            workflow_rule_path="docs/workflow-rule.md",
                             document_input=document,
                             write=True,
                             per_write_confirmed=True,
@@ -965,14 +921,12 @@ class DocumentProjectTests(ProjectTestCase):
         }
         first = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=fallback_input,
             per_write_confirmed=True,
         )
         decoy.write_text("# 另一个随机风格\n", encoding="utf-8")
         second = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=fallback_input,
             per_write_confirmed=True,
         )
@@ -993,7 +947,6 @@ class DocumentProjectTests(ProjectTestCase):
         )
         system = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input={
                 key: value
                 for key, value in {
@@ -1021,14 +974,12 @@ class DocumentProjectTests(ProjectTestCase):
         (document_root / "profiles.json").write_text("{}", encoding="utf-8")
         legacy = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(),
             per_write_confirmed=True,
         )
         self.assertEqual("legacy-structured-default", legacy["template"]["source"])
         selected = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input={
                 key: value
                 for key, value in {
@@ -1154,7 +1105,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         guide = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(
                 document_type="system-guide",
                 title="系统使用指南",
@@ -1189,7 +1139,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         dry_run = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=document,
         )
         self.assertEqual(("ready", "dry_run"), (dry_run["status"], dry_run["transaction"]))
@@ -1198,7 +1147,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         unconfirmed = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=document,
             write=True,
         )
@@ -1206,7 +1154,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         created = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=document,
             write=True,
             per_write_confirmed=True,
@@ -1231,7 +1178,6 @@ class DocumentProjectTests(ProjectTestCase):
         )
         updated = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=update,
             write=True,
             per_write_confirmed=True,
@@ -1241,7 +1187,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         stale = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=update,
             write=True,
             per_write_confirmed=True,
@@ -1267,7 +1212,6 @@ class DocumentProjectTests(ProjectTestCase):
                     target.write_bytes(original.encode("utf-8"))
                     result = document_generator.generate_project_document(
                         project_root=project,
-                        workflow_rule_path="docs/workflow-rule.md",
                         document_input=self.roadmap_input(
                             mode="update",
                             expected_target_sha256=digest(target),
@@ -1291,7 +1235,6 @@ class DocumentProjectTests(ProjectTestCase):
                 )
                 result = document_generator.generate_project_document(
                     project_root=project,
-                    workflow_rule_path="docs/workflow-rule.md",
                     document_input=self.roadmap_input(rendered_markdown=legacy),
                     write=True,
                     per_write_confirmed=True,
@@ -1312,7 +1255,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         result = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.roadmap_input(
                 mode="update",
                 expected_target_sha256=digest(target),
@@ -1346,7 +1288,6 @@ class DocumentProjectTests(ProjectTestCase):
                     )
                     result = document_generator.generate_project_document(
                         project_root=project,
-                        workflow_rule_path="docs/workflow-rule.md",
                         document_input=self.roadmap_input(
                             mode="update",
                             expected_target_sha256=digest(target),
@@ -1370,7 +1311,6 @@ class DocumentProjectTests(ProjectTestCase):
                 incomplete = document["rendered_markdown"].replace(f"## {heading}\n", code_block, 1)
                 result = document_generator.generate_project_document(
                     project_root=project,
-                    workflow_rule_path="docs/workflow-rule.md",
                     document_input={**document, "rendered_markdown": incomplete},
                     write=True,
                     per_write_confirmed=True,
@@ -1397,7 +1337,6 @@ class DocumentProjectTests(ProjectTestCase):
         )
         result = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.roadmap_input(
                 mode="update", expected_target_sha256=digest(target), rendered_markdown=updated
             ),
@@ -1434,7 +1373,6 @@ class DocumentProjectTests(ProjectTestCase):
         self.confirmed_setup(self.config(project, manage_agents=False))
         missing = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.roadmap_input(),
         )
         self.assertEqual("refused", missing["status"])
@@ -1442,23 +1380,16 @@ class DocumentProjectTests(ProjectTestCase):
         configured, _ = self.configured_roadmap_project("roadmap-invalid")
         nested = document_generator.generate_project_document(
             project_root=configured,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.roadmap_input(output_path="nested/depth-fetch-roadmap.md"),
         )
         self.assertEqual("refused", nested["status"])
 
-        workflow = configured / "docs" / "workflow-rule.md"
-        content = workflow.read_text(encoding="utf-8")
-        workflow.write_text(
-            content.replace(
-                "- Roadmap 文件：`<YYYY-MM-DD>-<short-slug>-roadmap.md`\n",
-                "",
-            ),
-            encoding="utf-8",
-        )
+        workflow = configured / generator.PROJECT_CONFIG
+        content = json.loads(workflow.read_bytes())
+        del content["roadmap_storage"]["file_pattern"]
+        workflow.write_text(json.dumps(content), encoding="utf-8")
         missing_pattern = document_generator.generate_project_document(
             project_root=configured,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.roadmap_input(),
         )
         self.assertEqual("refused", missing_pattern["status"])
@@ -1474,7 +1405,6 @@ class DocumentProjectTests(ProjectTestCase):
         ):
             failed_create = document_generator.generate_project_document(
                 project_root=project,
-                workflow_rule_path="docs/workflow-rule.md",
                 document_input=document,
                 write=True,
                 per_write_confirmed=True,
@@ -1484,7 +1414,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         created = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=document,
             write=True,
             per_write_confirmed=True,
@@ -1507,7 +1436,6 @@ class DocumentProjectTests(ProjectTestCase):
         ):
             failed_update = document_generator.generate_project_document(
                 project_root=project,
-                workflow_rule_path="docs/workflow-rule.md",
                 document_input=update,
                 write=True,
                 per_write_confirmed=True,
@@ -1529,7 +1457,6 @@ class DocumentProjectTests(ProjectTestCase):
         ):
             concurrent_update = document_generator.generate_project_document(
                 project_root=project,
-                workflow_rule_path="docs/workflow-rule.md",
                 document_input=update,
                 write=True,
                 per_write_confirmed=True,
@@ -1553,7 +1480,6 @@ class DocumentProjectTests(ProjectTestCase):
         ):
             failed = document_generator.generate_project_document(
                 project_root=project,
-                workflow_rule_path="docs/workflow-rule.md",
                 document_input=self.document_input(),
                 write=True,
                 per_write_confirmed=True,
@@ -1571,7 +1497,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         dry_run = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(),
         )
         self.assertEqual(("ready", "dry_run"), (dry_run["status"], dry_run["transaction"]))
@@ -1580,7 +1505,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         created = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(),
             write=True,
         )
@@ -1605,7 +1529,6 @@ class DocumentProjectTests(ProjectTestCase):
         manual_suffix = target.read_bytes().split(document_generator.CONTEXT_END.encode("utf-8"), 1)[1]
         merged = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(
                 expected_target_sha256=preimage,
                 entries=[second_entry],
@@ -1626,7 +1549,6 @@ class DocumentProjectTests(ProjectTestCase):
         changed_account["definition"] = "表示新的业务定义。"
         requires_human = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(
                 expected_target_sha256=current_hash,
                 entries=[changed_account],
@@ -1636,7 +1558,6 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual(current_hash, digest(target))
         unconfirmed_write = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(expected_target_sha256=current_hash, entries=[changed_account]),
             write=True,
         )
@@ -1645,7 +1566,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         confirmed = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(
                 expected_target_sha256=current_hash,
                 entries=[changed_account],
@@ -1657,7 +1577,6 @@ class DocumentProjectTests(ProjectTestCase):
 
         stale = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(
                 expected_target_sha256=current_hash,
                 entries=[second_entry],
@@ -1674,7 +1593,7 @@ class DocumentProjectTests(ProjectTestCase):
         )
         context_root = project / "context-store"
         context_root.mkdir()
-        workflow = project / "docs" / "workflow-rule.md"
+        workflow = project / generator.PROJECT_CONFIG
         refreshed = self.confirmed_setup(
             self.config(
                 project,
@@ -1685,16 +1604,15 @@ class DocumentProjectTests(ProjectTestCase):
                 documentation_root_kind="project-relative",
                 documentation_root="iwiki",
                 documentation_write_authorization="bounded-closeout",
-                expected_workflow_sha256=digest(workflow),
+                expected_project_config_sha256=digest(workflow),
             ),
         )
         self.assertEqual("context-store/plan", refreshed["spec_storage"]["root"])
         self.assertEqual("iwiki", refreshed["documentation"]["root"])
-        workflow = project / "docs" / "workflow-rule.md"
+        workflow = project / generator.PROJECT_CONFIG
 
         created = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(),
             write=True,
         )
@@ -1738,14 +1656,12 @@ class DocumentProjectTests(ProjectTestCase):
         empty_consumer["consumers"] = ""
         refused = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(entries=[empty_consumer]),
         )
         self.assertEqual("refused", refused["status"])
 
         created = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(),
             write=True,
         )
@@ -1753,7 +1669,6 @@ class DocumentProjectTests(ProjectTestCase):
         target = project / "docs" / "CONTEXT.md"
         missing_preimage = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.context_input(),
         )
         self.assertEqual("refused", missing_preimage["status"])
@@ -1812,7 +1727,6 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual("committed", setup["transaction"])
         unreachable = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(),
             per_write_confirmed=True,
         )
@@ -1825,27 +1739,21 @@ class DocumentProjectTests(ProjectTestCase):
         )
         escaped = document_generator.generate_project_document(
             project_root=bounded,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(output_path="../outside.md"),
             per_write_confirmed=True,
         )
         self.assertEqual("refused", escaped["status"])
         self.assertFalse((bounded / "outside.md").exists())
 
-        workflow = bounded / "docs" / "workflow-rule.md"
+        workflow = bounded / generator.PROJECT_CONFIG
         original = workflow.read_text(encoding="utf-8")
         for unsafe_root in ("G:\\", "\\\\server\\share\\"):
             with self.subTest(unsafe_root=unsafe_root):
-                workflow.write_text(
-                    original.replace(
-                        "-> `docs/archive`",
-                        f"-> `{unsafe_root}`",
-                    ),
-                    encoding="utf-8",
-                )
+                content = json.loads(original)
+                content["documentation"].update(root=unsafe_root, root_kind="external-absolute", portability="non-portable")
+                workflow.write_text(json.dumps(content), encoding="utf-8")
                 refused = document_generator.generate_project_document(
                     project_root=bounded,
-                    workflow_rule_path="docs/workflow-rule.md",
                     document_input=self.document_input(),
                     per_write_confirmed=True,
                 )
@@ -1862,24 +1770,17 @@ class DocumentProjectTests(ProjectTestCase):
         sections["implementation"] = "详情见 spec.md，缓存位于 cache/evidence.json，业务标识 019fa2ed-c03f-7b42-8962-cb9c4bed6416。"
         allowed = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(sections=sections),
         )
         self.assertEqual(("ready", "dry_run"), (allowed["status"], allowed["transaction"]))
         self.assertFalse(Path(allowed["target"]).exists())
 
-        workflow = project / "docs" / "workflow-rule.md"
-        content = workflow.read_text(encoding="utf-8")
-        workflow.write_text(
-            content.replace(
-                "### Storage",
-                "### Unresolved\n\n- documentation policy\n\n### Storage",
-            ),
-            encoding="utf-8",
-        )
+        workflow = project / generator.PROJECT_CONFIG
+        content = json.loads(workflow.read_bytes())
+        content["schema_version"] = 4
+        workflow.write_text(json.dumps(content), encoding="utf-8")
         unresolved = document_generator.generate_project_document(
             project_root=project,
-            workflow_rule_path="docs/workflow-rule.md",
             document_input=self.document_input(),
             per_write_confirmed=True,
         )

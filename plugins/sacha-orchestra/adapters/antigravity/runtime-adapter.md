@@ -53,7 +53,7 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 - **方案评审与 L1 结果评审**：按第 3 节选来源独立的 Reviewer。本机 Codex 优先，其次 CBC `sacha-reviewer`，再考虑获准新建的独立顶层会话。按[评审卡](../../skills/reviewer/SKILL.md#进入评审)给出获准读取的路径、当前基线与原始材料。
 - **L2 双模型结果评审**：优先用本机 Codex（GPT）加本机 CBC `sacha-reviewer`。CBC 这一路不可用或无法满足模型、独立性要求时，可在另有创建授权时用未参与当前方案或实现的独立顶层 Antigravity 会话。核对两路实际模型不同、来源互相独立，并覆盖同一最终基线。首轮各自取证。无法满足任一路时，按[评审基线与证据](../../skills/reviewer/SKILL.md#基线与证据)暂停验收并报告缺口。
 
-用户指定的服务或型号不可用时，暂停依赖该结果的工作并说明恢复条件。自动选型发现候选不可用时，核对已有错误与进程终态，再选下一获准候选。结果仍未知时保留原标识及回执，核清状态后再决定是否续接或改派。副作用验证由主任务按原授权安排。
+准备外部调用与处理不可用、超时或结果未知时，按[共用调用约定](../external-agents.md#1-调用和续接)和[失败与恢复规则](../external-agents.md#2-失败和恢复)核对。
 
 ### 4.2 本机 Codex CLI
 
@@ -66,11 +66,19 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
   ```
 
   按需传 `--model`、`--reasoning-effort`、`--skip-git-repo-check` 或 `--timeout <秒>`。反向质询或同对象连续复评满足[续接条件](../../internal/manager/WORKFLOW.md#工作单元与就绪)时，用 `--resume-result <上一次成功回执>` 续接原会话，只传新增材料。脚本以回执的 `session_id` 调用 `codex exec --sandbox read-only resume`，沿用回执的工作目录和已记录的模型与强度，显式传参可覆盖。回执缺少模型或强度时由 CLI 使用本机设置。
-- **已有活跃会话通信。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话，使用 `codex queue --thread <threadId> --message <message> --resume`。沿用该线程的模型、权限和负责范围，不以新的 `exec resume` 同时驱动它。`--resume` 唤醒失败会产生警告，但排队命令仍可能成功；核对警告与实际处理情况，命令成功只证明排队，不证明已唤醒、回复或完成。只读定位该线程在 `CODEX_HOME/sessions/`（未设置时为 `~/.codex/sessions/`）对应的 `rollout-*.jsonl`，核对会话身份及本次消息之后的实际回复、完成事件和错误；不读取无关线程，不把旧回复当成本次结果。结果未知时保留原标识和已排队事实，查清状态后再决定如何恢复，不盲目重发。
+- **已有活跃会话通信。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话使用 [codex_queue.py](scripts/codex_queue.py)。沿用该线程的模型、权限和负责范围，避免同时以 `exec resume` 驱动。脚本先核对目标的唯一 rollout 并记下完整行基线，再发一次 `codex queue`。默认传 `--resume`，唤醒失败以警告记录，是否收到回复以 rollout 为准。需要仅入队并等待现有会话处理时加 `--no-resume`。
+
+  ```text
+  python -B <codex_queue.py 的路径> --thread <threadId> --cwd <已核对的目录> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
+  ```
+
+  Python 进程只增量读取目标 rollout 已换行的记录，先确认该消息已被消费，再核对回合完成或中断。等待只用本地文件 IO，模型只在目标会话实际处理消息时参与。默认等待 600 秒，每 1 秒读一次，可用 `--timeout`、`--poll-interval` 调整。用 `--codex-home` 指定已有会话的目录，缺省取 `CODEX_HOME` 或 `~/.codex`。
+
+  超时或结果未知时保留原回执，使用相同 `--thread` 和 `--codex-home` 加 `--wait-only --after-line <N>` 继续只读等待。按 rollout 确认 `N` 在目标回合内，已有 `message_line` 时优先用它。仅在已确认 `baseline_line` 后的首个终止事件属于目标回合时才直接从基线续等。等待模式会返回书签后的首个完成或中断，可结合 `turn_id` 核对归属。结果未知时沿用原标识及已排队事实，避免盲目重发。
 
 ### 4.3 本机 CBC ACP
 
-直接用已发布的 [cbc_acp.py](../codex/scripts/cbc_acp.py)。使用仓库外的隔离工作目录和已登录的 CodeBuddy CLI，按 [CBC 本机配置](../codex/external-agents.md#5-cbccodebuddy-code-acp)通过 `--model` 或本机配置指定模型。私有配置默认位于用户级 `CODEX_HOME/sacha-cbc.json`，可用 `SACHA_CBC_CONFIG` 指定。按[客户端参数和回执约定](../codex/external-agents.md#2-调用和续接)传入获准的源目录和 UTF-8 输入，脑暴或 Grill 用 `--agent sacha-explorer`，评审用 `--agent sacha-reviewer`。用 `--result-file` 为每轮保存新的完整回执。反向质询或连续复评满足续接条件时，用 `--resume-result <上一次成功回执的 JSON>` 续接原会话。
+使用 [cbc_acp.py](../../scripts/cbc_acp.py)，按 [CBC 本机配置](../external-agents.md#3-cbccodebuddy-code-acp)准备仓库外的隔离工作目录、CLI 登录和模型。脑暴或 Grill 用 `--agent sacha-explorer`，评审用 `--agent sacha-reviewer`。获准材料、续接和回执按[共用调用约定](../external-agents.md#1-调用和续接)处理。
 
 ## 5. 独立用户会话：迁移、后续规划与反馈
 
@@ -117,12 +125,12 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 
 - 插件加载与技能发现：使用当前宿主的加载结果（`LanguageServerService/GetAllPlugins` 使用 `x-codeium-csrf-token` 头，与第 5 节 `ConversationService` 的 `x-antigravity-csrf-token` 区分）、实际插件路径与技能目录。磁盘清单或本地结构检查不能证明新会话已发现插件。
 - 会话轨迹与后台任务：会话轨迹位于 `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`<appDataDir>` 优先取 `ANTIGRAVITY_APP_DATA_DIR`）。`transcript.jsonl` 会截断大字段（带 `truncated_fields`）且参数带额外转义引号，核对完整参数或输出时读取同目录 `transcript_full.jsonl`。后台命令停写保存当前会话的 `manage_task(list/kill)` 终态与实际工作区状态。
-- 跨模型本机 Codex CLI：保存 [codex_exec.py](scripts/codex_exec.py) 本轮完整 JSON 回执，核对 `session_id`、`turn_state`、`process_exit_code`、`last_message`、`usage`、错误和警告。模型和强度来自 CLI 事件中的值或显式配置，字段为空表示未记录。若需核对原始轨迹，按会话 ID 只读查询 `rollout-*.jsonl`。通过 `queue` 续接已有活跃桌面会话时，以其中实际回复和完成事件为准。
-- Codex 无头回执保存：`--result-file` 的父目录须存在，每轮使用新文件。退出码 `4` 表示回执保存失败。预检拒绝时 `turn_state` 为 `not_sent`。若回合已 `completed`，从 stdout 另存完整回执，避免重复调用。
-- 跨模型本机 CBC ACP：保存每轮完整原始 JSON 回执，核对 `sessionId`、`confirmed_model`、`turn_state`、`stop_reason`、`process_exit_code` 和实际回复。按[回执约定](../codex/external-agents.md#2-调用和续接)处理保存失败。
+- 跨模型本机 Codex CLI：保存 [codex_exec.py](scripts/codex_exec.py) 本轮完整 JSON 回执，核对 `session_id`、`turn_state`、`process_exit_code`、`last_message`、`usage`、错误和警告。模型和强度来自 CLI 事件中的值或显式配置，字段为空表示未记录。若需核对原始轨迹，按会话 ID 只读查询 `rollout-*.jsonl`。
+- Codex 桌面会话通信：保存 [codex_queue.py](scripts/codex_queue.py) 回执。以 `thread_id`、`rollout_path`、`baseline_line`、`last_line` 复核记录范围，以 `message_seen` 和 `message_line` 核对消息消费。已排队时按可用记录核对 `queued_message_id` 与唤醒警告，实际结果由 `turn_state`、`turn_id`、`last_message` 或中断原因支持。仅等待模式只证明观察到终止事件。
+- 跨模型本机 CBC ACP：核对每轮回执的 `sessionId`、`confirmed_model`、`turn_state`、`stop_reason`、`process_exit_code` 和实际回复。
 - 实际改动：以 `cprobe` / VCS 差异、产物回读和原始验证结果为准。会话存在或 `CreateConversation` 返回本身不证明目标完成。
 - 迁移、后续规划与反馈：分别记录目标身份、创建或查询结果、`state.runState`、可读的接收内容和实际结果；无法向已有顶层会话追加消息时明确交付缺口。
 
-取得外部回复后，在主会话的进度中说明实际使用的服务和关键意见，评审一并给出相应结论。初评和每次复评分别报告，就近附上本轮原始记录链接。会话 ID 仅在首次或变化时展示。
+外部调用按[回执保存约定](../external-agents.md#保存回执)处理保存失败，按[结果与证据](../external-agents.md#4-结果与证据)展示主会话进度。
 
 源码与本地测试只证明映射、入口、结构或产物在各自覆盖范围内成立；只有目标 Antigravity 的真实运行轨迹才能证明宿主行为。

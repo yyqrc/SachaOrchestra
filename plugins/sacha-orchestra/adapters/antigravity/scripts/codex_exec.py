@@ -14,10 +14,10 @@ import subprocess
 import sys
 import tempfile
 
-# Both adapters publish these helpers in the same plugin tree.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "codex/scripts"))
+# Load shared receipt helpers from the plugin root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 try:
-    from agy_acp import check_result_file, emit_result
+    from acp_common import check_result_file, emit_result
 finally:
     del sys.path[0]
 

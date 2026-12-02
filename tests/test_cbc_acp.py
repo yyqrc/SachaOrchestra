@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 
-SCRIPT = Path(__file__).resolve().parents[1] / "plugins/sacha-orchestra/adapters/codex/scripts/cbc_acp.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "plugins/sacha-orchestra/scripts/cbc_acp.py"
 SPEC = importlib.util.spec_from_file_location("sacha_cbc_acp", SCRIPT)
 assert SPEC and SPEC.loader
 cbc = importlib.util.module_from_spec(SPEC)
@@ -43,10 +44,16 @@ class CodeBuddyDispatchTests(unittest.TestCase):
         return code, json.loads(out.getvalue()), launch
 
     def test_source_and_cache_share_user_level_config(self):
-        plugin = SCRIPT.parents[3]
+        plugin = SCRIPT.parents[1]
         cache = self.codex_home / "plugins" / "cache" / plugin.name
-        shutil.copytree(plugin, cache)
+        shutil.copytree(plugin, cache, ignore=shutil.ignore_patterns("adapters", "__pycache__"))
         cached_script = cache / SCRIPT.relative_to(plugin)
+        result = subprocess.run(
+            [sys.executable, "-E", "-B", str(cached_script), "--help"], cwd=self.codex_home,
+            capture_output=True, text=True, encoding="utf-8", timeout=20,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("--resume-result", result.stdout)
         cached_spec = importlib.util.spec_from_file_location("cached_cbc_acp", cached_script)
         cached_cbc = importlib.util.module_from_spec(cached_spec)
         cached_spec.loader.exec_module(cached_cbc)

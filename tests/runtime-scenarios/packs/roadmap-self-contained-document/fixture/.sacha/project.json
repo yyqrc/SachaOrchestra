@@ -1,0 +1,45 @@
+{
+  "agents_path": "AGENTS.md",
+  "documentation": {
+    "policy": "on-request",
+    "portability": "portable",
+    "root": "docs/archive",
+    "root_kind": "project-relative",
+    "template_catalog": {
+      "path": "templates",
+      "path_kind": "project-relative",
+      "portability": "portable"
+    },
+    "write_authorization": "per-write-confirmation"
+  },
+  "generator": "sacha-orchestra:setup-project",
+  "human_guide": null,
+  "ignored_rule_candidates": [],
+  "project_rules": [],
+  "roadmap_storage": {
+    "file_pattern": "<YYYY-MM-DD>-<short-slug>-roadmap.md",
+    "portability": "portable",
+    "root": "docs/roadmap",
+    "root_kind": "project-relative"
+  },
+  "rule_bindings": [
+    {
+      "load_policy": "always",
+      "path": "AGENTS.md",
+      "purpose": "project instructions"
+    }
+  ],
+  "schema_version": 2,
+  "scm_provider": "none",
+  "skill_loadings": [],
+  "skill_root_bindings": [],
+  "spec_storage": {
+    "base": "docs",
+    "context_path": "docs/CONTEXT.md",
+    "directory_pattern": "<YYYY-MM-DD>-<short-slug>/",
+    "file_name": "spec.md",
+    "portability": "portable",
+    "root": "docs/plan",
+    "root_kind": "project-relative"
+  }
+}

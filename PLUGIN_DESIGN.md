@@ -29,6 +29,7 @@
 | [探索](plugins/sacha-orchestra/skills/explore/SKILL.md)、[规划](plugins/sacha-orchestra/skills/planner/SKILL.md)、[执行](plugins/sacha-orchestra/skills/executor/SKILL.md)、[评审](plugins/sacha-orchestra/skills/reviewer/SKILL.md) | 各自进入、工作和返回，分别维护探索材料、Spec、实施验收和独立裁决 | 未授权的其他职责、宿主调用细节 |
 | [协调](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)、[收尾](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)、[项目文档](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 依赖调度与交接、Spec 原位完成及组合顺序、文档和自动存档 | 参与方的实际权限、独立评审裁决 |
 | [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/external-agents.md) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md) | 各宿主的发现、交互、独立任务、恢复和取证。Codex 支持原生子代理派发和逐次选模，Antigravity 由主会话直接执行。跨模型探索与独立评审自动优先选用获准的 Gemini（Codex 主任务）或本机 Codex（Antigravity 主任务），两者均以 CBC 为次选。独立顶层会话及分级评审的用法见 Antigravity 适配器 | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
+| [外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md) | 双宿主共用的调用、续接、回执、失败恢复和 CBC 配置 | 各宿主的选路与降级顺序 |
 
 技能内的 `scripts`、`assets`、`references` 只实现该技能已声明的能力。Codex 与 Antigravity 共用 Core 和技能，各自的调用与能力缺口由适配器负责。发布 root 内只保留开放标准 `plugin.json` 与 Codex `.codex-plugin/plugin.json` 两份部署清单；部署与市场清单只保存版本、部署身份和插件入口。
 
@@ -183,7 +184,7 @@ flowchart TD
 | 插件反馈 | `sacha-feedback` | 在另一个任务查明反馈，并交给唯一的处理任务 | 按适配器查找和移交，先用已有授权和任务引用 | 目标任务按自身请求核对写入和外部动作授权 |
 | 标记完成和存档 | [closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md) | 处理把 Spec 标为完成或存档的明确请求 | 组合请求先标记完成，再交 `document-project` 写入存档，分别报告结果 | 改动限于当前 Spec 的状态或本次存档，不移动 Spec 或创建 `docs/done` |
 | 项目文档 | [document-project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 处理明确的文档请求和符合条件的自动存档 | 按已有授权选择目标及模板，写入后回读 | 写入范围随文档类型确定。不代写路线内容或 Spec，也不启动主要角色 |
-| 项目接入 | `setup-project` | 配置项目规则、技能加载和文档位置 | 沿用已有设置。试运行得到改动摘要，再按已有授权写入和核验 | 只写获准的项目配置 |
+| 项目接入 | `setup-project` | 在 `.sacha/project.json` 配置项目规则、技能加载和文档位置 | 沿用已有设置。试运行确认后原子写入 JSON 与获准更新的 AGENTS 受管块。1.x 旧配置通过[显式迁移](plugins/sacha-orchestra/skills/setup-project/SKILL.md#迁移-1x-项目)切换 | 只写获准的项目配置 |
 | 代理配置 | `setup-agents` | 为用户选定的受支持工具创建、更新或核对 Sacha 管理的代理配置 | 配置 Codex 能力代理，或核实 Codex 通过 ACP 调用 Antigravity 所需的角色与连接。已有授权且目标明确时直接写入，按需试运行 | 只管理 Sacha 的用户配置。实际能力以宿主调用结果为准 |
 | 大胆建议 | [crazy](plugins/sacha-orchestra/skills/crazy/SKILL.md) | 提出大胆的方向和方案 | 围绕当前目标发散建议 | 独立的一句话技能，只提供建议，不执行方案 |
 | 复述理解 | [mirror](plugins/sacha-orchestra/skills/mirror/SKILL.md) | 复述对用户目标和问题的理解 | 用自己的话说明当前理解 | 独立的一句话技能，交付复述 |
