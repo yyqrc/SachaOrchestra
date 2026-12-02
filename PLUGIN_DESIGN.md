@@ -4,7 +4,7 @@
 
 本文供插件开发者、评审者和代理查阅，与仓库根 `AGENTS.md` 并列。本文说明插件入口、工作流程、角色和技能的职责，以及各项规则由哪个文件负责。工具调用细节见各运行环境的适配器。
 
-开发文档的术语见[项目上下文](docs/CONTEXT.md)。多个发布组件共用的术语由[术语定义](plugins/sacha-orchestra/core/terminology-contract.md)集中维护。项目上下文记录定义链接、使用方和核验方法，也收录仅供开发、维护和评审使用的术语。
+开发术语及定义索引见[项目上下文](docs/CONTEXT.md)。[共同规则](plugins/sacha-orchestra/core/invariants.md#术语)维护跨角色术语，专属术语随对应角色或流程维护。
 
 ## 根本准则
 
@@ -13,7 +13,7 @@
 工作流决定谁负责、工作有何依赖、何时派发及谁接收结果。只有需要时才进入规划、协调或独立评审。各项检查随派发、写入或交付完成，已确认的选择、范围、授权和方案直接沿用。相关事实变化或恢复资料不足时，只补查受影响的部分。
 
 1. **授权与责任明确。** 任务沿已确认的目标、范围和授权推进；每项工作及其交接必须有明确负责方。角色调用、工具可用或上下文转移不扩大授权。
-2. **方案写到能实施。** 用代表性输入和主要使用过程说明需求、设计和验收。需要实施规格（Spec）时，规划者写清修改位置、会影响实施的接口和数据关系、实施步骤及可观察的验收结果。执行者按[工作记录规则](plugins/sacha-orchestra/core/artifact-protocol.md#21-spec-artifact)自行处理并验证局部出入。发现必要设计缺失，或需要改变已批准的约束时，交回主任务。
+2. **方案写到能实施。** [规划卡](plugins/sacha-orchestra/skills/planner/SKILL.md#spec-标准)负责把代表性输入、主要使用过程、必要设计和可观察验收写入 Spec。[执行卡](plugins/sacha-orchestra/skills/executor/SKILL.md#核对改动)负责核对局部适配及何时交回设计问题。
 3. **每项判断由一个文件负责。** 核心规则规定各运行环境共用的判断。技能说明各自职责内的做法。适配器说明怎样调用运行环境的工具。其他地方保留引用与本处必要的说明。
 4. **复杂度必须有当前依据。** 优先通过现有实现的局部修改满足目标；新增抽象、防御、兼容、回退或流程机制，必须说明当前需求或真实失败为何无法由现有做法满足。必要设计足以落实目标后停止扩展，不为假想边界补机制。按已有条件判断是否启动各步骤，委派按独立性和实际收益选择；不能用成本判断代替启动条件，也不为派发人为拆分工作。
 5. **只读当前工作所需的规则，只保存后续用得上的信息。** 根据下一步要判断、实施、验收或恢复的内容决定读什么、记什么。使用方依赖的格式和入口继续保留。
@@ -23,26 +23,24 @@
 
 | 文件或组件 | 负责内容 | 由其他文件规定的内容 |
 | --- | --- | --- |
-| [入口规则](plugins/sacha-orchestra/core/intake-contract.md) | 判断当前请求的工作方式、已有授权和确实需要补齐的决定 | 工作流、评审、协调、工具调用 |
-| [术语定义](plugins/sacha-orchestra/core/terminology-contract.md) | 多个发布组件共用、且不限于某一运行环境的术语及其适用范围 | 开发专用术语、流程、用户交互、协调、工作记录和工具调用 |
-| [工作流规则](plugins/sacha-orchestra/core/workflow-contract.md) | 插件工作流程、角色职责、步骤何时开始或结束、如何根据用户决定继续 | 派发条件、评审证据、工作记录、模型参数 |
-| [交互规则](plugins/sacha-orchestra/core/human-interaction-contract.md) | 向用户提问、报告进度和交付结果的方式 | 流程、授权判断、角色做法、工具参数 |
-| [验收规则](plugins/sacha-orchestra/core/assurance-contract.md) | 验收基线、由谁执行验收或提供条件、评审结论与复评 | 何时启动独立评审、实施方法、工具调用 |
-| [协调规则](plugins/sacha-orchestra/core/coordination-contract.md) | 怎样拆分和安排工作、判断何时派发和等待、只保留一个写入者、移交责任和避免重复处理 | 何时启动协调、角色职责、模型和工具参数 |
-| [工作记录规则](plugins/sacha-orchestra/core/artifact-protocol.md) | 何时记、最少记什么、如何标记 Spec 完成、采用什么依据及如何恢复 | 流程、保存路径、项目原始事实和共享术语的定义 |
-| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/external-agents.md) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md) | 各宿主的发现、交互、独立任务、恢复和取证。Codex 负责本机子代理派发和逐次选模，CBC、Gemini 调用见其外部 Agent 说明；Antigravity 采用主会话直接执行，正式独立评审沿用授权内的本机 Codex CLI 或新的独立顶层会话 | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
+| [共同规则](plugins/sacha-orchestra/core/invariants.md) | 跨角色授权、职责、单写入者、独立性、证据、主任务结果和术语 | 各角色专属动作、宿主参数、项目事实 |
+| [交互规则](plugins/sacha-orchestra/core/interaction.md) | 提问、多轮对齐、进度、实测证据和等待回复 | 实施授权、验收裁决、工具参数 |
+| [入口卡](plugins/sacha-orchestra/skills/using-sacha/SKILL.md) | 入口判断、按需加载、实质转折和恢复 | 各角色的动作细节 |
+| [探索](plugins/sacha-orchestra/skills/explore/SKILL.md)、[规划](plugins/sacha-orchestra/skills/planner/SKILL.md)、[执行](plugins/sacha-orchestra/skills/executor/SKILL.md)、[评审](plugins/sacha-orchestra/skills/reviewer/SKILL.md) | 各自进入、工作和返回，分别维护探索材料、Spec、实施验收和独立裁决 | 未授权的其他职责、宿主调用细节 |
+| [协调](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)、[收尾](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)、[项目文档](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 依赖调度与交接、Spec 原位完成及组合顺序、文档和自动存档 | 参与方的实际权限、独立评审裁决 |
+| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/external-agents.md) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md) | 各宿主的发现、交互、独立任务、恢复和取证。Codex 支持原生子代理派发和逐次选模，Antigravity 由主会话直接执行。跨模型探索与独立评审自动优先选用获准的 Gemini（Codex 主任务）或本机 Codex（Antigravity 主任务），两者均以 CBC 为次选。独立顶层会话及分级评审的用法见 Antigravity 适配器 | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
 
 技能内的 `scripts`、`assets`、`references` 只实现该技能已声明的能力。Codex 与 Antigravity 共用 Core 和技能，各自的调用与能力缺口由适配器负责。发布 root 内只保留开放标准 `plugin.json` 与 Codex `.codex-plugin/plugin.json` 两份部署清单；部署与市场清单只保存版本、部署身份和插件入口。
 
 ## 2. 产品入口
 
-- `using-sacha` 是默认入口，按[入口规则](plugins/sacha-orchestra/core/intake-contract.md)判断直接处理、按需探索或规划、恢复已有工作。只问实际缺少的决定或授权。
+- [`using-sacha`](plugins/sacha-orchestra/skills/using-sacha/SKILL.md) 是默认入口，判断直接处理、专门步骤和恢复。
 - 可明确调用规划 `planner`、实施 `executor`、评审 `reviewer` 和只读探索 `explore`。各入口按本次请求的范围工作。
-- `roadmap` 是独立的路线图入口。按需探索并补齐事实和决定，再由 `document-project` 写入项目配置指定的位置。何时推荐另开规划任务见[工作流规则](plugins/sacha-orchestra/core/workflow-contract.md#4-生命周期与-human-路由)。
-- `using-sacha` 把用户的[显式文档请求](plugins/sacha-orchestra/core/intake-contract.md#4-入口决定)直接交给内部 `document-project` 流程。符合项目配置的[自动存档](plugins/sacha-orchestra/core/workflow-contract.md#6-项目文档)也由该流程处理。
+- [`roadmap`](plugins/sacha-orchestra/skills/roadmap/SKILL.md) 是独立路线图入口。按需探索后由 `document-project` 写入配置位置，路线图卡负责决定何时推荐另开规划任务。
+- `using-sacha` 把显式文档请求直接交给[项目文档流程](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md)。该流程也处理[自动存档](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md#自动存档)。
 - `using-sacha` 把标记 Spec 完成、存档或组合请求直接交给内部 `closeout` 流程。组合请求先标记完成，再存档。
 - 内部 `manager` 流程只由主任务按协调启动条件读取。
-- `sacha-feedback` 只由用户在另一个真实任务手动调用。按[入口规则](plugins/sacha-orchestra/core/intake-contract.md#4-入口决定)核对授权，按[协调规则](plugins/sacha-orchestra/core/coordination-contract.md#6-完成返回与偏差)把反馈交给唯一的处理任务。
+- `sacha-feedback` 由用户在另一个真实任务手动调用，按[反馈移交](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交)把实际反馈交给唯一目标。
 - `setup-project` 和 `setup-agents` 只在用户明确要求时配置项目接入和代理。
 
 ## 3. 日常工作流程
@@ -103,7 +101,7 @@ flowchart TD
 
 ### 怎样协调多项工作
 
-下图也适用于主任务直接管理一个委派单元。Antigravity 走图中的主任务执行路线，正式独立评审按适配器另行安排。执行、派发和接收结果所需的检查随动作完成。依赖、复用及结果返回见[协调规则](plugins/sacha-orchestra/core/coordination-contract.md)，查询进度和核实停写见当前适配器。
+下图也适用于主任务直接管理一个委派单元。Antigravity 在主会话按依赖推进，跨模型探索和独立评审按[适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md#4-跨模型探索与独立评审)另行安排。依赖、复用及结果返回见[协调卡](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)，查询进度和核实停写见当前适配器。
 
 ```mermaid
 flowchart TD
@@ -132,11 +130,11 @@ flowchart TD
     C_REMAIN -->|无| C_RETURN["回到发起协调的步骤，主任务按完成条件继续"]
 ```
 
-全程保持单一写入者，复用有效证据并避免重复处理结果。需要取消时先中断，再核实实际写入已停止。接管前须确认原写入者已停写。状态问答沿 [交互规则](plugins/sacha-orchestra/core/human-interaction-contract.md) 回答并继续原目标，不退出本闭环。
+全程保持单一写入者，复用有效证据并避免重复处理结果。需要取消时先中断，再核实实际写入已停止。接管前须确认原写入者已停写。状态问答沿 [交互规则](plugins/sacha-orchestra/core/interaction.md) 回答并继续原目标，不退出本闭环。
 
 ### 任务转移细化
 
-下图说明执行迁移和反馈移交如何查找、交付和恢复。各自的授权与目标匹配条件见[协调规则第 5–6 节](plugins/sacha-orchestra/core/coordination-contract.md)。
+下图说明执行迁移和反馈移交如何查找、交付及恢复。匹配条件分别见[执行任务迁移](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#执行任务迁移)和[反馈移交](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交)。
 
 ```mermaid
 flowchart TD
@@ -170,7 +168,7 @@ flowchart TD
 | 实施 `executor` | 在已有授权内实施、验证并交付改动和证据 | 沿用范围与授权，按需协调，实施或集成后做与风险相称的验证，再交评审或交付 | 改定方案、跨项协调、独立评审和项目文档写入 |
 | 评审 `reviewer` | 独立评审 Spec 的可实施性与验收，或裁决实际交付是否达到既定目标 | 核对独立性和当前评审对象，复用有效原始证据，只补会改变结论的验证。需要时复评 | 参与方案或实施、批准实施、默认修复、另立评审结论种类 |
 
-角色技能只保留各自所需的输入、做法、交付和边界。工作流负责步骤衔接，协调规则负责派发条件，工作记录和验收规则负责材料及证据。职责调整按[项目开发规则](AGENTS.md#开发改动与决定)处理。
+角色卡各自负责进入、动作、交付和材料。共同规则只维护跨角色底线；宿主适配器只维护具体调用。职责调整按[项目开发规则](AGENTS.md#开发改动与决定)处理。
 
 ## 5. 其他技能与内部流程
 

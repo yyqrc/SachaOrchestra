@@ -10,11 +10,32 @@ description: >-
 
 # Using Sacha（智能入口）
 
-先读[交互规则第 2 节](../../core/human-interaction-contract.md#2-信息顺序与可见性)和[入口规则第 2–4 节](../../core/intake-contract.md#2-最小加载)。处理显式技能、角色或其他专门请求时，再读入口规则第 4.1 节。
+## 入口判断
 
-读取 Core 和适配器时，先按标题定位，只取当前动作所需章节的正文。读取正式技能时读完整正文。已读且仍适用的内容直接沿用。
+普通查询、定位、只读参考 Spec，以及目标、做法、范围、验收清楚且已获授权的改动，直接在当前任务处理。元数据已能判断时无需再读规则或建记录。不要单独问是否使用 Sacha。提到插件或角色名称只说明请求对象；文件多、耗时、跨组件或可拆分也不单独触发规划、协调或评审。
 
-- 准备方案、判断是否需要用户决定或补充授权时，读[交互规则第 3 节](../../core/human-interaction-contract.md#3-human-决定与对话同步)。需要等待时再读[第 4 节](../../core/human-interaction-contract.md#4-等待用户时的最后答复)。
-- 用户明确要求标记 Spec 完成或存档时，直接进入[标记完成和存档流程](../../internal/closeout/WORKFLOW.md)。明确要求新建或更新项目文档时，直接进入[项目文档流程](../../internal/document-project/WORKFLOW.md)。沿用当前请求及已有授权。
-- 需要安排持续探索、正式规划、正式实施、协调或独立评审时，先读[工作流第 2.2–3 节](../../core/workflow-contract.md#22-下游-skill-读取)确定当前步骤，再读该步骤的技能或内部流程及其直接引用。
-- 需要协作工具、外部代理、移交或恢复时，先读当前宿主适配器中本次动作的规则：[Codex](../../adapters/codex/runtime-adapter.md)或 [Antigravity](../../adapters/antigravity/runtime-adapter.md)。使用该宿主实际提供的发现、调用与证据入口。
+- 先用现有资料核实技术事实。只要求调查、比较或澄清时走 [Explore](../explore/SKILL.md)，按现有只读范围交付。明确禁止写文件时在对话中交付；规划材料的保存授权不扩及实施。
+- 需要完整实施规格，或会改变做法的目标、验收、分工及跨负责方难回退的决定尚未定时走 [Planner](../planner/SKILL.md)。能自行补齐的局部事实直接查。
+- 正式实施由 [Executor](../executor/SKILL.md) 接手当前已授权范围和批准规格；需独立裁决时按[评审条件](../reviewer/SKILL.md#进入评审)交给独立 Reviewer。缺少授权时只完成已有授权内的准备。
+- 确有依赖、并发或归属需要统一安排时，主任务进入 [Manager](../../internal/manager/WORKFLOW.md#进入协调)。单个有界委派由主任务直接管理；协调完成回原步骤。
+- 明确要求标记 Spec 完成或存档，直达[标记完成和存档](../../internal/closeout/WORKFLOW.md)。明确要求写项目文档，直达[项目文档](../../internal/document-project/WORKFLOW.md)，用户明确给出的合规发布文档路径覆盖该次写入。
+- 按用户的明确请求使用 [Roadmap](../roadmap/SKILL.md)、[反馈](../sacha-feedback/SKILL.md)、[项目接入](../setup-project/SKILL.md)或[代理配置](../setup-agents/SKILL.md)。Roadmap 的授权限于该次路线图；后续任务、规格、实施和发送消息分别按其动作核对授权。
+
+## 最小加载
+
+常规动作完整读当前卡，必要时只补一份[交互](../../core/interaction.md)或[共同规则](../../core/invariants.md)的相关段落。确需额外授权、核验或宿主调用时，再读对应条文。适配器限于实际调用、移交或恢复：[Codex](../../adapters/codex/runtime-adapter.md)、[Antigravity](../../adapters/antigravity/runtime-adapter.md)。沿用已读且有效的规则；记录写入失败不改变入口判断。用户明确调用公开技能时用宿主显式入口，已选定的内部流程按路径读。缺少能力只暂停依赖动作，其他已授权工作继续。
+
+## 领域技能加载
+
+按当前宿主技能目录的规范 `name`、`description` 和 `path` 唯一定位，加载时完整读正文。没有已确认策略条目时沿项目规则和已有授权选择路线，不自行推导策略。策略禁止时不能通过别名、包装或回退调用。仍须核对角色、动作授权及前置条件。
+
+| 策略 | 何时读取 |
+| --- | --- |
+| `on-demand` | 当前语义匹配且设计、规划、调查或实施需要其约束或领域输入；只读 `change-guard` 无需等待写入授权 |
+| `change-authorized` | 用户已授权修改且当前步骤需要技能实施该修改 |
+| `review-only` | 当前 Reviewer 的裁决需要该技能 |
+| `risk-matched` | 范围、验收或已知风险需要其验证输入或证据；不为形式完整运行高成本验证 |
+
+## 恢复
+
+查询、拟定方案或实施之间出现语义转折时，按实际新请求重新判断。继续、返修和复核时，从当前对话和可核实的既有记录恢复适用决定、范围、授权、阶段和负责方，只补查实际缺口。Spec 恢复要求、保留行为、排除项、条件及理由，Execution Report 恢复执行状态，Review Artifact 恢复裁决。压缩或换会话后依然核对原始事实；不凭摘要改回已排除的做法。当前任务内能完成的简短工作只在交付中记录实际改动、验证、失败、未验证与剩余风险；跨角色或跨上下文确需补材料时按[交接流程](../../internal/manager/WORKFLOW.md#恢复与交接)办理。

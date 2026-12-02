@@ -4,7 +4,7 @@
 
 ## 工作区与发布边界
 
-- 本仓库只发布 `plugins/sacha-orchestra`，以 Codex 与 Antigravity（反重力）为双优先运行环境。发布 root 内的 `plugin.json`（Antigravity 与开放标准）和 `.codex-plugin/plugin.json`（Codex）是两份部署清单。Codex 支持原生子代理派发；Antigravity 由主会话直接推进，独立评审按各自适配器办理。
+- 本仓库只发布 `plugins/sacha-orchestra`，以 Codex 与 Antigravity（反重力）为双优先运行环境。发布 root 内的 `plugin.json`（Antigravity 与开放标准）和 `.codex-plugin/plugin.json`（Codex）是两份部署清单。Codex 支持原生子代理派发，Antigravity 由主会话直接推进。跨模型探索与独立评审按各自适配器办理。
 - 根 AGENTS.md、README.md、PLUGIN_DESIGN.md、EVOLUTION.md、.agents/skills/**、docs/** 与 tests/** 仅供开发维护使用；发布插件的运行语义与本地引用必须在发布 root 内完整可达。开发决定需要安装后使用时，写入插件内相应负责文件，不能以开发文档链接替代。
 - 全局授权、安全、用户改动保护和证据底线持续生效。以 GPT-6 Astra 为主要开发使用对象，按实际风险选择方法，避免重复确认、提前停止和无收益机制；不据模型能力放宽产品边界。
 
@@ -19,16 +19,14 @@
 | `EVOLUTION.md` | 当前发布版本、待发布范围、破坏性变更边界、成熟度与长期方向。Git 标签标记已发布版本。现行流程、实施授权和历次工作记录各有自己的来源 |
 | `plugins/sacha-orchestra/plugin.json`、`plugins/sacha-orchestra/.codex-plugin/plugin.json` | 当前源码版本与部署接口元数据；前者使用 Agent Plugins 开放标准，供 Antigravity 加载，后者供 Codex 加载 |
 | `.agents/plugins/marketplace.json` | Codex 的仓库本地市场入口；只保存部署路径，不定义流程语义 |
-| `plugins/sacha-orchestra/core/intake-contract.md` | 工作方式、入口判断、已有授权及确需补齐的决定 |
-| `plugins/sacha-orchestra/core/terminology-contract.md` | 负责定义多个发布插件使用、且不属于单一运行环境的共享术语；完整定义只在此维护，`docs/CONTEXT.md` 保留对应引用 |
+| `plugins/sacha-orchestra/skills/using-sacha/SKILL.md` | 入口判断、显式请求、领域技能加载和恢复定位 |
 | `PLUGIN_DESIGN.md` | 与本文件并列的插件开发和评审顶层设计：完整流程骨架、角色和技能职责、核心合同归属及自上而下的修改顺序；不随插件发布，也不是安装后的依赖 |
 | `plugins/sacha-orchestra/README.md` | 发布插件入口、最小用法和运行时负责文件导航；不保存顶层设计 |
-| `plugins/sacha-orchestra/core/workflow-contract.md` | 唯一的运行时流转规则：角色、决策关口、节点进入和退出条件及用户流转；沿用插件内术语合同，不定义就绪判定、模型或宿主参数 |
-| `plugins/sacha-orchestra/core/human-interaction-contract.md` | 用户可见提问、进度、结果顺序与必须披露信息的规范性合同 |
-| `plugins/sacha-orchestra/core/assurance-contract.md` | 评审（Review）、基线（Baseline）、结果（Outcome）和证据的含义 |
-| `plugins/sacha-orchestra/core/coordination-contract.md` | 负责定义 Manager 的评估、拆分、依赖、就绪判定、流转要求、派发与返回、身份与去重及偏差处理 |
-| `plugins/sacha-orchestra/core/artifact-protocol.md` | 工作记录（Artifact）的生成条件、最小内容、Spec 完成、权威关系与恢复规则；术语定义归插件内术语合同 |
-| `plugins/sacha-orchestra/adapters/<runtime>/runtime-adapter.md` | 单一运行环境的传输、自动模型和强度选择、精确调用参数、回退、恢复与验证映射；Codex 的 CBC、Gemini 调用由同目录 `external-agents.md` 负责；不得反向定义决策关口或就绪条件 |
+| `plugins/sacha-orchestra/core/invariants.md` | 跨角色授权、写入与独立性底线、证据和完成条件、共享术语 |
+| `plugins/sacha-orchestra/core/interaction.md` | 面向用户的提问、进度、证据展示、结果顺序和等待回复 |
+| `plugins/sacha-orchestra/skills/{explore,planner,executor,reviewer}/SKILL.md` | 各角色的进入、动作和返回，分别负责探索材料、Spec 标准、实施与验收分工、独立评审与裁决 |
+| `plugins/sacha-orchestra/internal/{manager,closeout,document-project}/WORKFLOW.md` | 分别负责工作单元与交接、Spec 完成顺序和项目文档写入 |
+| `plugins/sacha-orchestra/adapters/<runtime>/runtime-adapter.md` | 单一运行环境的传输、选型、调用、回退、恢复和取证。跨模型选路见 Codex 的 `external-agents.md` 与 Antigravity 适配器第 4 节。适配器不得反向定义决策关口或就绪条件 |
 | `plugins/sacha-orchestra/skills/*` | 不绑定具体运行环境的节点职责、局部工作流与边界；不增加流程节点，不复制核心合同判断或适配器参数 |
 | `plugins/sacha-orchestra/internal/*` | 由现有入口按路径读取的协调、收尾和项目文档流程及其资源，不进入宿主的技能发现目录 |
 
@@ -56,13 +54,13 @@
 
 ## 内容归属与同步
 
-- 按本文件的入口表定位负责文件。每项事实只在负责文件完整定义。使用方保留链接和本处需要的说明。顶层设计给出全流程，工作流合同决定流转，其他核心合同各自负责相应判断。技能说明本角色的做法，适配器说明如何调用宿主。
-- 顶层设计画出 Manager 的完整协调过程。按工作流合同进入和返回，按协调合同评估工作、安排依赖并选择适配器支持的执行方式。Manager 内部流程执行这些规则，适配器组装宿主参数。遇到重复定义时，删除越过职责的副本。
+- 每项事实只由入口表中的负责文件完整定义。顶层设计给出全流程，共享 Core 收录跨角色底线和表达引导，技能和内部流程各自定义进入、动作和返回，适配器说明如何调用宿主。常规路径从当前卡开始，只补读实际需要的共享规则。
+- 顶层设计画出协调过程。Manager 内部流程负责就绪、依赖、调度和交接，适配器组装宿主参数。遇到重复定义时，删除越过职责的副本。
 - Codex 型号、强度、创建参数和回退只在 Codex 适配器维护；其他现行文档不复制型号表。参数说明由负责文件和实际使用方核对，行为声明按下节取证，不做逐型号或参数组合的文字测试。
 - 角色技能保留职责、流程和禁止边界；控制或支持技能只能实现顶层设计已声明的功能，主流程外技能说明功能与副作用。局部迭代是否越过既有职责，按上节判断。
 - 单任务决定留在本任务记录，不为对称新增字段、状态或术语分类。
 - 发现词义或定义冲突时先核对当前事实，能够消除歧义的在授权内统一；会改变产品范围、验收或授权的取舍才交用户决定。提炼只命名已有判断，动作仍由相应合同定义。
-- 共享术语的含义或边界改变时，同次更新术语合同、负责判断的合同和实际映射；名称、位置或使用方变化时更新 CONTEXT.md 索引。开发专用术语开始被多个发布插件使用时，先提升到插件内定义，再将开发侧改为引用。未对齐前不声明该项完成。
+- 共享术语的含义或边界变化时，同次更新共同规则或相应负责卡与实际映射；名称、位置或使用方变化时更新 CONTEXT.md 索引。开发专用术语被多个发布组件实际使用时在插件内定义，开发侧改为引用。
 - base、root、path、reference 沿用相应定义，不混用或新增 locator 别名。根 README 只提供仓库导航，插件 README 提供入口、最小用法和运行时导航；setup 只管理相应配置。
 - 替代现行机制时删除旧副本或改为最短引用；历史工作记录只在仍会误导时加最短“已取代”入口，不重写冻结正文。
 

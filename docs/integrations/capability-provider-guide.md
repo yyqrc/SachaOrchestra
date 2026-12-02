@@ -47,7 +47,7 @@ Provider 可在 plugin 根提供 `capabilities.json`：
 - `skill` 必须属于该 provider、在 catalog 内唯一，并在当前 Runtime context 可见。
 - `side_effect` 只能是 `read_only` 或 `project_generated_state`，表示副作用上界，不是授权或 load policy。
 
-Catalog 不保存 summary、触发、前置、具体影响或输出；这些事实只有 canonical `SKILL.md` 拥有。Runtime Skill catalog 的原始 `description` 用于候选选择，Setup 可在 dry-run/确认中原样展示，但 Project Integration 不保存摘要副本。Catalog 也不保存 load policy：Human 按 [Workflow Contract](../../plugins/sacha-orchestra/core/workflow-contract.md) 为每个 Skill 选择 `on-demand`、`change-authorized`、`review-only` 或 `risk-matched` 后，才能写入 Skill loading。
+Catalog 不保存 summary、触发、前置、具体影响或输出；这些事实只有 canonical `SKILL.md` 拥有。Runtime Skill catalog 的原始 `description` 用于候选选择，Setup 可在 dry-run/确认中原样展示，但 Project Integration 不保存摘要副本。Catalog 也不保存 load policy：用户按[领域技能加载](../../plugins/sacha-orchestra/skills/using-sacha/SKILL.md#领域技能加载)为每个 Skill 选择 `on-demand`、`change-authorized`、`review-only` 或 `risk-matched` 后，才能写入 Skill loading。
 
 现有 Schema v2 catalog 只作为真实已发布 Provider 的迁移输入继续接受：Resolver 校验其 `id` 后丢弃该字段，并要求 canonical Skill 唯一；新建或修改 Provider catalog 使用 Schema v3。Project Integration 不持久化 v2 `id`。
 
@@ -94,7 +94,7 @@ Planner/Explore 消费 Provider 时，Provider 可按当前任务需要给出领
 
 Provider 提供领域依据。Planner 和 Explore 管各自流程，批准 Spec 和启动 Executor 仍按 Sacha 的合同处理。Sacha 按 Project Integration 指定的路径读取项目上下文，并向用户交代术语澄清、审阅重点和最终建议。禁止为这些交接另增词汇或方案质疑能力、Provider 协议、决策关口、状态、字段或工作记录。
 
-没有已确认的 Skill loading 条目时，沿项目规则和已有授权选择可用做法。Skill 不可见或前置不足时，按[工作流合同的技能加载规则](../../plugins/sacha-orchestra/core/workflow-contract.md#21-技能加载)处理受影响部分，保留因此未完成的验证。
+没有已确认的 Skill loading 条目时，沿项目规则和已有授权选择可用做法。Skill 不可见或前置不足时，按[领域技能加载](../../plugins/sacha-orchestra/skills/using-sacha/SKILL.md#领域技能加载)处理受影响部分，保留因此未完成的验证。
 
 ## 经验候选与项目存档
 

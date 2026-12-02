@@ -8,13 +8,13 @@ Sacha Orchestra 是一套跨宿主的项目工作流插件。这里列出安装�
 
 Codex 与 Antigravity（反重力）先根据 `using-sacha` 的简短说明判断当前任务是否需要专门的探索、规划、协调、评审或恢复。普通请求在当前任务直接处理。你也可以在任一宿主中主动调用入口，具体发现与调用方式见对应适配器。
 
-日常按请求只读探索，或在已确认范围内实施和验证。继续已有任务时沿用仍有效的决定、授权和工作记录。需要规划、协调或独立评审时按任务实际情况安排。确实缺少决定或授权时，只问影响下一步的部分。另开任务、向指定任务发消息、安装和发布仍各自需要明确授权。 [入口规则](core/intake-contract.md#4-入口决定)
+日常按请求只读探索，或在已确认范围内实施和验证。继续已有任务时沿用有效决定、授权和工作记录。需要专门步骤时由[入口技能](skills/using-sacha/SKILL.md)选择。另开任务、向指定任务发消息、安装和发布分别核对[授权](core/invariants.md#授权与范围)。
 
 ## 显式入口
 
-- 高级入口：`planner`、`executor`、`reviewer`；显式 `explore` 保持窄授权，目标项目生产源码、配置、资源与外部状态只读，可按 [工作记录规则](core/artifact-protocol.md) 写探索决定记录，以及制作、预览独立界面草稿。
+- 高级入口：`planner`、`executor`、`reviewer`；显式 `explore` 在窄授权下只读调查，可按[探索卡](skills/explore/SKILL.md)保存必要决定或预览独立界面草稿。
 - 明确调用 `roadmap` 可编写长期项目路线图，必要时用 `explore` 补齐事实。路线图由 `document-project` 保存到配置指定的目录。需要另开任务编写 Spec 时，会说明新任务的目标并沿用已有创建授权。路线图的写入授权只适用于原任务。
-- 明确要求写项目文档时，`using-sacha` 直接进入[项目文档流程](internal/document-project/WORKFLOW.md)。明确指定的发布文档路径是本次写入授权，其他目标按项目接入配置处理。符合[工作流规则](core/workflow-contract.md#6-项目文档)的存档也使用该流程。
+- 明确要求写项目文档时，`using-sacha` 直接进入[项目文档流程](internal/document-project/WORKFLOW.md)。明确指定的合规发布文档路径覆盖本次写入，其他目标按项目接入配置处理。[自动存档](internal/document-project/WORKFLOW.md#自动存档)沿该流程。
 - 明确要求「把 Spec 标为已完成」或「存档」时，`using-sacha` 直接进入[收尾流程](internal/closeout/WORKFLOW.md)。完成条件满足时只更新原规格状态行。两项一起请求时，先标记完成，再写入存档。
 - `sacha-feedback` 只由 Human 在另一个真实任务手动调用，可提交流程问题、使用反馈或插件开发想法。来源任务交付唯一目标任务 reference 后结束，目标任务按普通任务重新判断。
 - [内部协调流程](internal/manager/WORKFLOW.md)仅供主任务在需要统一协调时读取。
@@ -35,14 +35,11 @@ Codex 与 Antigravity（反重力）先根据 `using-sacha` 的简短说明判�
 
 ## 运行规则
 
-- [入口规则](core/intake-contract.md)：入口接受/拒绝与重复抑制。
-- [术语定义](core/terminology-contract.md)：流程与 Artifact 的提炼术语、定义与边界。
-- [工作流规则](core/workflow-contract.md)规定任务何时进入规划、实施、评审和收尾。
-- [交互规则](core/human-interaction-contract.md)规定怎样提问、报告进度和交付结果。
-- [验收规则](core/assurance-contract.md)规定按哪个版本核对、怎样执行验收和作出裁决。
-- [协调规则](core/coordination-contract.md)规定怎样安排依赖、派发、等待、接收结果和移交责任。
-- [工作记录规则](core/artifact-protocol.md)规定何时保存记录、以什么为准，以及怎样接手和恢复任务。
-- [Codex Adapter](adapters/codex/runtime-adapter.md)支持主任务派发原生子代理。[Antigravity Adapter](adapters/antigravity/runtime-adapter.md)采用主会话内研究、规划、实施和自检，正式独立评审使用已授权的本机 Codex CLI 或新的独立顶层会话。
-- [Codex 外部 Agent 调用说明](adapters/codex/external-agents.md)：通过 CBC 或 Gemini 发起只读探索、review 和会话续接。
+- [共同规则](core/invariants.md)定义授权、单写入者、评审独立性、证据和术语。[交互规则](core/interaction.md)规定提问、进度及交付。
+- [using-sacha](skills/using-sacha/SKILL.md) 判断入口。按任务读取[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
+
+旧项目的受管入口若指向已退役的交互文件，可按本页进入当前技能。后续获授权运行 `setup-project` 时可刷新受管入口，项目接入格式保持兼容。
+- [Codex Adapter](adapters/codex/runtime-adapter.md)支持主任务派发原生子代理。[Codex 外部 Agent 调用说明](adapters/codex/external-agents.md)说明只读探索、评审和续接，自动优先选用获准的 Gemini，其次 CBC。
+- [Antigravity Adapter](adapters/antigravity/runtime-adapter.md)在主会话完成普通调查、规划、实施和自检。跨模型探索与独立评审自动优先选用获准的本机 Codex，其次本机 CBC。独立顶层会话的评审用途见适配器。
 
 源码和文档用于核对规则与实现。需要确认插件是否已安装、新会话能否发现它、子代理能否派发或实际运行行为时，分别用对应场景的直接证据判断。

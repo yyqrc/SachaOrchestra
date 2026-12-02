@@ -14,6 +14,9 @@ else:
 class SetupProjectTests(ProjectTestCase):
     def test_render_agents_block_injects_project_rules(self) -> None:
         base = generator.render_agents_block("docs/workflow-rule.md")
+        self.assertIn(b"`../../core/interaction.md`", base)
+        using_sacha = SETUP_SCRIPT.parents[2] / "using-sacha"
+        self.assertTrue((using_sacha / "../../core/interaction.md").is_file())
         rules = "## 测试规则\n- 规则A\n- 规则B".encode("utf-8")
         with_rules = generator.render_agents_block(
             "docs/workflow-rule.md",

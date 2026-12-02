@@ -1,10 +1,10 @@
 # Antigravity（反重力）运行时适配器
 
-> Antigravity 的发现、交互、主任务执行、可选本机 Codex CLI、独立会话与取证映射。当前暂不启用 Antigravity 原生子代理能力。
+> Antigravity 的发现、交互、主任务执行、跨模型探索与独立评审、独立会话及取证。当前暂不启用 Antigravity 原生子代理。
 
 ## 1. 边界与发现
 
-本适配器只把已确定的动作映射到 Antigravity。工作方式、角色、流转、就绪判定、授权与完成判断分别由[入口规则](../../core/intake-contract.md)、[工作流规则](../../core/workflow-contract.md)、[协调规则](../../core/coordination-contract.md)和[验收规则](../../core/assurance-contract.md)负责；用户交互按[交互规则](../../core/human-interaction-contract.md)，保存与恢复按[工作记录规则](../../core/artifact-protocol.md)。共享术语见[术语定义](../../core/terminology-contract.md)。
+本适配器把角色卡已确定的动作映射到 Antigravity。[共同规则](../../core/invariants.md)规定授权与证据，[交互规则](../../core/interaction.md)规定提问与交付。按 [Explore](../../skills/explore/SKILL.md#工作与交付) 安排跨模型探索，按[评审条件](../../skills/reviewer/SKILL.md#进入评审)接入方案评审和分级结果评审。仅在对应动作到达且已有本次调用授权时使用第 4 节。需要[交接或恢复](../../internal/manager/WORKFLOW.md#恢复与交接)时补读对应卡。
 
 Antigravity 与 Codex 共用发布 root 内的 Core 和技能。Antigravity 原生加载 `plugins/sacha-orchestra/plugin.json`，支持以下发现入口：
 
@@ -37,26 +37,40 @@ Antigravity **不读取** `agents/openai.yaml`，显式入口用 `SKILL.md` 的 
 Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子代理派发：
 
 - **禁止调用的编排工具**：不调用 `define_subagent`、`invoke_subagent`、`manage_subagents`、`swarm` 或 `run_workflow`，也不得用第 5 节的 `ConversationService` 代替子代理派发。
-- **主任务直接推进**：Antigravity 作为主任务入口，直接在当前主会话内按工作流顺序开展只读研究（`explore`）、规划（`planner`）、已授权实施（`executor`）与自检；多个工作单元按依赖顺序在当前会话串行完成，不启动子代理并行写入。
-- **独立评审红线不降级**：在当前主会话参与过方案或实现的代理只能做**自检**，不得声称为来源独立的 Reviewer。工作流条件要求正式独立评审（或用户明确要求独立评审）时，按以下顺序处理：
-  1. 若用户已明确授权跨模型调用且本机 `codex` CLI 可用，按第 4 节通过零 API Key 的本机 `codex` CLI 承担独立评审；
-  2. 否则，若用户已授权另开任务，可按第 5 节用 `CreateConversation` 创建未参与当前方案或实现的独立顶层会话承载评审；
-  3. 两者均未获授权或不可达时，如实报告“当前 Antigravity 适配器未启用原生子代理、无法在同会话内完成独立评审”的能力缺口，交付自检结果与恢复条件，不把同会话自检冒充独立裁决。
-
-  已确认需要双模型结果评审时，两位来源独立的 Reviewer 仍须覆盖同一最终基线。可用路线不足以达到已确认的覆盖时，按[验收规则](../../core/assurance-contract.md#2-实现基线与证据)报告缺口，沿用原评审要求。
+- **主任务直接推进**：Antigravity 主会话以 Gemini 视角完成普通调查、规划、已授权实施与自检。多个工作单元按依赖在当前会话串行推进。跨模型探索按第 4 节取得只读外部意见。
+- **独立评审**：参与当前方案或实现的会话只能自检。方案评审和 L1 结果评审按第 4 节优先选择获准且可用的本机 Codex，其次本机 CBC。自动候选均未获授权或不可达时，已有创建授权才按第 5 节用 `CreateConversation` 创建未参与当前方案或实现的独立顶层会话。没有可用路线时报告缺口、已有自检结果和恢复条件，保留原独立评审要求。L2 按第 4 节核对两路实际覆盖。
 
 - **后台命令与恢复**：有可能继续写入的后台命令时，用 `manage_task(list)` 核对当前会话的任务，必要时对本任务所属任务调用 `manage_task(kill)` 并核实实际停写。工具缺失或命令另起进程时，核对相关进程或实际输出状态。旧写入者状态未知时，暂停可能冲突的重试或接管。恢复时沿用现有工作记录、当前会话上下文与实际工作区状态。
 
-## 4. 可选跨模型外部代理：本机 Codex CLI
+## 4. 跨模型探索与独立评审
 
-正式独立评审可用本机已安装、已通过账号登录的 `codex` CLI，复用本机 Codex 登录，无需另配 API Key。调用会消耗该账号的 Codex 额度；向已有会话发送消息还会改变该线程状态。仅在已有可核实的用户明确授权覆盖本次目标、范围和具体动作时使用，不因 CLI 可用或已有登录而推导授权。不得使用 `agy-powertools_external` MCP 或其 Direct-API 路线，也不自动安装、修改全局配置或切换认证方式。
+### 4.1 选路
 
-先用当前 CLI 的 `--version` 及对应命令的 `--help` 核对能力。本映射的命令参数按 `codex-cli 0.172.0` 核对，其他版本以当前声明为准。选择以下两种用法：
+使用本机已登录的 Codex CLI 或 CodeBuddy Code CLI，复用各自账号登录，无需另配 API Key。先核对本次明确获准的服务、资料范围、目标、动作及可能消耗的额度。向既有会话发送消息会改变该线程状态，须有对应授权。用户指定服务时按其指定执行。自动选择时，本机 Codex（GPT）优先，其次本机 CBC ACP，只取所需的评审或意见。外部额度有限时优先用于重要方案质询、方案评审和高风险结果评审。禁止使用 `agy-powertools_external` MCP 或其 Direct-API 路线。安装、全局配置或认证方式变化须有独立授权。
 
-- **无头评估。** 用 `codex exec` 新开只读或已授权的受控评估，用 `codex exec resume <sessionId> <prompt>` 续接原无头评估。指定已核对的工作目录与准确会话 ID，不用 `--last` 猜测目标。只读评估显式选择 `--sandbox read-only`（续接时作为 `exec` 的父级参数，例如 `codex exec --sandbox read-only resume <sessionId> <prompt>`）；结合当前实际工具和权限核对只读边界，提示词本身不证明强制只读。通过 `--json` 保存原始事件，按需用 `--output-last-message <path>` 保存结果；需要续接时保留会话 ID，不使用不保存会话的 `--ephemeral`。检查退出状态、错误、实际回复和必要产物，不把进程启动当作评估完成。
-- **已有活跃会话通信。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 会话，使用 `codex queue --thread <threadId> --message <message> --resume`。沿用该线程的模型、权限和负责范围，不以新的 `exec resume` 同时驱动它。`--resume` 唤醒失败会产生警告，但排队命令仍可能成功；核对警告与实际处理情况，命令成功只证明排队，不证明已唤醒、回复或完成。只读定位该线程在 `CODEX_HOME/sessions/`（未设置时为 `~/.codex/sessions/`）对应的 `rollout-*.jsonl`，核对会话身份及本次消息之后的实际回复、完成事件和错误；不读取无关线程，不把旧回复当成本次结果。结果未知时保留原标识和已排队事实，查清状态后再决定如何恢复，不盲目重发。
+- **脑暴（Brainstorm）**：自动选型时优先让外部 Agent 提供异构视角，先选本机 Codex，其次 CBC `sacha-explorer`。普通调查优先由 Antigravity 主会话完成。
+- **重要方案质询（Grill）**：Antigravity 主会话（Gemini）与采用不同模型的外部 Agent 各自独立找遗漏、核对依据。自动选型优先本机 Codex，其次 CBC `sacha-explorer`。默认互转一轮会改变结论的观点，主会话继续核对，外部一路按下文续接原会话反查依据。[Explore](../../skills/explore/SKILL.md#工作与交付)负责处理证据与分歧。仅取得一路时，说明实际覆盖。
+- **方案评审与 L1 结果评审**：按第 3 节选来源独立的 Reviewer。本机 Codex 优先，其次 CBC `sacha-reviewer`，再考虑获准新建的独立顶层会话。按[评审卡](../../skills/reviewer/SKILL.md#进入评审)给出获准读取的路径、当前基线与原始材料。
+- **L2 双模型结果评审**：优先用本机 Codex（GPT）加本机 CBC `sacha-reviewer`。CBC 这一路不可用或无法满足模型、独立性要求时，可在另有创建授权时用未参与当前方案或实现的独立顶层 Antigravity 会话。核对两路实际模型不同、来源互相独立，并覆盖同一最终基线。首轮各自取证。无法满足任一路时，按[评审基线与证据](../../skills/reviewer/SKILL.md#基线与证据)暂停验收并报告缺口。
 
-两种用法均不用于绕过创建、发送、写入或外部动作授权。CLI 参数与提示词不自动赋予目标额外权限；目标能力不可达时报告具体缺口。正式评审仍按验收规则保持来源独立性，不能把参加过当前方案或实施的已有线程续接为独立 Reviewer，也不因跨模型就认定评审独立。
+用户指定的服务或型号不可用时，暂停依赖该结果的工作并说明恢复条件。自动选型发现候选不可用时，核对已有错误与进程终态，再选下一获准候选。结果仍未知时保留原标识及回执，核清状态后再决定是否续接或改派。副作用验证由主任务按原授权安排。
+
+### 4.2 本机 Codex CLI
+
+先用 `--version` 和对应命令的 `--help` 核对能力。以下参数已对照 `codex-cli 0.172.0`。
+
+- **无头只读调用。** 用 [codex_exec.py](scripts/codex_exec.py) 新开会话。在 UTF-8 提示文件中指定 Explore 或 Reviewer 角色、获准材料和需返回的证据。脚本使用 `codex exec --sandbox read-only`、`--json` 和标准输入，按实际工具和权限核实只读边界。通过 `SACHA_CODEX_EXECUTABLE` 可提供 CLI 的绝对路径，缺省从 PATH 查找。Windows 支持原生 `.exe` 和标准 npm `.cmd` shim。
+
+  ```text
+  python -B <codex_exec.py 的路径> --cwd <已核对的目录> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
+  ```
+
+  按需传 `--model`、`--reasoning-effort`、`--skip-git-repo-check` 或 `--timeout <秒>`。反向质询或同对象连续复评满足[续接条件](../../internal/manager/WORKFLOW.md#工作单元与就绪)时，用 `--resume-result <上一次成功回执>` 续接原会话，只传新增材料。脚本以回执的 `session_id` 调用 `codex exec --sandbox read-only resume`，沿用回执的工作目录和已记录的模型与强度，显式传参可覆盖。回执缺少模型或强度时由 CLI 使用本机设置。
+- **已有活跃会话通信。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话，使用 `codex queue --thread <threadId> --message <message> --resume`。沿用该线程的模型、权限和负责范围，不以新的 `exec resume` 同时驱动它。`--resume` 唤醒失败会产生警告，但排队命令仍可能成功；核对警告与实际处理情况，命令成功只证明排队，不证明已唤醒、回复或完成。只读定位该线程在 `CODEX_HOME/sessions/`（未设置时为 `~/.codex/sessions/`）对应的 `rollout-*.jsonl`，核对会话身份及本次消息之后的实际回复、完成事件和错误；不读取无关线程，不把旧回复当成本次结果。结果未知时保留原标识和已排队事实，查清状态后再决定如何恢复，不盲目重发。
+
+### 4.3 本机 CBC ACP
+
+直接用已发布的 [cbc_acp.py](../codex/scripts/cbc_acp.py)。使用仓库外的隔离工作目录和已登录的 CodeBuddy CLI，按 [CBC 本机配置](../codex/external-agents.md#5-cbccodebuddy-code-acp)通过 `--model` 或本机配置指定模型。私有配置默认位于用户级 `CODEX_HOME/sacha-cbc.json`，可用 `SACHA_CBC_CONFIG` 指定。按[客户端参数和回执约定](../codex/external-agents.md#2-调用和续接)传入获准的源目录和 UTF-8 输入，脑暴或 Grill 用 `--agent sacha-explorer`，评审用 `--agent sacha-reviewer`。用 `--result-file` 为每轮保存新的完整回执。反向质询或连续复评满足续接条件时，用 `--resume-result <上一次成功回执的 JSON>` 续接原会话。
 
 ## 5. 独立用户会话：迁移、后续规划与反馈
 
@@ -85,7 +99,7 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 
 ### 5.2 唯一目标与交接
 
-按[协调规则](../../core/coordination-contract.md#5-executor-任务迁移)和[反馈返回规则](../../core/coordination-contract.md#6-完成返回与偏差)查找、核对唯一目标。已知准确引用时先 `GetConversation`，否则 `ListConversations` 并核对候选，排除当前来源会话及不匹配项目。查询失败或列表不完整不能当作“没有匹配”。
+按[执行迁移](../../internal/manager/WORKFLOW.md#执行任务迁移)或[反馈移交](../../internal/manager/WORKFLOW.md#反馈移交)查找、核对唯一目标。已知准确引用时先 `GetConversation`，否则 `ListConversations` 并核对候选，排除当前来源会话及不匹配项目。查询失败或列表不完整不能当作“没有匹配”。
 
 先用 `GetConversation` 与已有交付记录核对协调规则的去重结果。对同一已完成的迁移，只返回既有 `conversation://` 引用；同一反馈标识的目标已终止且本次内容与其收到的原反馈完全相同时，返回 `no_op` 和既有引用。这些情况不需要追加消息，不报告发送能力缺口。其他候选的匹配与过期判断仍按协调规则处理。
 
@@ -103,8 +117,12 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 
 - 插件加载与技能发现：使用当前宿主的加载结果（`LanguageServerService/GetAllPlugins` 使用 `x-codeium-csrf-token` 头，与第 5 节 `ConversationService` 的 `x-antigravity-csrf-token` 区分）、实际插件路径与技能目录。磁盘清单或本地结构检查不能证明新会话已发现插件。
 - 会话轨迹与后台任务：会话轨迹位于 `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`<appDataDir>` 优先取 `ANTIGRAVITY_APP_DATA_DIR`）。`transcript.jsonl` 会截断大字段（带 `truncated_fields`）且参数带额外转义引号，核对完整参数或输出时读取同目录 `transcript_full.jsonl`。后台命令停写保存当前会话的 `manage_task(list/kill)` 终态与实际工作区状态。
-- 跨模型本机 Codex CLI：保存退出状态、警告与错误、原始 `--json` 事件或只读核对的 `rollout-*.jsonl` 回复与完成事件。
+- 跨模型本机 Codex CLI：保存 [codex_exec.py](scripts/codex_exec.py) 本轮完整 JSON 回执，核对 `session_id`、`turn_state`、`process_exit_code`、`last_message`、`usage`、错误和警告。模型和强度来自 CLI 事件中的值或显式配置，字段为空表示未记录。若需核对原始轨迹，按会话 ID 只读查询 `rollout-*.jsonl`。通过 `queue` 续接已有活跃桌面会话时，以其中实际回复和完成事件为准。
+- Codex 无头回执保存：`--result-file` 的父目录须存在，每轮使用新文件。退出码 `4` 表示回执保存失败。预检拒绝时 `turn_state` 为 `not_sent`。若回合已 `completed`，从 stdout 另存完整回执，避免重复调用。
+- 跨模型本机 CBC ACP：保存每轮完整原始 JSON 回执，核对 `sessionId`、`confirmed_model`、`turn_state`、`stop_reason`、`process_exit_code` 和实际回复。按[回执约定](../codex/external-agents.md#2-调用和续接)处理保存失败。
 - 实际改动：以 `cprobe` / VCS 差异、产物回读和原始验证结果为准。会话存在或 `CreateConversation` 返回本身不证明目标完成。
 - 迁移、后续规划与反馈：分别记录目标身份、创建或查询结果、`state.runState`、可读的接收内容和实际结果；无法向已有顶层会话追加消息时明确交付缺口。
+
+取得外部回复后，在主会话的进度中说明实际使用的服务和关键意见，评审一并给出相应结论。初评和每次复评分别报告，就近附上本轮原始记录链接。会话 ID 仅在首次或变化时展示。
 
 源码与本地测试只证明映射、入口、结构或产物在各自覆盖范围内成立；只有目标 Antigravity 的真实运行轨迹才能证明宿主行为。

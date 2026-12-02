@@ -29,11 +29,14 @@ DOCUMENTATION_ROOT = INTERNAL / "document-project"
 DOCUMENTATION_SCRIPT = DOCUMENTATION_ROOT / "scripts" / "generate_project_document.py"
 
 REQUIRED_ENTRYPOINTS = (
+    PLUGIN / "core" / "invariants.md",
+    PLUGIN / "core" / "interaction.md",
     SETUP_PROJECT_SCRIPT,
     SETUP_AGENTS_SCRIPT,
     DOCUMENTATION_SCRIPT,
     PLUGIN / "adapters" / "codex" / "scripts" / "agy_acp.py",
     PLUGIN / "adapters" / "codex" / "scripts" / "cbc_acp.py",
+    PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_exec.py",
     SETUP_PROJECT_SCRIPT.with_name("resolve_provider_queries.py"),
     PLUGIN / "scripts" / "template_catalog.py",
     PLUGIN / "scripts" / "project_integration.py",

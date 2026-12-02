@@ -295,6 +295,7 @@ class ReleaseScriptTests(unittest.TestCase):
             for path in (
                 "adapters/codex/scripts/agy_acp.py",
                 "adapters/codex/scripts/cbc_acp.py",
+                "adapters/antigravity/scripts/codex_exec.py",
                 "internal/document-project/scripts/generate_project_document.py",
                 "skills/setup-project/scripts/resolve_provider_queries.py",
                 "scripts/template_catalog.py",
@@ -386,7 +387,10 @@ class ReleaseScriptTests(unittest.TestCase):
         ]
         self.assertEqual(sorted(executable_helpers), ["scripts/agy_acp.py", "scripts/cbc_acp.py"])
         helper = "plugins/sacha-orchestra/adapters/codex/scripts/agy_acp.py"
-        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_agy_acp", "tests.test_cbc_acp"])
+        self.assertEqual(
+            release.narrow_test_modules([helper], set()),
+            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_codex_exec"],
+        )
         helper = "plugins/sacha-orchestra/adapters/codex/scripts/cbc_acp.py"
         self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cbc_acp"])
         path = "plugins/sacha-orchestra/adapters/codex/runtime-adapter.md"
@@ -394,6 +398,13 @@ class ReleaseScriptTests(unittest.TestCase):
             "0.1.0", [path], deltas={path: ("before\n", "after\n")}
         )
         self.assertEqual(unittest_modules(commands), set())
+
+    def test_antigravity_codex_exec_helper_has_release_tests(self) -> None:
+        adapter = SCRIPT.parents[1] / "plugins" / "sacha-orchestra" / "adapters" / "antigravity"
+        helper = adapter / "scripts" / "codex_exec.py"
+        self.assertTrue(helper.is_file())
+        path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py"
+        self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_codex_exec"])
 
     def test_shared_project_test_support_selects_both_consumers(self) -> None:
         path = "tests/project_test_support.py"
