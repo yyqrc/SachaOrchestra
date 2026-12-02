@@ -197,6 +197,7 @@ def execute(argv, cwd, prompt, timeout, receipt):
             receipt["turn_state"] = "timeout"
             receipt["errors"].append(f"Codex turn exceeded {timeout:g} seconds")
         except KeyboardInterrupt:
+            receipt["turn_state"] = "interrupted"
             receipt["errors"].append("Codex turn interrupted")
         except OSError as exc:
             receipt["errors"].append(str(exc))
@@ -218,16 +219,21 @@ def execute(argv, cwd, prompt, timeout, receipt):
         stdout.seek(0)
         stderr.seek(0)
         completed = decode_events((line.decode("utf-8", errors="replace") for line in stdout), receipt)
-        diagnostics = stderr.read().decode("utf-8", errors="replace").splitlines()
-        receipt["warnings"].extend(line for line in diagnostics if line.strip())
+        diagnostics = [
+            line for line in stderr.read().decode("utf-8", errors="replace").splitlines() if line.strip()
+        ]
+        receipt["warnings"].extend(diagnostics)
         if exited:
             if completed and receipt["process_exit_code"] == 0 and not cleanup_failed:
                 receipt["turn_state"] = "completed"
             elif not receipt["errors"]:
-                receipt["errors"].append(
+                error = (
                     f"Codex exited with code {receipt['process_exit_code']}"
                     if receipt["process_exit_code"] else "Codex did not report a completed turn and session ID"
                 )
+                if diagnostics:
+                    error += f": {diagnostics[-1].strip()[-200:]}"
+                receipt["errors"].append(error)
 
 
 def run(args, receipt):

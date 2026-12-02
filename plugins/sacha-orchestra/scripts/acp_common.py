@@ -68,6 +68,7 @@ class AcpClient:
             start_new_session=os.name != "nt",
         )
         self.report = report
+        self.redact_key = env.get("GEMINI_API_KEY", "")
         self.report["process_id"] = self.process.pid
         self.report["usage_updates"] = []
         self.inbox = queue.Queue()
@@ -85,15 +86,26 @@ class AcpClient:
         threading.Thread(target=self.write_messages, daemon=True).start()
 
     def read_stderr(self):
+        # Keep enough overlap to recognize an API key that crosses the report's tail boundary.
+        limit = STDERR_LIMIT + max(0, len(self.redact_key.encode("utf-8")) - 1)
         with self.process.stderr as stream:
             while chunk := stream.buffer.read1(1024):
-                self.stderr_tail = (self.stderr_tail + chunk)[-STDERR_LIMIT:]
+                self.stderr_tail = (self.stderr_tail + chunk)[-limit:]
 
     def read_messages(self):
         try:
             with self.process.stdout as stream:
                 for line in stream:
-                    self.inbox.put(json.loads(line))
+                    try:
+                        message = json.loads(line)
+                    except ValueError as exc:
+                        if self.redact_key:
+                            line = line.replace(self.redact_key, "[REDACTED]")
+                        sample = " ".join(line.split())[:200]
+                        detail = f": {sample}" if sample else ""
+                        self.inbox.put(AcpError(f"Invalid ACP stdout: {type(exc).__name__}{detail}"))
+                        return
+                    self.inbox.put(message)
         except (ValueError, OSError) as exc:
             self.inbox.put(AcpError(f"Invalid ACP stdout: {type(exc).__name__}"))
         finally:
@@ -240,13 +252,20 @@ class AcpClient:
             exit_code = self.process.poll()
             self.report["process_exit_code"] = exit_code
             terminated_after_close = accept_termination and self.report.get("forced_shutdown") and exit_code is not None
-            if exit_code != 0 and not terminated_after_close and self.report["status"] in {
-                "initialized", "session_ready", "completed"
-            }:
+            successful = self.report["status"] in {"initialized", "session_ready", "completed"}
+            if exit_code != 0 and not terminated_after_close and successful:
                 self.report.update(status="incomplete", error="ACP process did not exit cleanly")
-            if exit_code != 0 or self.report["status"] == "error":
+            if exit_code != 0 or not successful:
                 self.stderr_reader.join(timeout=0.2)
-                diagnostic = self.stderr_tail.decode("utf-8", errors="replace").strip()
+                tail = self.stderr_tail
+                key = self.redact_key.encode("utf-8")
+                start = max(0, len(tail) - STDERR_LIMIT)
+                if key:
+                    crossing = tail.rfind(key, max(0, start - len(key) + 1), start + len(key) - 1)
+                    if crossing != -1:
+                        start = crossing + len(key)
+                    tail = tail[start:].replace(key, b"[REDACTED]")
+                diagnostic = tail[-STDERR_LIMIT:].decode("utf-8", errors="replace").strip()
                 if diagnostic:
                     self.report["stderr"] = diagnostic
 

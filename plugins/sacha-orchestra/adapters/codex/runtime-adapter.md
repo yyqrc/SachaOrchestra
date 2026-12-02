@@ -12,11 +12,10 @@
 
 Codex 从发布 root 内的 `.codex-plugin/plugin.json` 加载插件，并读取技能的 `agents/openai.yaml` 调用策略。
 显式入口可写为 `$sacha-orchestra:using-sacha`。
-用户明确要求用 CBC（CodeBuddy Code）或 Gemini 探索、review 或续接时，按下段的外部 Agent 调用说明直接处理。
 
 Codex 接入[方案评审](../../skills/reviewer/SKILL.md#进入评审)和[分级结果评审](../../skills/executor/SKILL.md#实施批准与结果评审)。
 原生子代理按第 2–3 节调用。
-通过 CBC 或 Gemini 进行只读探索和独立评审时，直接读[外部 Agent 调用说明](#32-antigravity-acp)。
+通过 CBC（CodeBuddy Code）或 Gemini 进行只读探索、独立评审或续接时，直接按[外部 Agent 调用说明](#32-antigravity-acp)处理。用户明确指定时沿用其选择。
 
 ## 2. Codex 工具调用
 

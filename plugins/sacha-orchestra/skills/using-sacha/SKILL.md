@@ -26,15 +26,11 @@ description: >-
 
 ## 最小加载
 
-共同底线持续适用，常规工作按本卡直接推进，沿用已读且有效的规则。
-授权冲突、停写或结果归类时补读[共同规则](../../core/invariants.md)；
-多轮等待或可见证据补读[交互规则](../../core/interaction.md)。
-多单元协调或迁移补读[协调流程](../../internal/manager/WORKFLOW.md)；跨模型外部派发时再读当前宿主适配器。
-
-常规动作完整读当前卡，必要时只补一份[交互](../../core/interaction.md)或[共同规则](../../core/invariants.md)的相关段落。
-确需额外授权、核验或宿主调用时，再读对应条文。
-适配器限于实际调用、移交或恢复：[Codex](../../adapters/codex/runtime-adapter.md)、[Antigravity](../../adapters/antigravity/runtime-adapter.md)。
-沿用已读且有效的规则；
+共同底线持续适用。常规工作完整读本卡后直接推进，沿用已读且有效的规则。
+授权冲突、停写或结果归类查[共同规则](../../core/invariants.md)，多轮等待或可见证据查[交互规则](../../core/interaction.md)。
+常规动作需要补读时，只查其中适用的一份规则的相关段落。确需额外授权或核验时再读对应条文。
+多单元协调或迁移查[协调流程](../../internal/manager/WORKFLOW.md)。
+实际宿主调用（含跨模型外部派发）、移交或恢复时，按需读当前宿主适配器（[Codex](../../adapters/codex/runtime-adapter.md)、[Antigravity](../../adapters/antigravity/runtime-adapter.md)）。
 记录写入失败不改变入口判断。
 用户明确调用公开技能时用宿主显式入口，已选定的内部流程按路径读。
 缺少能力只暂停依赖动作，其他已授权工作继续。

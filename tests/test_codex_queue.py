@@ -31,6 +31,14 @@ with (root / "calls.jsonl").open("a", encoding="utf-8") as stream:
 mode = os.environ["STUB_MODE"]
 if mode == "fail":
     print("queue rejected test thread", file=sys.stderr)
+    print("  shared diagnostic  ", file=sys.stderr)
+    print("shared diagnostic")
+    print("  ")
+    print("real failure from stdout")
+    sys.exit(7)
+if mode == "fail-empty":
+    print("  ", file=sys.stderr)
+    print()
     sys.exit(7)
 if mode == "race":
     (root / "receipt.json").write_bytes(b"competing writer")
@@ -190,24 +198,56 @@ class CodexQueueTests(unittest.TestCase):
     def test_nonzero_queue_exits_not_sent(self):
         code, receipt, _ = self.invoke(mode="fail")
         self.assertEqual((2, "not_sent", 7), (code, receipt["turn_state"], receipt["queue_exit_code"]))
-        self.assertEqual(["queue rejected test thread"], receipt["errors"])
+        self.assertEqual(["queue rejected test thread", "shared diagnostic", "real failure from stdout"],
+                         receipt["errors"])
         self.assertFalse(receipt["message_seen"])
 
+    def test_nonzero_queue_without_output_reports_exit_code(self):
+        code, receipt, _ = self.invoke(mode="fail-empty")
+        self.assertEqual((2, "not_sent", 7), (code, receipt["turn_state"], receipt["queue_exit_code"]))
+        self.assertEqual(["codex queue exited with code 7"], receipt["errors"])
+
     def test_timeout_keeps_bookmark_and_wait_only_recovers_without_sending(self):
-        code, receipt, _ = self.invoke(timeout=0.7)
+        code, receipt, _ = self.invoke(timeout=0.7, chunks=[line(event("task_started", turn_id="old"))])
         self.assertEqual((2, "timeout", 0), (code, receipt["turn_state"], receipt["queue_exit_code"]))
-        self.assertEqual((1, 1, False), (receipt["baseline_line"], receipt["last_line"], receipt["message_seen"]))
+        self.assertEqual((1, 2, False), (receipt["baseline_line"], receipt["last_line"], receipt["message_seen"]))
         self.assertEqual(QUEUED, receipt["queued_message_id"])
+        self.assertIsNone(receipt["message_line"])
+        self.assertIsNone(receipt["last_message"])
+        self.assertEqual(1, len(receipt["errors"]))
+        self.assertIn("without observing message consumption through line 2", receipt["errors"][0])
+        self.assertIn("confirm the target turn", receipt["errors"][0])
+        self.assertIn("--wait-only --after-line 1", receipt["errors"][0])
+        self.assertIn("could not resume", receipt["warnings"][0])
         sent = self.calls.read_bytes()
         self.append(message("assistant", "上一轮文本", "old"),
                     message("assistant", "实际回复", "target"),
                     event("task_complete", turn_id="target"),
                     event("task_complete", turn_id="newer", last_agent_message="未来回合"))
         code, resumed, _ = self.invoke("--after-line", receipt["baseline_line"], wait_only=True)
-        self.assertEqual((0, "completed", "实际回复", 4), (
+        self.assertEqual((0, "completed", "实际回复", 5), (
             code, resumed["turn_state"], resumed["last_message"], resumed["last_line"],
         ))
         self.assertFalse(resumed["message_seen"])
+        self.assertEqual(sent, self.calls.read_bytes())
+
+    def test_timeout_after_consumption_guides_wait_from_message_line(self):
+        code, receipt, _ = self.invoke(timeout=0.7, chunks=[
+            line(message("user", PROMPT, "target")),
+            line(message("assistant", "尚未完成", "target")),
+        ])
+        self.assertEqual((2, "timeout", True), (code, receipt["turn_state"], receipt["message_seen"]))
+        self.assertEqual((1, 2, 3, QUEUED), (
+            receipt["baseline_line"], receipt["message_line"], receipt["last_line"], receipt["queued_message_id"],
+        ))
+        self.assertIsNone(receipt["last_message"])
+        self.assertEqual(1, len(receipt["errors"]))
+        self.assertIn("consumption was observed at line 2", receipt["errors"][0])
+        self.assertIn("--wait-only --after-line 2", receipt["errors"][0])
+        sent = self.calls.read_bytes()
+        self.append(event("task_complete", turn_id="target"))
+        code, resumed, _ = self.invoke("--after-line", receipt["message_line"], wait_only=True)
+        self.assertEqual((0, "completed", "尚未完成"), (code, resumed["turn_state"], resumed["last_message"]))
         self.assertEqual(sent, self.calls.read_bytes())
 
     def test_existing_result_preflight_refuses_before_enqueuing(self):

@@ -100,7 +100,8 @@ def queue_message(args, cwd, prompt, home, receipt, timeout):
         diagnostics = stderr.read().decode("utf-8", errors="replace").splitlines()
     receipt["queue_exit_code"] = process.returncode
     if process.returncode:
-        receipt["errors"].extend(diagnostics or output or [f"codex queue exited with code {process.returncode}"])
+        errors = list(dict.fromkeys(line.strip() for line in diagnostics + output if line.strip()))
+        receipt["errors"].extend(errors or [f"codex queue exited with code {process.returncode}"])
         return False
     receipt["warnings"].extend(line for line in diagnostics if line.strip())
     for line in output:
@@ -199,6 +200,18 @@ def wait_for_turn(args, path, stream, deadline, prompt, receipt):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             receipt["turn_state"] = "timeout"
+            message_line = receipt["message_line"]
+            if receipt["message_seen"] and message_line is not None:
+                receipt["errors"].append(
+                    f"Rollout wait timed out after message consumption was observed at line {message_line}. "
+                    f"Continue with --wait-only --after-line {message_line}."
+                )
+            else:
+                receipt["errors"].append(
+                    f"Rollout wait timed out without observing message consumption through line {receipt['last_line']}. "
+                    "Check the target desktop session and confirm the target turn before continuing with "
+                    f"--wait-only --after-line {receipt['baseline_line']}."
+                )
             return
         time.sleep(min(remaining, args.poll_interval))
 

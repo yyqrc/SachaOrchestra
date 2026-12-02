@@ -48,6 +48,12 @@ if mode == "failed":
     emit({"type": "turn.failed", "error": {"message": "upstream unavailable"}})
     print("diagnostic on stderr", file=sys.stderr)
     sys.exit(7)
+if mode == "plain-failed":
+    print("non-JSON output")
+    print("first diagnostic", file=sys.stderr)
+    print("x" * 250 + " auth helper unavailable", file=sys.stderr)
+    print("  ", file=sys.stderr)
+    sys.exit(9)
 emit({"type": "item.completed", "item": {"type": "agent_message", "text": "Earlier"}})
 emit({"type": "item.completed", "item": {"type": "agent_message", "text": "只读结果"}})
 emit({"type": "item.completed", "item": {"type": "mcp_tool_call", "result": "unrelated metadata"}})
@@ -188,6 +194,31 @@ class CodexExecTests(unittest.TestCase):
         self.assertEqual(report["errors"], ["retry warning", "upstream unavailable"])
         self.assertEqual(report["warnings"], ["diagnostic on stderr"])
         self.assertIsNone(report["last_message"])
+
+    def test_plain_failure_includes_bounded_stderr_context_without_changing_warnings(self):
+        code, report, _ = self.invoke("--cwd", self.work, mode="plain-failed")
+        self.assertEqual((2, "failed", 9), (code, report["turn_state"], report["process_exit_code"]))
+        diagnostic = "x" * 250 + " auth helper unavailable"
+        self.assertEqual(
+            ["Ignored a non-JSON line from Codex stdout", "first diagnostic", diagnostic],
+            report["warnings"],
+        )
+        self.assertEqual([f"Codex exited with code 9: {diagnostic[-200:]}"], report["errors"])
+
+    def test_interrupt_while_waiting_marks_receipt_interrupted(self):
+        wait = subprocess.Popen.wait
+
+        def interrupt_first_wait(process, timeout=None):
+            if timeout == 300:
+                raise KeyboardInterrupt
+            return wait(process, timeout=timeout)
+
+        with patch.object(subprocess.Popen, "wait", interrupt_first_wait):
+            code, report, _ = self.invoke("--cwd", self.work, "--result-file", self.receipt)
+        self.assertEqual((2, "error", "interrupted"), (code, report["status"], report["turn_state"]))
+        self.assertIsNotNone(report["process_exit_code"])
+        self.assertEqual(["Codex turn interrupted"], report["errors"])
+        self.assertEqual(report, json.loads(self.receipt.read_bytes()))
 
     def test_timeout_reaps_cli_and_descendant_and_keeps_partial_receipt(self):
         code, report, _ = self.invoke("--cwd", self.work, "--timeout", 2, mode="hang")

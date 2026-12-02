@@ -57,6 +57,10 @@ def fake_agent():
         warning = "noise" * 5000 + "启动失败 " + os.environ["GEMINI_API_KEY"]
         sys.stderr.buffer.write(warning.encode("utf-8"))
         raise SystemExit(7)
+    if os.environ.get("SACHA_TEST_INVALID_STDOUT"):
+        key = os.environ["GEMINI_API_KEY"]
+        print("  Authentication\t banner " + "x" * 165 + " " + key + " " + "y" * 300, flush=True)
+        return
 
     codebuddy = "--acp" in sys.argv
     if codebuddy:
@@ -142,6 +146,12 @@ def fake_agent():
         elif method == "session/prompt":
             assert params["sessionId"] == session
             text = params["prompt"][0]["text"]
+            if os.environ.get("SACHA_TEST_PROMPT_STDERR"):
+                key = os.environ["GEMINI_API_KEY"].encode("utf-8")
+                ending = "启动诊断 ".encode("utf-8") + key
+                padding = common.STDERR_LIMIT + 8 - len(key) - len(ending)
+                sys.stderr.buffer.write(key + b"x" * padding + ending)
+                sys.stderr.buffer.flush()
             if text.startswith("usage"):
                 send(method="session/update", params={
                     "sessionId": "different-session", "update": {**USAGE_UPDATE, "used": 888888},
@@ -156,6 +166,9 @@ def fake_agent():
                 continue
             if text in {"disconnect", "usage-disconnect"}:
                 return
+            if text == "empty-reply":
+                send(id=request["id"], result={"stopReason": "end_turn"})
+                continue
             if text == "quota":
                 send(id=request["id"], error={"code": 429, "message": "test quota exhausted"})
                 continue
@@ -413,6 +426,33 @@ class AcpClientTests(unittest.TestCase):
         self.assertTrue(failed["stderr"].endswith("启动失败 [REDACTED]"))
         self.assertIn("启动失败", self.raw_result)
         self.assertEqual(self.raw_result, target.read_text(encoding="utf-8"))
+
+    def test_clean_exit_keeps_bounded_redacted_stderr_for_incomplete_turns(self):
+        for prompt, stop_reason in (("wait", "cancelled"), ("empty-reply", "end_turn"), ("complete", "end_turn")):
+            with self.subTest(prompt=prompt), patch.dict(os.environ, {"SACHA_TEST_PROMPT_STDERR": "1"}):
+                code, report = self.invoke(prompt, extra=("--timeout", "0.25"))
+                self.assertEqual((stop_reason, 0), (report["stop_reason"], report["process_exit_code"]))
+                if prompt == "complete":
+                    self.assertEqual((0, "completed"), (code, report["status"]))
+                    self.assertNotIn("stderr", report)
+                else:
+                    self.assertEqual((2, "incomplete"), (code, report["status"]))
+                    diagnostic = report["stderr"]
+                    self.assertLessEqual(len(diagnostic.encode("utf-8")), common.STDERR_LIMIT)
+                    self.assertTrue(diagnostic.endswith("启动诊断 [REDACTED]"))
+                    self.assertNotIn("key-only-no-service", diagnostic)
+
+    def test_invalid_stdout_keeps_a_short_sample_with_the_key_redacted_before_truncation(self):
+        with patch.dict(os.environ, {"SACHA_TEST_INVALID_STDOUT": "1"}):
+            code, report = self.invoke("fixture prompt")
+        self.assertEqual((2, "not_sent", 0), (code, report["turn_state"], report["process_exit_code"]))
+        label, separator, sample = report["error"].partition(": JSONDecodeError: ")
+        self.assertEqual("Invalid ACP stdout", label)
+        self.assertTrue(separator)
+        self.assertTrue(sample.startswith("Authentication banner "))
+        self.assertNotIn("fixture-key", sample)
+        self.assertIn("[REDACTED]", sample)
+        self.assertEqual(200, len(sample))
 
     def test_timeout_when_the_prompt_cannot_be_written_to_the_pipe(self):
         with patch.dict(os.environ, {"SACHA_TEST_STALLED_STDIN": "1"}), \

@@ -4,6 +4,9 @@
 
 ## 1. 边界与发现
 
+常规交互与主任务单会话执行见第 1–3 节。跨模型探索或独立评审补读第 4 节。
+独立用户会话迁移、后续规划或反馈才读第 5 节。需要取证时查第 6 节。
+
 本适配器把角色卡已确定的动作映射到 Antigravity。
 [共同规则](../../core/invariants.md)规定授权与证据，[交互规则](../../core/interaction.md)规定提问与交付。
 按 [Explore](../../skills/explore/SKILL.md#工作与交付) 安排跨模型探索，按[评审条件](../../skills/reviewer/SKILL.md#进入评审)接入方案评审和分级结果评审。
@@ -92,8 +95,7 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 
 先用 `--version` 和对应命令的 `--help` 核对能力。以下参数已对照 `codex-cli 0.172.0`。
 
-- **无头只读调用。
-  ** 用 [codex_exec.py](scripts/codex_exec.py) 新开会话。
+- **无头只读调用。** 用 [codex_exec.py](scripts/codex_exec.py) 新开会话。
   在 UTF-8 提示文件中指定 Explore 或 Reviewer 角色、获准材料和需返回的证据。
   脚本使用 `codex exec --sandbox read-only`、`--json` 和标准输入，按实际工具和权限核实只读边界。
   通过 `SACHA_CODEX_EXECUTABLE` 可提供 CLI 的绝对路径，缺省从 PATH 查找。
@@ -107,8 +109,7 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 反向质询或同对象连续复评满足[续接条件](../../internal/manager/WORKFLOW.md#工作单元与就绪)时，用 `--resume-result <上一次成功回执>` 续接原会话，只传新增材料。
 脚本以回执的 `session_id` 调用 `codex exec --sandbox read-only resume`，沿用回执的工作目录和已记录的模型与强度，显式传参可覆盖。
 回执缺少模型或强度时由 CLI 使用本机设置。
-- **已有活跃会话通信。
-  ** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话使用 [codex_queue.py](scripts/codex_queue.py)。
+- **已有活跃会话通信。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话使用 [codex_queue.py](scripts/codex_queue.py)。
   沿用该线程的模型、权限和负责范围，避免同时以 `exec resume` 驱动。
   脚本先核对目标的唯一 rollout 并记下完整行基线，再发一次 `codex queue`。
   默认传 `--resume`，唤醒失败以警告记录，是否收到回复以 rollout 为准。
@@ -177,8 +178,7 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 这些情况不需要追加消息，不报告发送能力缺口。
 其他候选的匹配与过期判断仍按协调规则处理。
 
-**当前没有向已有顶层独立会话追加新消息的 RPC。
-** 只有匹配目标仍需接收本次新交接内容时，才报告“复用已有顶层会话移交”的能力缺口，交付其 `conversation://` 引用及可复制的交接内容；
+**当前没有向已有顶层独立会话追加新消息的 RPC。** 只有匹配目标仍需接收本次新交接内容时，才报告“复用已有顶层会话移交”的能力缺口，交付其 `conversation://` 引用及可复制的交接内容；
 不把 `UpdateConversation` 或新建副本当作已送达。
 尚未移交时来源任务保持责任，直到核心规则要求的接收与接管已有证据；
 已移交后的责任不因发送缺口退回来源。
