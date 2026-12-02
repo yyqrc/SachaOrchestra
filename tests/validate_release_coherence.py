@@ -1,7 +1,7 @@
 """Validate machine-readable release identity and executable entrypoints.
 
-Markdown contracts, README text, Skill prose, and Runtime behavior are outside
-this validator. They require owner review and scenario/runtime evidence.
+The release phase also checks the version fields in EVOLUTION.md. Markdown
+contracts, Skill prose, and Runtime behavior require separate evidence.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ PLUGIN = ROOT / "plugins" / "sacha-orchestra"
 MANIFEST = PLUGIN / ".codex-plugin" / "plugin.json"
 AGENT_PLUGIN_MANIFEST = PLUGIN / "plugin.json"
 MARKETPLACE = ROOT / ".agents" / "plugins" / "marketplace.json"
+EVOLUTION = ROOT / "EVOLUTION.md"
 SKILLS = PLUGIN / "skills"
 PUBLIC_SKILLS = (
     "crazy", "cure", "executor", "explore", "mirror", "planner", "reviewer",
@@ -51,6 +52,9 @@ REQUIRED_ENTRYPOINTS = (
     SETUP_AGENT_ASSETS / "agy" / "sacha-explorer" / "agent.md",
     SETUP_AGENT_ASSETS / "agy" / "sacha-reviewer" / "agent.md",
     DOCUMENTATION_SCRIPT,
+    DOCUMENTATION_SCRIPT.with_name("document_common.py"),
+    DOCUMENTATION_SCRIPT.with_name("document_roadmap.py"),
+    DOCUMENTATION_SCRIPT.with_name("document_context.py"),
     PLUGIN / "adapters" / "codex" / "scripts" / "agy_acp.py",
     PLUGIN / "scripts" / "acp_common.py",
     PLUGIN / "scripts" / "cbc_acp.py",
@@ -169,6 +173,18 @@ def main() -> int:
         "Plugin adds an unapproved Hook surface",
     )
     if args.phase == "release":
+        try:
+            evolution_lines = EVOLUTION.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeError):
+            failures.append("EVOLUTION.md cannot be read as UTF-8")
+        else:
+            for label, field in (("当前发布版本", "release version"), ("当前源码版本", "source version")):
+                version_line = f"- {label}：`{version}`"
+                check(
+                    any(line.startswith(version_line) for line in evolution_lines),
+                    f"EVOLUTION.md {field} does not match --version",
+                )
+
         tag = f"v{version}"
         tag_type = git("cat-file", "-t", f"refs/tags/{tag}")
         check(

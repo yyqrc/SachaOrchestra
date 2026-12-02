@@ -104,6 +104,9 @@ class DocumentProjectTests(ProjectTestCase):
             "skills/setup-project/scripts/integration_discovery.py",
             "skills/setup-project/scripts/skill_assessment.py",
             "skills/setup-project/scripts/agents_block.py",
+            "internal/document-project/scripts/document_common.py",
+            "internal/document-project/scripts/document_roadmap.py",
+            "internal/document-project/scripts/document_context.py",
         )
         for relative in entry_paths:
             destination = copied / relative
@@ -111,6 +114,13 @@ class DocumentProjectTests(ProjectTestCase):
             shutil.copyfile(published / relative, destination)
         input_path = self.root / "publication-input.json"
         self.write_json(input_path, create_input, ensure_ascii=False)
+        document_cli = [sys.executable, "-I", "-B", str(copied / entry_paths[2])]
+        help_result = subprocess.run(
+            [*document_cli, "--help"], cwd=self.root, capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(0, help_result.returncode, help_result.stdout + help_result.stderr)
+        self.assertIn("--input-json", help_result.stdout)
+        self.assertIn("--project-root", help_result.stdout)
         commands = (
             [sys.executable, "-B", str(copied / entry_paths[1]), "--project-root", str(project),
              "--scm-provider", "none", "--documentation-policy", "on-request",
@@ -118,7 +128,7 @@ class DocumentProjectTests(ProjectTestCase):
              "--documentation-write-authorization", "per-write-confirmation",
              "--documentation-template-catalog-path-kind", "project-relative",
              "--documentation-template-catalog-path", "templates"],
-            [sys.executable, "-B", str(copied / entry_paths[2]), "--project-root", str(project),
+            [*document_cli, "--project-root", str(project),
              "--input-json", str(input_path)],
         )
         for command in commands:
@@ -155,7 +165,8 @@ class DocumentProjectTests(ProjectTestCase):
         update_input = explicit_input(mode="update", expected=preimage, body=second_body)
         # An editor can save by renaming a new inode after the final check.
         external = b"# externally saved version\n"
-        swap = document_generator._replace_and_keep_displaced
+        common = document_generator.document_common
+        swap = common._replace_and_keep_displaced
 
         def save_before_replace(target_path, incoming, backup):
             if backup.name == "previous":
@@ -164,7 +175,7 @@ class DocumentProjectTests(ProjectTestCase):
                 saved.replace(target_path)
             return swap(target_path, incoming, backup)
 
-        with mock.patch.object(document_generator, "_replace_and_keep_displaced", save_before_replace):
+        with mock.patch.object(common, "_replace_and_keep_displaced", save_before_replace):
             conflict = document_generator.generate_project_document(
                 project_root=project,
                 document_input=update_input, write=True,
@@ -178,7 +189,7 @@ class DocumentProjectTests(ProjectTestCase):
             target_path.write_bytes(external if backup.name == "previous" else b"second save")
             return swap(target_path, incoming, backup)
 
-        with mock.patch.object(document_generator, "_replace_and_keep_displaced", save_at_both_replacements):
+        with mock.patch.object(common, "_replace_and_keep_displaced", save_at_both_replacements):
             conflict = document_generator.generate_project_document(
                 project_root=project,
                 document_input=update_input, write=True,
@@ -978,6 +989,204 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual(("failed", "rolled_back"), (failed["status"], failed["transaction"]))
         self.assertIn("post-write profile document validation failed", failed["conflicts"])
         self.assertEqual([], list((document_root / "changes").iterdir()))
+
+    def _configured_update_fixture(
+        self, name: str, *, root_kind: str = "external-absolute", document_type: str = "system-guide",
+    ):
+        archive = str(self.root / f"{name}-wiki") if root_kind == "external-absolute" else "docs/archive"
+        project, document_root = self.configured_document_project(
+            name,
+            policy="required-at-closeout",
+            authorization="bounded-closeout",
+            root_kind=root_kind,
+            documentation_root=archive,
+        )
+        document = self.document_input(document_type=document_type)
+        target = document_root / document["output_path"]
+        original = b"\xef\xbb\xbf" + document["rendered_markdown"].replace("\n", "\r\n").encode("utf-8")
+        target.write_bytes(original)
+        update = {
+            **document,
+            "mode": "update",
+            "expected_target_sha256": digest(target).lower(),
+            "rendered_markdown": document["rendered_markdown"] + "\n## 更新说明\n\n增加维护入口。\n",
+        }
+        return project, target, original, update
+
+    def test_configured_publication_updates_preserve_format_and_require_confirmation(self) -> None:
+        for root_kind in ("external-absolute", "project-relative"):
+            for document_type in ("system-guide", "change-archive"):
+                with self.subTest(root_kind=root_kind, document_type=document_type):
+                    project, target, original, document = self._configured_update_fixture(
+                        f"{root_kind}-{document_type}", root_kind=root_kind, document_type=document_type,
+                    )
+                    original_hash = digest(target)
+                    ready = document_generator.generate_project_document(
+                        project_root=project, document_input=document,
+                    )
+                    self.assertEqual(("ready", "dry_run", "update"), (
+                        ready["status"], ready["transaction"], ready["mode"],
+                    ))
+                    self.assertEqual(target.resolve(), Path(ready["target"]))
+                    self.assertEqual(original_hash, ready["preimage_sha256"])
+                    self.assertEqual(original, target.read_bytes())
+
+                    denied = document_generator.generate_project_document(
+                        project_root=project, document_input=document, write=True,
+                    )
+                    self.assertEqual(("refused", "no_write"), (denied["status"], denied["transaction"]))
+                    self.assertIn("requires explicit per-write confirmation", denied["conflicts"][0])
+                    self.assertEqual(original, target.read_bytes())
+
+                    updated = document_generator.generate_project_document(
+                        project_root=project, document_input=document, write=True, per_write_confirmed=True,
+                    )
+                    self.assertEqual(("ok", "committed", "update"), (
+                        updated["status"], updated["transaction"], updated["mode"],
+                    ))
+                    self.assertEqual(original_hash, updated["preimage_sha256"])
+                    expected = b"\xef\xbb\xbf" + document["rendered_markdown"].replace("\n", "\r\n").encode("utf-8")
+                    self.assertEqual(expected, target.read_bytes())
+                    self.assertEqual(ready["sha256"], updated["sha256"])
+                    self.assertEqual(digest(target), updated["sha256"])
+
+                    unchanged = document_generator.generate_project_document(
+                        project_root=project,
+                        document_input={**document, "expected_target_sha256": digest(target)},
+                        write=True,
+                        per_write_confirmed=True,
+                    )
+                    self.assertEqual(("ok", "no_changes"), (unchanged["status"], unchanged["transaction"]))
+                    self.assertEqual(expected, target.read_bytes())
+                    self.assertEqual([target], list(target.parent.iterdir()))
+
+    def test_configured_update_rejects_invalid_input_and_default_create_still_refuses_overwrite(self) -> None:
+        project, target, original, update = self._configured_update_fixture("configured-update-denied")
+        base = self.document_input(document_type="system-guide")
+        original_hash = digest(target)
+        cases = (
+            (base, "output target already exists; overwrite is forbidden"),
+            ({**base, "mode": "update"}, "must be provided together"),
+            ({**base, "expected_target_sha256": original_hash}, "must be provided together"),
+            ({**base, "mode": "create", "expected_target_sha256": original_hash}, "create must not provide"),
+            ({**update, "mode": "append"}, "mode must be create or update"),
+            ({**update, "expected_target_sha256": None}, "update requires expected_target_sha256"),
+            ({**update, "expected_target_sha256": "not-a-hash"}, "64-character SHA-256"),
+            ({**update, "expected_target_sha256": "0" * 64}, "output target preimage SHA-256 changed"),
+            ({**update, "trigger": "goal-closeout"}, "output target update requires a Human request"),
+            ({**update, "output_path": "changes/missing.md"}, "update target is absent or not a file"),
+        )
+        for document, error in cases:
+            with self.subTest(error=error, mode=document.get("mode")):
+                result = document_generator.generate_project_document(
+                    project_root=project, document_input=document, write=True, per_write_confirmed=True,
+                )
+                self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
+                self.assertIn(error, result["conflicts"][0])
+                self.assertEqual(original, target.read_bytes())
+                self.assertEqual([target], list(target.parent.iterdir()))
+
+        created = document_generator.generate_project_document(
+            project_root=project,
+            document_input={**base, "output_path": "changes/new.md", "mode": "create", "expected_target_sha256": None},
+            write=True,
+            per_write_confirmed=True,
+        )
+        self.assertEqual(("ok", "committed", "create", None), (
+            created["status"], created["transaction"], created["mode"], created["preimage_sha256"],
+        ))
+        self.assertEqual(base["rendered_markdown"].encode("utf-8"), (target.parent / "new.md").read_bytes())
+        self.assertEqual(original, target.read_bytes())
+
+    def test_configured_update_refuses_symlink_targets_and_paths_outside_the_document_root(self) -> None:
+        project, target, original, update = self._configured_update_fixture("configured-update-paths")
+        outside = self.root / "outside.md"
+        outside.write_bytes(original)
+
+        def attempt(document):
+            return document_generator.generate_project_document(
+                project_root=project, document_input=document, write=True, per_write_confirmed=True,
+            )
+
+        escaped = attempt({**update, "output_path": "../outside.md"})
+        self.assertEqual(("refused", "no_write"), (escaped["status"], escaped["transaction"]))
+        self.assertIn("output_path", escaped["conflicts"][0])
+
+        resolve = Path.resolve
+        with mock.patch.object(Path, "resolve", autospec=True, side_effect=(
+            lambda path, *args, **kwargs: outside if path == target else resolve(path, *args, **kwargs)
+        )):
+            redirected = attempt(update)
+        self.assertEqual(("refused", "no_write"), (redirected["status"], redirected["transaction"]))
+        self.assertIn("output target escapes Project Documentation root", redirected["conflicts"])
+        self.assertEqual(original, target.read_bytes())
+
+        target.unlink()
+        try:
+            target.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            # Exercise the target guard even on Windows accounts without symlink privileges.
+            is_symlink = Path.is_symlink
+            with mock.patch.object(Path, "is_symlink", autospec=True, side_effect=(
+                lambda path: path == target or is_symlink(path)
+            )):
+                linked = attempt(update)
+        else:
+            linked = attempt(update)
+            self.assertTrue(target.is_symlink())
+        self.assertEqual(("refused", "no_write"), (linked["status"], linked["transaction"]))
+        self.assertIn("output target must not be a symbolic link", linked["conflicts"])
+        self.assertEqual(original, outside.read_bytes())
+
+    def test_external_publication_update_preserves_concurrent_saves_and_rolls_back_validation_failure(self) -> None:
+        project, target, original, update = self._configured_update_fixture("external-update-conflicts")
+        concurrent = b"# Concurrent editor save\n"
+
+        def apply():
+            return document_generator.generate_project_document(
+                project_root=project, document_input=update, write=True, per_write_confirmed=True,
+            )
+
+        check_template = document_generator._check_template_unchanged
+
+        def save_before_final_preimage(*args):
+            check_template(*args)
+            target.write_bytes(concurrent)
+
+        with mock.patch.object(document_generator, "_check_template_unchanged", save_before_final_preimage):
+            refused = apply()
+        self.assertEqual(("failed", "no_write"), (refused["status"], refused["transaction"]))
+        self.assertIn("output target preimage SHA-256 changed", refused["conflicts"])
+        self.assertEqual(concurrent, target.read_bytes())
+        target.write_bytes(original)
+
+        common = document_generator.document_common
+        swap = common._replace_and_keep_displaced
+
+        def save_during_swap(target_path, incoming, backup):
+            if backup.name == "previous":
+                saved = target_path.with_suffix(".editor")
+                saved.write_bytes(concurrent)
+                saved.replace(target_path)
+            return swap(target_path, incoming, backup)
+
+        with mock.patch.object(common, "_replace_and_keep_displaced", save_during_swap):
+            conflict = apply()
+        self.assertEqual(("failed", "rolled_back"), (conflict["status"], conflict["transaction"]))
+        self.assertIn("concurrent save restored", conflict["conflicts"][0])
+        self.assertEqual(concurrent, target.read_bytes())
+        self.assertEqual([target], list(target.parent.iterdir()))
+        target.write_bytes(original)
+
+        rendered = update["rendered_markdown"].encode("utf-8")
+        with mock.patch.object(
+            document_generator, "render_profile_document", side_effect=[rendered, rendered + b"\n"],
+        ):
+            failed = apply()
+        self.assertEqual(("failed", "rolled_back"), (failed["status"], failed["transaction"]))
+        self.assertIn("post-write profile document validation failed", failed["conflicts"])
+        self.assertEqual(original, target.read_bytes())
+        self.assertEqual([target], list(target.parent.iterdir()))
 
     def test_project_documentation_refuses_unreachable_escape_and_root_boundaries(self) -> None:
         project = self.create_project("documents-unreachable")

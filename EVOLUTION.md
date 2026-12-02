@@ -4,10 +4,10 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.0`。发布身份以 annotated tag `v2.1.0` 及远端核对结果为准。
-- 当前源码版本：`2.1.0`。
-- `2.1.0` 移除 `generate_project_document.py` 旧 `SECTIONS` / `ai_handoff` 双轨路径与 `project_integration_legacy.py`（1.x `--migrate-legacy` 迁移路径），保留 2.x 孤立受管 `AGENTS.md` 保护与 `--replace-legacy-project-rules`；按职责拆分文档与发布测试模块并收窄 `scripts/release.py` 定向映射。该版经全量 232 项源码单测、17 个技能校验、29 份文档链接与锚点检查及双边独立评审（`Accepted`）核实。
-- `2.0.2` 加固技能与发布校验门禁、对齐文档/脚本契约与文档生成器代码围栏隔离、收口高频规则跳读，并补强外部代理超时与脱敏诊断（233 项单测与双边评审 `Accepted`）。
+- 当前发布版本：`2.1.1`。发布身份以 annotated tag `v2.1.1` 及远端核对结果为准。
+- 当前源码版本：`2.1.1`。
+- `2.1.1` 支持配置文档目录（含外置绝对路径）的 `mode="update"` 前像更新与原子回滚；将 `L0/L1/L2` 评审覆盖表归位 `reviewer/SKILL.md` 并收拢双适配器跨模型选路原则；按职责拆分 `generate_project_document.py` 为四个清晰模块并复用 `sha256_bytes()`；移除 `integration_discovery.py` 对加粗正文的误抓、清理 57 份 `docs/plan/` 历史归档，并在发布门禁补齐 `EVOLUTION.md` 版本核对。该版经全量 238 项源码单测、17 个技能校验、36 份文档链接与锚点检查及双边独立评审（`Accepted`）核实。
+- `2.1.0` 移除文档生成器旧 `SECTIONS` / `ai_handoff` 路径与 1.x `project_integration_legacy.py` / `--migrate-legacy` 迁移路径，拆分文档与发布测试模块并收窄 `scripts/release.py` 映射（232 项单测与双边评审 `Accepted`）。
 
 ## 关键基线
 

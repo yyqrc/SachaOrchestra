@@ -50,12 +50,14 @@
    生成器在写入时仍校验目标、模板、授权和文件原有状态。
    - `change-archive` 和 `system-guide` 的 JSON 共有字段是 `schema_version`（字符串 `"1"`）、`document_type`、`title`、`trigger`、
      `persistent_product_delta`（布尔值）、`template_profile`（所选 Profile ID）和 `rendered_markdown`（完整正文）。
-   - 使用配置的文档目录时，另填相对该目录的 `output_path`，仅新建。
+   - 使用配置的文档目录（含外置目录）时，填相对该目录的 `output_path`。新建可省略 `mode` 和 `expected_target_sha256`，也可成对填写 `create` 和 `null`。
+     更新已有文档时，`trigger` 填 `human-request`，`mode` 填 `update`，`expected_target_sha256` 填原文件的 SHA-256。写入时传 `--per-write-confirmed --write`。
    - 使用显式发布目标时，`trigger` 填 `human-request`，另填相对项目根的 `target_path`、`mode`、`expected_target_sha256` 和 `template_catalog_path`。
      `create` 的 SHA-256 填 `null`，`update` 填原文件的 SHA-256。模板目录填项目相对路径，使用内置模板时填 `null`。
    - 显式发布文档目标沿用该请求的授权。自动存档在项目策略为 `required-at-closeout` 且 `bounded-closeout` 覆盖本次写入时，直接使用 `--write`。
    - 项目要求逐次授权，或更新已有项目上下文定义时，用 `--per-write-confirmed --write` 传递具体授权。原显式存档或 Roadmap 请求覆盖目标和改动时直接传入该参数；超出授权只核对缺项。
-6. 生成器按明确的 `mode` 写入显式发布文档目标和 Roadmap，Context 只更新受管区。新建只占用空缺路径。更新时由生成器保留并核对被替换的内容，系统不支持时停止更新。
+6. 生成器按 `mode` 写入配置目录中的文档、显式发布文档目标和 Roadmap。Context 只更新受管区。新建只占用空缺路径。
+   更新发布文档时保留原件的 CRLF 和 UTF-8 BOM，内容一致时不写入。生成器核对被替换的内容，系统不支持原子替换时停止更新。
    - 替换时发现并发保存，恢复并发保存的版本并报告冲突。
    - 写后验证失败时只撤回本次写入。恢复期间再遇变动或无法安全还原时，保留冲突版本，报告 `partial_write`、目标及可用的恢复位置。
 

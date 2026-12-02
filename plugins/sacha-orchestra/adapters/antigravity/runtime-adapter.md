@@ -9,7 +9,7 @@
 
 本适配器把角色卡已确定的动作映射到 Antigravity。
 [共同规则](../../core/invariants.md)规定授权与证据，[交互规则](../../core/interaction.md)规定提问与交付。
-按 [Explore](../../skills/explore/SKILL.md#工作与交付) 安排跨模型探索，按[评审条件](../../skills/reviewer/SKILL.md#进入评审)接入方案评审和分级结果评审。
+按 [Explore](../../skills/explore/SKILL.md#工作与交付) 安排跨模型探索，按[进入评审](../../skills/reviewer/SKILL.md#进入评审)和[结果评审覆盖](../../skills/reviewer/SKILL.md#结果评审覆盖)安排方案与结果评审。
 仅在对应动作到达且已有本次调用授权时使用第 4 节。
 需要[交接或恢复](../../internal/manager/WORKFLOW.md#恢复与交接)时补读对应卡。
 
@@ -51,10 +51,8 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 - **禁止调用的编排工具**：不调用 `define_subagent`、`invoke_subagent`、`manage_subagents`、`swarm` 或 `run_workflow`，也不得用第 5 节的 `ConversationService` 代替子代理派发。
 - **主任务直接推进**：Antigravity 主会话以 Gemini 视角完成普通调查、规划、已授权实施与自检。多个工作单元按依赖在当前会话串行推进。跨模型探索按第 4 节取得只读外部意见。
 - **独立评审**：参与当前方案或实现的会话只能自检。
-  方案评审和 L1 结果评审按第 4 节优先选择获准且可用的本机 Codex，其次本机 CBC。
-  自动候选均未获授权或不可达时，已有创建授权才按第 5 节用 `CreateConversation` 创建未参与当前方案或实现的独立顶层会话。
+  方案评审和分级结果评审按第 4 节选路并核对实际覆盖。
   没有可用路线时报告缺口、已有自检结果和恢复条件，保留原独立评审要求。
-  L2 按第 4 节核对两路实际覆盖。
 
 - **后台命令与恢复**：有可能继续写入的后台命令时，用 `manage_task(list)` 核对当前会话的任务，必要时对本任务所属任务调用 `manage_task(kill)` 并核实实际停写。
   工具缺失或命令另起进程时，核对相关进程或实际输出状态。
@@ -65,29 +63,15 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 
 ### 4.1 选路
 
+按[选路共用原则](../external-agents.md#选路共用原则)核对授权、分工和所需覆盖。
 使用本机已登录的 Codex CLI 或 CodeBuddy Code CLI，复用各自账号登录，无需另配 API Key。
-先核对本次明确获准的服务、资料范围、目标、动作及可能消耗的额度。
-向既有会话发送消息会改变该线程状态，须有对应授权。
-用户指定服务时按其指定执行。
-自动选择时，本机 Codex（GPT）优先，其次本机 CBC ACP，只取所需的评审或意见。
-外部额度有限时优先用于重要方案质询、方案评审和高风险结果评审。
+自动选择时，本机 Codex（GPT）优先，其次本机 CBC ACP。
+向既有活跃会话发送消息会改变该线程状态，须有向该会话发送消息的单独授权。
 禁止使用 `agy-powertools_external` MCP 或其 Direct-API 路线。
 安装、全局配置或认证方式变化须有独立授权。
 
-- **脑暴（Brainstorm）**：自动选型时优先让外部 Agent 提供异构视角，先选本机 Codex，其次 CBC `sacha-explorer`。普通调查优先由 Antigravity 主会话完成。
-- **重要方案质询（Grill）**：Antigravity 主会话（Gemini）与采用不同模型的外部 Agent 各自独立找遗漏、核对依据。
-  自动选型优先本机 Codex，其次 CBC `sacha-explorer`。
-  默认互转一轮会改变结论的观点，主会话继续核对，外部一路按下文续接原会话反查依据。
-  [Explore](../../skills/explore/SKILL.md#工作与交付)负责处理证据与分歧。
-  仅取得一路时，说明实际覆盖。
-- **方案评审与 L1 结果评审**：按第 3 节选来源独立的 Reviewer。
-  本机 Codex 优先，其次 CBC `sacha-reviewer`，再考虑获准新建的独立顶层会话。
-  按[评审卡](../../skills/reviewer/SKILL.md#进入评审)给出获准读取的路径、当前基线与原始材料。
-- **L2 双模型结果评审**：优先用本机 Codex（GPT）加本机 CBC `sacha-reviewer`。
-  CBC 这一路不可用或无法满足模型、独立性要求时，可在另有创建授权时用未参与当前方案或实现的独立顶层 Antigravity 会话。
-  核对两路实际模型不同、来源互相独立，并覆盖同一最终基线。
-  首轮各自取证。
-  无法满足任一路时，按[评审基线与证据](../../skills/reviewer/SKILL.md#基线与证据)暂停验收并报告缺口。
+- 方案评审与 L1 的本机候选均未获授权或不可达时，已有创建授权才按第 5 节用 `CreateConversation` 创建未参与当前方案或实现的独立顶层会话。
+- L2 优先用本机 Codex（GPT）加本机 CBC `sacha-reviewer`。CBC 一路不可用或无法满足模型、独立性要求时，另有创建授权才可改用未参与当前方案或实现的独立顶层 Antigravity 会话。
 
 准备外部调用与处理不可用、超时或结果未知时，按[共用调用约定](../external-agents.md#1-调用和续接)和[失败与恢复规则](../external-agents.md#2-失败和恢复)核对。
 

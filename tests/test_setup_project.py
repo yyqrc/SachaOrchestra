@@ -784,6 +784,41 @@ Inspect project state and return a bounded report.
         self.assertEqual(["TEAM.md"], stored["ignored_rule_candidates"])
         self.assertEqual([], generator.run_setup(self.config(project))["changed_files"])
 
+    def test_rule_discovery_reads_backticks_and_links_but_ignores_bold_paths(self) -> None:
+        project = self.create_project("rule-reference-syntax")
+        docs = project / "docs"
+        docs.mkdir()
+        (project / "AGENTS.md").write_text(
+            "# Project instructions\n\n"
+            "**docs/ignored-bold.md**\n"
+            "Read `docs/first-rule.md` and [another rule](docs/linked.md).\n",
+            encoding="utf-8",
+        )
+        (docs / "first-rule.md").write_text(
+            "# First-hop instructions\n\n"
+            "**child-bold.md**\n"
+            "Read `child-code.md` and [another rule](child-link.md).\n",
+            encoding="utf-8",
+        )
+        for name in ("ignored-bold.md", "linked.md", "child-bold.md", "child-code.md", "child-link.md"):
+            (docs / name).write_text("# Project rule\n", encoding="utf-8")
+        expected_sources = {
+            "AGENTS.md": ["configured_project_agents"],
+            "docs/first-rule.md": ["project_agents_path", "rule_binding"],
+            "docs/linked.md": ["project_agents_path", "rule_binding"],
+            "docs/child-code.md": ["rule_binding", "second_hop:docs/first-rule.md"],
+            "docs/child-link.md": ["rule_binding", "second_hop:docs/first-rule.md"],
+        }
+        result = generator.run_setup(self.config(
+            project,
+            manage_agents=False,
+            rule_bindings=tuple(f"{path}::project rule::on-demand" for path in expected_sources if path != "AGENTS.md"),
+        ))
+        self.assertEqual(expected_sources, {
+            item["path"]: item["sources"] for item in result["discovery"]["rule_candidates"]
+        })
+        self.assertEqual(("ready", "dry_run"), (result["status"], result["transaction"]))
+
     def test_archived_setup_document_is_not_used_as_a_rule_on_create_or_refresh(self) -> None:
         project = self.create_project("archived-setup")
         agents = project / "AGENTS.md"

@@ -71,7 +71,6 @@ def _extract_relative_paths(text: str) -> tuple[str, ...]:
     paths: set[str] = set()
     tokens = re.findall(r"`([^`\r\n]+)`", text)
     tokens.extend(re.findall(r"\[[^\]]+\]\(([^)\s#]+)", text))
-    tokens.extend(re.findall(r"\*\*([^*\r\n]+)\*\*", text))
     for raw in tokens:
         normalized = raw.strip().strip("<>").split("#", 1)[0].replace("\\", "/")
         if (

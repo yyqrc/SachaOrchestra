@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import re
 from pathlib import Path
@@ -13,6 +12,7 @@ assert _shared_spec is not None and _shared_spec.loader is not None
 shared = importlib.util.module_from_spec(_shared_spec)
 _shared_spec.loader.exec_module(shared)
 
+sha256_bytes = shared.sha256_bytes
 PROJECT_CONFIG = shared.PROJECT_CONFIG
 LOAD_POLICIES = {"always", "role-entry", "on-demand"}
 DOCUMENTATION_POLICIES = shared.DOCUMENTATION_POLICIES
@@ -26,10 +26,6 @@ MAX_DISCOVERY_FILE_BYTES = 256 * 1024
 
 class SetupError(RuntimeError):
     """A safe refusal that must not write target files."""
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest().upper()
 
 
 def _file_state(path: Path) -> tuple[bool, bytes | None, str | None]:

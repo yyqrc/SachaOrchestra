@@ -176,7 +176,8 @@ class RoadmapDocumentTests(ProjectTestCase):
                             raise AssertionError(f"unknown catalog mutation: {mutation}")
                         self.write_json(manifest, value, ensure_ascii=False)
 
-                    real_resolve = document_generator._resolve_profile_template
+                    common = document_generator.document_common
+                    real_resolve = common._resolve_profile_template
                     resolve_calls = 0
 
                     def resolve_with_mid_write_mutation(*args, **kwargs):
@@ -187,7 +188,7 @@ class RoadmapDocumentTests(ProjectTestCase):
                         return real_resolve(*args, **kwargs)
 
                     with mock.patch.object(
-                        document_generator,
+                        common,
                         "_resolve_profile_template",
                         side_effect=resolve_with_mid_write_mutation,
                     ):
@@ -492,8 +493,9 @@ class RoadmapDocumentTests(ProjectTestCase):
             expected_target_sha256=digest(target),
             rendered_markdown=updated_markdown,
         )
+        common = document_generator.document_common
         with mock.patch.object(
-            document_generator,
+            common,
             "_replace_and_keep_displaced",
             side_effect=PermissionError("fault injection"),
         ):
@@ -507,14 +509,14 @@ class RoadmapDocumentTests(ProjectTestCase):
         self.assertEqual(original, target.read_bytes())
 
         concurrent = b"# concurrent writer\n"
-        real_commit = document_generator._change_document
+        real_commit = common._change_document
 
         def commit_then_concurrent_write(target_path, before, after):
             real_commit(target_path, before, after)
             target_path.write_bytes(concurrent)
 
         with mock.patch.object(
-            document_generator,
+            common,
             "_change_document",
             side_effect=commit_then_concurrent_write,
         ):

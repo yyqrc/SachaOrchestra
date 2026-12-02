@@ -5,11 +5,14 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
+
+from tests import validate_release_coherence
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "release.py"
@@ -224,6 +227,9 @@ class ReleaseScriptTests(unittest.TestCase):
                 "adapters/antigravity/scripts/codex_exec.py",
                 "adapters/antigravity/scripts/codex_queue.py",
                 "internal/document-project/scripts/generate_project_document.py",
+                "internal/document-project/scripts/document_common.py",
+                "internal/document-project/scripts/document_roadmap.py",
+                "internal/document-project/scripts/document_context.py",
                 "skills/setup-project/scripts/resolve_provider_queries.py",
                 "scripts/template_catalog.py",
                 "scripts/project_integration.py",
@@ -272,6 +278,50 @@ class ReleaseScriptTests(unittest.TestCase):
                         self.assertIn(path, result.stdout.replace("\\", "/"))
                     finally:
                         entry.write_bytes(original)
+
+    def test_release_coherence_checks_evolution_versions_only_in_release(self) -> None:
+        validator = validate_release_coherence
+        version = json.loads(validator.MANIFEST.read_text(encoding="utf-8"))["version"]
+
+        def git(*args: str) -> subprocess.CompletedProcess[str]:
+            output = "tag" if args[0] == "cat-file" else "abc123"
+            return subprocess.CompletedProcess(args, 0, stdout=output)
+
+        def validate(phase: str) -> tuple[int, str]:
+            stdout = io.StringIO()
+            argv = ["validate_release_coherence.py", "--version", version, "--phase", phase]
+            with mock.patch.object(sys, "argv", argv), redirect_stdout(stdout):
+                status = validator.main()
+            return status, stdout.getvalue()
+
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(validator, "git", git):
+            evolution = Path(root) / "EVOLUTION.md"
+            with mock.patch.object(validator, "EVOLUTION", evolution):
+                for release_version, source_version, mismatch in (
+                    (version, version, None),
+                    ("0.0.0", version, "release version"),
+                    (version, "0.0.0", "source version"),
+                ):
+                    with self.subTest(mismatch=mismatch):
+                        evolution.write_text(
+                            f"- 当前发布版本：`{release_version}`。发布说明。\n"
+                            f"- 当前源码版本：`{source_version}`。\n",
+                            encoding="utf-8",
+                        )
+                        candidate, output = validate("candidate")
+                        self.assertEqual(0, candidate, output)
+                        result, output = validate("release")
+                        if mismatch is None:
+                            self.assertEqual(0, result, output)
+                        else:
+                            self.assertEqual(1, result, output)
+                            self.assertIn("release_coherence_failures=1", output)
+                            self.assertIn(f"EVOLUTION.md {mismatch} does not match --version", output)
+
+                evolution.unlink()
+                result, output = validate("release")
+                self.assertEqual(1, result, output)
+                self.assertIn("EVOLUTION.md cannot be read as UTF-8", output)
 
     def test_unmapped_production_script_is_rejected(self) -> None:
         for path in ("scripts/new_producer.py", "scripts/new_producer.cjs"):

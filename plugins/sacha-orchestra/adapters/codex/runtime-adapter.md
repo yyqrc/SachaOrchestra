@@ -13,7 +13,7 @@
 Codex 从发布 root 内的 `.codex-plugin/plugin.json` 加载插件，并读取技能的 `agents/openai.yaml` 调用策略。
 显式入口可写为 `$sacha-orchestra:using-sacha`。
 
-Codex 接入[方案评审](../../skills/reviewer/SKILL.md#进入评审)和[分级结果评审](../../skills/executor/SKILL.md#实施批准与结果评审)。
+Codex 接入[方案评审](../../skills/reviewer/SKILL.md#进入评审)和[分级结果评审](../../skills/reviewer/SKILL.md#结果评审覆盖)。
 原生子代理按第 2–3 节调用。
 通过 CBC（CodeBuddy Code）或 Gemini 进行只读探索、独立评审或续接时，直接按[外部 Agent 调用说明](#32-antigravity-acp)处理。用户明确指定时沿用其选择。
 
@@ -247,21 +247,11 @@ Codex 先分别从创建请求中的显式参数、`[agents]` 默认值、父任
 
 #### 3.2.1 选路
 
+按[选路共用原则](../external-agents.md#选路共用原则)核对授权、分工和所需覆盖。
 规划用 GPT，实施按[原生选型规则](#3-子代理类型模型与推理强度)处理。
 
-Gemini 和 CBC 都承担只读探索和独立评审。
-先核对本次获准调用的服务、费用和资料范围。
-用户指定服务时按其选择派发。
-自动选择时，按 Gemini、CBC 的顺序选第一个可用且获准的服务。
-只需要一路外部意见时选一个服务。
-外部额度有限时，优先留给重要方案质询、方案评审和高风险结果评审。
-
-**探索。** 自动选型时，脑暴优先用外部 Agent，普通调查优先用 GPT。
-探索和简化调查派 `sacha-explorer`。
-重要方案质询由 GPT 和选中的外部 Agent 各自核对，按 [Explore](../../skills/explore/SKILL.md#工作与交付) 处理证据和分歧。
-只有一路结果时按实际证据交付。
-
-**评审。** [评审条件](../../skills/reviewer/SKILL.md#进入评审)要求独立方案评审或 L1 结果评审时，优先派外部 `sacha-reviewer`。L2 由独立的外部 Reviewer 和 GPT Reviewer 审查同一基线。
+自动选择外部服务时，按 Gemini、CBC 的顺序选第一个可用且获准的服务。
+外部探索和简化调查派 `sacha-explorer`。L2 分别安排独立的外部 Reviewer 和 GPT Reviewer。
 
 只需要一路结果且没有可用并获准的外部服务时，按 Codex 原生路径处理。其余情况按[共有的失败与恢复规则](../external-agents.md#2-失败和恢复)和 [Codex 错误与恢复映射](#31-错误与恢复)处理。
 

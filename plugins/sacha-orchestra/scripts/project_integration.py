@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import errno
+import hashlib
 import importlib.util
 import json
 import os
@@ -30,6 +31,10 @@ MACHINE_ABSOLUTE_PATH = re.compile(
     r"(?:^|[\s`'\"(\[{=:;,])(?:[A-Za-z]:[\\/]|\\\\|//|/(?!/)|~[\\/]|file:[/]+)",
     re.IGNORECASE,
 )
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest().upper()
 
 
 @lru_cache(maxsize=1)
