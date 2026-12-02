@@ -295,7 +295,11 @@ def _discover_project_integration(
             })
         except SetupError as exc:
             unresolved.append({"kind": "rule", "path": relative, "reason": str(exc)})
+    root_binding_map = {item["path"]: item for item in configured_skill_root_bindings}
     for root_rel, root_entry in sorted(skill_roots.items()):
+        binding = root_binding_map.get(root_rel)
+        if binding is not None and binding["decision"] == "ignore":
+            continue
         skill_root = root_entry["path"]
         try:
             child_dirs = sorted(path for path in skill_root.iterdir() if path.is_dir())
@@ -369,7 +373,6 @@ def _discover_project_integration(
             relation = "content_conflict"
         groups.append({"name": name, "relation": relation, "roots": roots, "members": members})
 
-    root_binding_map = {item["path"]: item for item in configured_skill_root_bindings}
     root_inventories: dict[str, dict[str, str]] = {}
     for skill in scanned_skills:
         inventory = root_inventories.setdefault(skill["root"], {})

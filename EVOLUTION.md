@@ -4,9 +4,10 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.0.0`。发布身份以 annotated tag `v2.0.0` 及远端核对结果为准。
-- 当前源码版本：`2.0.0`。
-- 本版范围（`2.0.0`）：
+- 当前发布版本：`2.0.1`。发布身份以 annotated tag `v2.0.1` 及远端核对结果为准。
+- 当前源码版本：`2.0.1`。
+- 本版范围（`2.0.1`）：修复 `setup-project` 发现脚本（`integration_discovery.py`）在应用 `skill_root_bindings` 前仍全量扫描显式 `ignore` 技能根目录的问题，避免第三方目录中损坏的 YAML 或非 UTF-8 技能文件阻断项目迁移；补充 `test_ignored_skill_root_skips_invalid_third_party_skills` 回归测试（`test_skill_loading` 与 `test_setup_project` 47 项测试通过，并在 `G:/COD/Client` 真机完成 1.x → `.sacha/project.json` 迁移核验）。
+- 前序主版范围（`2.0.0`）：
   - 入口与双宿主边界：Antigravity 暂停原生子代理派发，普通调查、规划、实施和自检由主会话推进；单插件保留 13 个公开技能，显式入口分别使用两宿主的调用策略；反馈入口改名为 `sacha-feedback`；`manager`、`closeout`、`document-project` 移入 `internal/*/WORKFLOW.md`，用户仍可用 `using-sacha` 直达。
   - 核心规则与适配器：发布规则由两份共享 Core、5 张主/角色卡按需跳读提示与各内部流程共同承担；`adapters/codex/external-agents.md` 并入 `adapters/codex/runtime-adapter.md` 第 3.2 节，清除正文散落模型代号并统一 Gemini `config_options` 选型；Antigravity 跨模型探索与独立评审自动优先选用获准的本机 Codex，其次本机 CBC，独立顶层会话按适配器参与评审。
   - 接入、文档与工程校验：项目接入改用唯一的 `.sacha/project.json`（JSON schema 2），`setup-project` 拆分为职责模块并简化为扁平 Skill 级证据与单步 `--write`/`--commit` 写入（仍保留 `--migrate-legacy` 从 1.x v3/v4 迁移）；`setup-agents.py` 复用 `project_integration.change_file()` 并更新 2.0 代理合同模板；`generate_project_document.py` 修复围栏代码注释/内部引用误杀与章节摘要；`validate_skill.py` 补全 `agents/openai.yaml` 校验与双宿主同步检查；`acp_common.find_program()` 与 shim 解析统一服务于 `codex_exec`、`cbc_acp` 与 `scripts/release.py`；仓库移除 `backups/global-codex/2026-09-05/global-codex.zip` 追踪并显式规范 LF 行尾。

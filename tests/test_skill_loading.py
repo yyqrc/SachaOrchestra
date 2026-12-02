@@ -676,3 +676,36 @@ Format evidence for another workflow; this is not a standalone execution goal.
         self.assertEqual([], result["unassessed_project_skills"])
         self.assertEqual([], result["project_skill_candidates"])
         self.assertEqual([], result["skill_loading_reconciliation"]["add"])
+
+    def test_ignored_skill_root_skips_invalid_third_party_skills(self) -> None:
+        project = self.root / "ignored-third-party-root"
+        (project / ".codebuddy/skills/bad-yaml").mkdir(parents=True)
+        (project / ".codebuddy/skills/bad-yaml/SKILL.md").write_text(
+            "---\nname: bad-yaml\ndescription: [unterminated\n---\nbody\n",
+            encoding="utf-8",
+        )
+        (project / ".codebuddy/skills/non-utf8").mkdir(parents=True)
+        (project / ".codebuddy/skills/non-utf8/SKILL.md").write_bytes(b"\xff\xfeinvalid")
+
+        blocked = generator.run_setup(
+            self.config(project, manage_agents=False, skill_roots=(".codebuddy/skills",))
+        )
+        self.assertEqual("refused", blocked["status"])
+        self.assertEqual("incomplete", blocked["discovery"]["status"])
+
+        ready = generator.run_setup(
+            self.config(
+                project,
+                manage_agents=False,
+                skill_roots=(".codebuddy/skills",),
+                skill_root_bindings=(".codebuddy/skills::ignore",),
+            )
+        )
+        self.assertEqual("ready", ready["status"], ready["conflicts"])
+        self.assertEqual("complete", ready["discovery"]["status"])
+        self.assertEqual([], ready["discovery"]["skills"])
+        self.assertEqual([], ready["discovery"]["unresolved"])
+        self.assertEqual(
+            [{"path": ".codebuddy/skills", "decision": "ignore", "authority": None}],
+            ready["discovery"]["skill_root_bindings"],
+        )
