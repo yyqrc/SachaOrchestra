@@ -223,6 +223,7 @@ class ReleaseScriptTests(unittest.TestCase):
             for path in (
                 "adapters/codex/scripts/agy_acp.py",
                 "scripts/acp_common.py",
+                "scripts/omp_acp.py",
                 "scripts/cbc_acp.py",
                 "adapters/antigravity/scripts/codex_exec.py",
                 "adapters/antigravity/scripts/codex_queue.py",
@@ -256,6 +257,7 @@ class ReleaseScriptTests(unittest.TestCase):
                 "README.md",
                 "adapters/antigravity/runtime-adapter.md",
                 "adapters/external-agents.md",
+                "scripts/omp_readonly_guard.mjs",
                 "internal/document-project/assets/project-context.json",
                 "skills/setup-project/references/project-skill-evidence.md",
                 "skills/setup-agents/assets/sacha-executor.toml",
@@ -360,10 +362,10 @@ class ReleaseScriptTests(unittest.TestCase):
                 "tests.test_setup_agents"
             },
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-explorer/agent.md": {
-                "tests.test_setup_agents", "tests.test_cbc_acp"
+                "tests.test_setup_agents", "tests.test_cbc_acp", "tests.test_omp_acp"
             },
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-reviewer/agent.md": {
-                "tests.test_setup_agents", "tests.test_cbc_acp"
+                "tests.test_setup_agents", "tests.test_cbc_acp", "tests.test_omp_acp"
             },
             "plugins/sacha-orchestra/internal/document-project/assets/change-archive.md": {
                 "tests.test_document_project"
@@ -422,8 +424,12 @@ class ReleaseScriptTests(unittest.TestCase):
         helper = "plugins/sacha-orchestra/scripts/acp_common.py"
         self.assertEqual(
             release.narrow_test_modules([helper], set()),
-            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_cli_contracts", "tests.test_codex_exec", "tests.test_codex_queue"],
+            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_cli_contracts", "tests.test_codex_exec", "tests.test_codex_queue", "tests.test_omp_acp"],
         )
+        helper = "plugins/sacha-orchestra/scripts/omp_acp.py"
+        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cli_contracts", "tests.test_omp_acp"])
+        helper = "plugins/sacha-orchestra/scripts/omp_readonly_guard.mjs"
+        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cli_contracts", "tests.test_omp_acp"])
         helper = "plugins/sacha-orchestra/scripts/cbc_acp.py"
         self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cbc_acp", "tests.test_cli_contracts"])
         path = "plugins/sacha-orchestra/adapters/codex/runtime-adapter.md"

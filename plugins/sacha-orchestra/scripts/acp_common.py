@@ -226,6 +226,8 @@ class AcpClient:
             if not isinstance(reason, str):
                 raise AcpError("session/prompt has no protocol stop reason")
             self.report.update(turn_state="terminal", stop_reason=reason)
+            if isinstance(result.get("usage"), dict):
+                self.report["usage"] = result["usage"]
         except RemoteError:
             self.report["turn_state"] = "terminal_error"
             raise

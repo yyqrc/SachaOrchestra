@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.1`。发布身份以 annotated tag `v2.1.1` 及远端核对结果为准。
-- 当前源码版本：`2.1.1`。
+- 当前发布版本：`2.1.2`。发布身份以 annotated tag `v2.1.2` 及远端核对结果为准。
+- 当前源码版本：`2.1.2`。
+- `2.1.2` 接入 Oh My Pi（OMP）只读 ACP 客户端（`omp_acp.py` 与 `omp_readonly_guard.mjs`）作为 Codex 与 Antigravity 双宿主跨模型探索和独立评审的默认次选，保留 `cbc_acp.py` 供显式指定 CBC 使用；在 `acp_common.py` 补充透传 `session/prompt` 终态 `usage`，并补齐单测、契约测试与发布窄测映射。该版经 254 项源码单测（守卫微调后复跑 `tests.test_omp_acp` 14 项）、技能校验、发布一致性检查、Windows `omp 19.4.1` 实机安全/续接验证及 Codex CLI L1 独立评审（`Accepted`）核实。
 - `2.1.1` 支持配置文档目录（含外置绝对路径）的 `mode="update"` 前像更新与原子回滚；将 `L0/L1/L2` 评审覆盖表归位 `reviewer/SKILL.md` 并收拢双适配器跨模型选路原则；按职责拆分 `generate_project_document.py` 为四个清晰模块并复用 `sha256_bytes()`；移除 `integration_discovery.py` 对加粗正文的误抓、清理 57 份 `docs/plan/` 历史归档，并在发布门禁补齐 `EVOLUTION.md` 版本核对。该版经全量 238 项源码单测、17 个技能校验、36 份文档链接与锚点检查及双边独立评审（`Accepted`）核实。
 - `2.1.0` 移除文档生成器旧 `SECTIONS` / `ai_handoff` 路径与 1.x `project_integration_legacy.py` / `--migrate-legacy` 迁移路径，拆分文档与发布测试模块并收窄 `scripts/release.py` 映射（232 项单测与双边评审 `Accepted`）。
 
@@ -20,7 +21,7 @@
 - 支持 Codex 和 Antigravity。Claude Code、DeepSeek Harness（DSH）、Cursor 与 Pi 的旧适配或市场入口已移除。Codex 原生子代理要求当前 v2 能力，旧接口和型号自动回退已移除。
 - `2.1.0` 起不再内置 1.x `workflow-rule.md`（Schema v3/v4）迁移参数（`--migrate-legacy`）与文档生成器旧 `sections` / `ai_handoff` 输入格式；既有 `.sacha/project.json` 缺失但受管 `AGENTS.md` 仍引用它的保护，以及 `--replace-legacy-project-rules` 保持不变。
 - Codex 实施代理使用 `sacha-executor.toml`（`sacha_executor`）。获授权的 setup 仅清理归属和旧身份均匹配的 `sacha-executer.toml`，归属有冲突的文件及既有 DeepSeek 安装文件保留。
-- CBC 新会话需要显式或本机配置提供模型，续接默认沿用回执中的型号。自定义入口由发布目录外的本机配置提供。
+- OMP（Oh My Pi）作为双宿主跨模型探索与独立评审的默认次选，经 `omp_acp.py` 与 `omp_readonly_guard.mjs` 执行只读 ACP 调用；默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `sacha-omp.json` 覆盖。CBC 入口（`cbc_acp.py`）暂时保留供用户显式指定使用，其新会话仍需显式或本机配置提供模型，续接默认沿用回执中的型号，自定义入口由发布目录外的本机配置提供。
 - 发版与项目接入各自授权。旧项目文件及部署 Profile 由后续获授权的 setup 单独处理。历史 Spec 保留原状态，新 Spec 统一使用「待批准」「已批准」「已完成」。
 
 ## 后续方向

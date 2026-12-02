@@ -35,7 +35,7 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 可重复传入 `--read-dir`，由客户端映射为服务的 `--add-dir`，解析后的目录见 `invocation.read_dirs`。
 省略 `--prompt-file` 可核对会话和配置，成功时返回 `session_ready`。
 续接沿用原工作目录、角色和已确认型号，重传仍获准的源目录。
-使用该服务约定的 ACP 客户端和会话持久化，例如 CBC 使用下文的客户端。
+使用该服务约定的 ACP 客户端和会话持久化，例如 OMP 和 CBC 使用下文的客户端。
 
 ### 保存回执
 
@@ -59,9 +59,35 @@ stdout 同时返回完整回执。
   超时、断线或状态不明时，保留回执和会话标识，核对 `turn_state`、`process_exit_code` 及实际结果后再决定是否续接或改派。
   ACP 的回合终止原因见 `stop_reason`，权限拒绝和不支持的回调见 `requests`。
 
-## 3. CBC：CodeBuddy Code ACP
+## 3. OMP：Oh My Pi ACP
 
-使用 [cbc_acp.py](../scripts/cbc_acp.py) 和已登录的本机 CodeBuddy CLI。每个角色会话的工作目录必须在仓库外，保存获准输入与角色配置。客户端在该目录生成对应角色配置，确认角色和模型后再发送。
+使用 [omp_acp.py](../scripts/omp_acp.py) 和本机已配置好模型的 Oh My Pi（`omp`）CLI。每个角色会话的工作目录必须在仓库外，用于隔离进程工作目录与获准输入，不在工作目录中写入角色配置文件。
+
+客户端以 `omp --mode=acp` 启动，只开放 `read,grep,glob`，禁用自动扩展、技能、规则、上下文文件、LSP、PTY 与在线辅助服务，并通过 `--trusted-extension` 强制加载随插件分发的 [omp_readonly_guard.mjs](../scripts/omp_readonly_guard.mjs)（扩展加载失败时在建会话阶段直接中止，`turn_state` 保持 `not_sent`）。守卫在 `tool_call` 阶段按 `cwd` 与 `--read-dir`（映射为重复的 `--add-dir`）使用原生规范真实路径硬拦截越界路径、不存在目标的模糊解析、复合/多目标路径语法、符号链接逃逸、UNC/设备路径、URL/URI 和非只读工具。角色正文从插件内置的 `sacha-explorer` / `sacha-reviewer` 模板提取并经 `--append-system-prompt` 注入；提示文件发送前附加固定非斜杠前缀，避免正文触发 OMP 内置斜杠管理命令；不传 `--session-dir`，沿用 OMP 默认会话存储以保证跨进程 `session/resume` 正常恢复。
+
+子进程仅接收运行所需的最小白名单环境变量与 OMP 配置位置（不继承父进程中的模型提供方 API Key），使 `auth: "local-config"` 严格复用 OMP 本机配置（`~/.omp`）。
+
+模型按以下顺序选择：显式 `--model <OMP 模型 ID>`、续接回执中的 `confirmed_model`、环境变量 `SACHA_OMP_MODEL`、本机私有配置的 `model`；均未指定时沿用 OMP 本机默认模型，并从 `configOptions` 核实后写入回执的 `confirmed_model`。续接回执缺少 `confirmed_model` 时须显式传 `--model`。
+思考强度按显式 `--thinking <级别>`、续接回执中的 `confirmed_thinking`、环境变量 `SACHA_OMP_THINKING`、本机私有配置的 `thinking` 顺序选择；均未指定时沿用 OMP 本机默认思考强度并回写 `confirmed_thinking`（服务公布思考强度选项时须确认非空值；续接回执缺少 `confirmed_thinking` 时须显式传 `--thinking`）。
+续接同时校验 `session.read_dirs`：若本轮删减了上一轮已获准的 `--read-dir`，客户端拒绝恢复旧会话上下文，要求以当前获准材料开启新会话。
+
+如需覆盖默认模型、思考强度或入口，可在用户级 `CODEX_HOME/sacha-omp.json`（未设置 `CODEX_HOME` 时为 `~/.codex/sacha-omp.json`）中配置，或将 `SACHA_OMP_CONFIG` 设为现有配置文件的绝对路径（保存在源码和插件缓存目录之外）。配置只接受非空的 `model`、`thinking`、`entry` 字符串，不保存凭据；认证复用 OMP 本机已有配置（`~/.omp`）。
+
+```json
+{
+  "model": "<provider/model>",
+  "thinking": "high",
+  "entry": "C:/Users/<user>/AppData/Local/omp/omp.exe"
+}
+```
+
+入口优先使用环境变量 `SACHA_OMP_ENTRY`，其次是私有配置的 `entry`，再次从 PATH 查找 `omp`，Windows 下 PATH 未命中时再回退检查 `%LOCALAPPDATA%\omp\omp.exe`。显式入口须为原生可执行文件、Bun `.cmd` shim 或 Bun 脚本入口（`.ts`/`.js`/`.cjs`/`.mjs`）的绝对路径，`.cmd` shim 按无 Shell 方式解析并由 `bun` 启动。
+
+回执只保存续接和取证所需的实际模型、思考强度、获准目录、启动路径、用量及服务返回内容，私有配置和包含本机信息的回执应保存在仓库外。通过 `stop_reason`、`process_exit_code`、`usage` 与 `usage_updates` 核对回合与进程结果。
+
+## 4. CBC：CodeBuddy Code ACP（显式指定保留）
+
+仅在用户明确指定 CBC 时使用 [cbc_acp.py](../scripts/cbc_acp.py) 和已登录的本机 CodeBuddy CLI。每个角色会话的工作目录必须在仓库外，保存获准输入与角色配置。客户端在该目录生成对应角色配置，确认角色和模型后再发送。
 
 客户端使用 `codebuddy --acp`，只开放 `Read/Glob/Grep`，多个源目录合并到一个 `--add-dir` 参数后。直接使用 ACP 客户端，避免用 `cbc --print` 替代会话调用。
 
@@ -92,11 +118,11 @@ PATH 已有可用的 `codebuddy` 时可省略 `entry`。
 
 回执只保存续接和取证所需的实际模型、启动路径及服务返回内容，私有配置和包含本机信息的回执应保存在仓库外。CBC 的 `forced_shutdown` 表示客户端在关闭标准输入后回收了仍在运行的进程。通过 `stop_reason` 和 `process_exit_code` 核对回合与进程结果。
 
-## 4. 结果与证据
+## 5. 结果与证据
 
 收到外部 Agent 的探索或评审回复后，主任务核对结果并立即在主会话发一条简短进度，说明实际使用的 Agent 和回复的关键意见。初评和每次复评分别报告，评审时给出该 Agent 的结论。同条进度附本轮原始结果或回执链接，便于查看完整正文。会话 ID 仅在首次展示或有变化时列出。
 
-ACP 回执的 `usage_updates` 按接收顺序保留本轮 `session/prompt` 的原始用量更新，包括服务提供的缓存、积分和扩展字段，加载历史时的回放不计入本轮。
+ACP 回执的 `usage_updates` 按接收顺序保留本轮 `session/prompt` 的原始用量更新，包括服务提供的缓存、积分和扩展字段，加载历史时的回放不计入本轮；若服务在 `session/prompt` 终态返回 `usage`，同步记录在回执的 `usage` 字段。
 更新可能是累计快照，不能逐条相加。
 缓存命中以服务用量为准。
 缺少字段或空列表表示该数据未知。

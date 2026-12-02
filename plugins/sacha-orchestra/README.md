@@ -44,8 +44,8 @@ Codex 与 Antigravity（反重力）先根据 `using-sacha` 的简短说明判�
 项目接入使用项目根的 `.sacha/project.json`。
 
 - [Codex Adapter](adapters/codex/runtime-adapter.md)支持主任务派发原生子代理。
-  [Codex 外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)说明只读探索、评审和续接，自动优先选用获准的 Gemini，其次 CBC。
-- [Antigravity Adapter](adapters/antigravity/runtime-adapter.md)在主会话完成普通调查、规划、实施和自检。跨模型探索与独立评审自动优先选用获准的本机 Codex，其次本机 CBC。独立顶层会话的评审用途见适配器。
-- [外部 Agent 共用约定](adapters/external-agents.md)说明只读调用、续接、回执、失败恢复及 CBC 配置。
+  [Codex 外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)说明只读探索、评审和续接，自动优先选用获准的 Gemini，其次 OMP（显式指定时可用 CBC）。
+- [Antigravity Adapter](adapters/antigravity/runtime-adapter.md)在主会话完成普通调查、规划、实施和自检。跨模型探索与独立评审自动优先选用获准的本机 Codex，其次本机 OMP（显式指定时可用 CBC）。独立顶层会话的评审用途见适配器。
+- [外部 Agent 共用约定](adapters/external-agents.md)说明只读调用、续接、回执、失败恢复及 OMP / CBC 配置。
 
 源码和文档用于核对规则与实现。需要确认插件是否已安装、新会话能否发现它、子代理能否派发或实际运行行为时，分别用对应场景的直接证据判断。

@@ -209,6 +209,8 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
         ((
             "scripts/release.py",
             "plugins/sacha-orchestra/scripts/acp_common.py",
+            "plugins/sacha-orchestra/scripts/omp_acp.py",
+            "plugins/sacha-orchestra/scripts/omp_readonly_guard.mjs",
             "plugins/sacha-orchestra/scripts/cbc_acp.py",
             "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py",
             "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_queue.py",
@@ -266,6 +268,13 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
         ), "tests.test_agy_acp"),
         ((
             "plugins/sacha-orchestra/scripts/acp_common.py",
+            "plugins/sacha-orchestra/scripts/omp_acp.py",
+            "plugins/sacha-orchestra/scripts/omp_readonly_guard.mjs",
+            "plugins/sacha-orchestra/skills/setup-agents/assets/agy/",
+            "tests/test_omp_acp.py",
+        ), "tests.test_omp_acp"),
+        ((
+            "plugins/sacha-orchestra/scripts/acp_common.py",
             "plugins/sacha-orchestra/scripts/cbc_acp.py",
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/",
             "tests/test_agy_acp.py",
@@ -313,6 +322,7 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             ("tests/test_project_context.py", "tests.test_project_context"),
             ("tests/test_setup_agents.py", "tests.test_setup_agents"),
             ("tests/test_agy_acp.py", "tests.test_agy_acp"),
+            ("tests/test_omp_acp.py", "tests.test_omp_acp"),
             ("tests/test_cbc_acp.py", "tests.test_cbc_acp"),
             ("tests/test_codex_exec.py", "tests.test_codex_exec"),
             ("tests/test_codex_queue.py", "tests.test_codex_queue"),

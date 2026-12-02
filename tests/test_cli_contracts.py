@@ -23,9 +23,11 @@ finally:
 CODEX = PLUGIN / "adapters/antigravity/scripts/codex_exec.py"
 QUEUE = CODEX.with_name("codex_queue.py")
 AGY = PLUGIN / "adapters/codex/scripts/agy_acp.py"
+OMP = PLUGIN / "scripts/omp_acp.py"
 CBC = PLUGIN / "scripts/cbc_acp.py"
 THREAD = "01ab8000-1000-7000-8000-100000000001"
-KEYS = ("OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN")
+KEYS = ("OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY",
+        "CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN")
 
 FAKE = r'''
 import json, os, subprocess, sys, time
@@ -34,8 +36,11 @@ root = Path(os.environ["CONTRACT_ROOT"])
 mode = os.environ["CONTRACT_MODE"]
 args = sys.argv[1:]
 (root / "call.json").write_text(json.dumps({"argv": args, "pid": os.getpid(),
+    "allowed_roots": os.environ.get("SACHA_OMP_ALLOWED_ROOTS"),
     "keys": [key for key in ("OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY",
-                            "CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN") if key in os.environ]}), encoding="utf-8")
+                            "CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN",
+                            "SACHA_OMP_MODEL", "SACHA_OMP_THINKING", "SACHA_OMP_ENTRY", "SACHA_OMP_CONFIG")
+             if key in os.environ]}), encoding="utf-8")
 if mode == "queue":
     prompt = args[args.index("--message") + 1]
     records = [
@@ -63,8 +68,10 @@ elif mode.startswith("codex"):
     print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}}), flush=True)
 else:
     options = [
-        {"id": "model", "type": "select", "currentValue": "fixture-model", "options": [{"value": "fixture-model"}]},
-        {"id": "thought_level", "type": "select", "currentValue": "high",
+        {"id": "model", "category": "model", "type": "select", "currentValue": "fixture-model",
+         "options": [{"value": "fixture-model"}]},
+        {"id": "thinking" if mode == "omp" else "thought_level", "category": "thought_level",
+         "type": "select", "currentValue": "high",
          "options": [{"value": "high"}, {"value": "medium"}]},
     ]
     def send(**value):
@@ -116,9 +123,10 @@ class IsolatedWrapperContracts(unittest.TestCase):
         self.env.update(PATH=str(self.bin) + os.pathsep + str(Path(sys.executable).parent),
                         PYTHONHOME=sys.base_prefix, CONTRACT_ROOT=str(self.root), CONTRACT_THREAD=THREAD)
         self.env.update({key: "fixture-only" for key in KEYS})
-        for name in ("node.exe", "agy.exe"):
+        for name in ("node.exe", "agy.exe", "bun.exe"):
             shutil.copyfile(sys.executable, self.bin / name)
-        for name in ("codex.exe", "codebuddy.exe"):
+        (self.bin / "pyvenv.cfg").write_text(f"home = {Path(sys.executable).parent}\n", encoding="utf-8")
+        for name in ("codex.exe", "codebuddy.exe", "omp.exe"):
             shutil.copyfile(sys.executable, self.work / name)
         for name in ("codex", "codebuddy"):
             entry = self.bin / (name + ".js")
@@ -126,6 +134,15 @@ class IsolatedWrapperContracts(unittest.TestCase):
             # The first line would fail if a shell executed this untrusted batch wrapper.
             (self.bin / (name + ".cmd")).write_text(
                 '@exit /b 93\n@"%~dp0node.exe" "%~dp0' + name + '.js" %*\n', encoding="utf-8")
+        omp_entry = self.bin / "omp.ts"
+        omp_entry.write_text(
+            f'import os\nos.environ["CONTRACT_ROOT"] = {str(self.root)!r}\nos.environ["CONTRACT_MODE"] = "omp"\n'
+            + FAKE.replace('"CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN",',
+                           '"ANTHROPIC_API_KEY", "CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN",'),
+            encoding="utf-8",
+        )
+        (self.bin / "omp.cmd").write_text(
+            '@exit /b 93\n@"%~dp0bun.exe" "%~dp0omp.ts" %*\n', encoding="utf-8")
         (self.work / "acp").write_text(FAKE, encoding="utf-8")
         self.prompt = self.root / "prompt.txt"
         self.prompt.write_text('offline "quoted" & 中文', encoding="utf-8")
@@ -188,6 +205,24 @@ class IsolatedWrapperContracts(unittest.TestCase):
         self.assertEqual([str(self.root), str(self.home)],
                          [call["argv"][index + 1] for index, flag in enumerate(call["argv"]) if flag == "--add-dir"])
 
+    def test_omp_resolves_path_shim_passes_guard_and_saves_receipt(self):
+        process, report = self.invoke(OMP, "--cwd", self.work, "--read-dir", self.root,
+                                      "--agent", "sacha-reviewer", "--prompt-file", self.prompt,
+                                      "--result-file", self.receipt, mode="omp")
+        call = self.assert_saved(process, report, "terminal")
+        self.assertEqual([], call["keys"])
+        self.assertIn("--mode=acp", call["argv"])
+        self.assertIn("--no-extensions", call["argv"])
+        self.assertEqual("read,grep,glob", call["argv"][call["argv"].index("--tools") + 1])
+        self.assertEqual("omp_readonly_guard.mjs",
+                         Path(call["argv"][call["argv"].index("--trusted-extension") + 1]).name)
+        self.assertEqual([str(self.work), str(self.root)], json.loads(call["allowed_roots"]))
+        self.assertEqual([str(self.root)],
+                         [call["argv"][index + 1] for index, flag in enumerate(call["argv"]) if flag == "--add-dir"])
+        self.assertEqual("fixture-model", report["session"]["confirmed_model"])
+        self.assertEqual("high", report["session"]["confirmed_thinking"])
+        self.assertEqual([str(self.root)], report["session"]["read_dirs"])
+
     def test_cbc_resolves_path_shim_strips_provider_keys_and_saves_receipt(self):
         process, report = self.invoke(CBC, "--cwd", self.work, "--agent", "sacha-reviewer",
                                       "--model", "fixture-model", "--prompt-file", self.prompt,
@@ -240,10 +275,14 @@ class IsolatedWrapperContracts(unittest.TestCase):
 
 
 class InstalledHelpContracts(unittest.TestCase):
-    def check_help(self, program, arguments, required):
+    def check_help(self, program, arguments, required, *, ignore_cleanup_errors=False):
         command = find_program(program + ".exe", program + ".cmd", program) if os.name == "nt" else find_program(program)
         if command is None and program == "agy" and os.name == "nt" and os.environ.get("LOCALAPPDATA"):
             candidate = Path(os.environ["LOCALAPPDATA"]) / "agy/bin/agy.exe"
+            if candidate.is_file():
+                command = find_program(str(candidate))
+        if command is None and program == "omp" and os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+            candidate = Path(os.environ["LOCALAPPDATA"]) / "omp/omp.exe"
             if candidate.is_file():
                 command = find_program(str(candidate))
         if command is None:
@@ -257,7 +296,8 @@ class InstalledHelpContracts(unittest.TestCase):
                 node = str(node) if node.is_file() else find_program("node.exe", "node")
                 self.assertIsNotNone(node, "Node.js is required for the installed npm CLI")
                 argv = [node, str(entry)]
-        with tempfile.TemporaryDirectory(prefix="sacha-cli-help-") as temp:
+        with tempfile.TemporaryDirectory(prefix="sacha-cli-help-",
+                                         ignore_cleanup_errors=ignore_cleanup_errors) as temp:
             env = safe_environment(Path(temp))
             env["PATH"] = os.environ.get("PATH", "")
             process = subprocess.run([*argv, *arguments], cwd=temp, env=env, capture_output=True,
@@ -281,6 +321,13 @@ class InstalledHelpContracts(unittest.TestCase):
 
     def test_agy_help(self):
         self.check_help("agy", ["acp", "--help"], ["--agent", "--add-dir", "--sandbox"])
+
+    def test_omp_help(self):
+        self.check_help("omp", ["--help"],
+                        ["--mode", "--tools", "--no-extensions", "-e", "--no-skills", "--no-rules",
+                         "--no-context-files", "--no-lsp", "--no-pty", "--offline", "--no-title",
+                         "--approval-mode", "--append-system-prompt", "--add-dir", "--model", "--thinking"],
+                        ignore_cleanup_errors=(os.name == "nt"))
 
     def test_codebuddy_help(self):
         self.check_help("codebuddy", ["--help"],

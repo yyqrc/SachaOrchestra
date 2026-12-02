@@ -15,7 +15,7 @@ Codex 从发布 root 内的 `.codex-plugin/plugin.json` 加载插件，并读取
 
 Codex 接入[方案评审](../../skills/reviewer/SKILL.md#进入评审)和[分级结果评审](../../skills/reviewer/SKILL.md#结果评审覆盖)。
 原生子代理按第 2–3 节调用。
-通过 CBC（CodeBuddy Code）或 Gemini 进行只读探索、独立评审或续接时，直接按[外部 Agent 调用说明](#32-antigravity-acp)处理。用户明确指定时沿用其选择。
+通过 OMP（Oh My Pi）、Gemini 或 CBC（CodeBuddy Code）进行只读探索、独立评审或续接时，直接按[外部 Agent 调用说明](#32-antigravity-acp)处理。用户明确指定时沿用其选择。
 
 ## 2. Codex 工具调用
 
@@ -250,12 +250,12 @@ Codex 先分别从创建请求中的显式参数、`[agents]` 默认值、父任
 按[选路共用原则](../external-agents.md#选路共用原则)核对授权、分工和所需覆盖。
 规划用 GPT，实施按[原生选型规则](#3-子代理类型模型与推理强度)处理。
 
-自动选择外部服务时，按 Gemini、CBC 的顺序选第一个可用且获准的服务。
+自动选择外部服务时，按 Gemini、OMP 的顺序选第一个可用且获准的服务。用户明确指定 CBC 时沿用其选择。
 外部探索和简化调查派 `sacha-explorer`。L2 分别安排独立的外部 Reviewer 和 GPT Reviewer。
 
 只需要一路结果且没有可用并获准的外部服务时，按 Codex 原生路径处理。其余情况按[共有的失败与恢复规则](../external-agents.md#2-失败和恢复)和 [Codex 错误与恢复映射](#31-错误与恢复)处理。
 
-CBC 调用及本机配置见[共用说明](../external-agents.md#3-cbccodebuddy-code-acp)。
+OMP 与 CBC 的调用及本机配置分别见[OMP 共用说明](../external-agents.md#3-ompoh-my-pi-acp)和[CBC 共用说明](../external-agents.md#4-cbccodebuddy-code-acp显式指定保留)。
 
 <a name="2-geminiantigravity-acp"></a>
 
@@ -278,7 +278,7 @@ CBC 调用及本机配置见[共用说明](../external-agents.md#3-cbccodebuddy-
 
 #### 3.2.3 证据
 
-外部回复按[结果与证据](../external-agents.md#4-结果与证据)展示，其他运行证据见 [Codex 适配器](#4-进度与证据边界)。
+外部回复按[结果与证据](../external-agents.md#5-结果与证据)展示，其他运行证据见 [Codex 适配器](#4-进度与证据边界)。
 
 ## 4. 进度与证据边界
 

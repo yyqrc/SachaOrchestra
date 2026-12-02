@@ -64,14 +64,14 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 ### 4.1 选路
 
 按[选路共用原则](../external-agents.md#选路共用原则)核对授权、分工和所需覆盖。
-使用本机已登录的 Codex CLI 或 CodeBuddy Code CLI，复用各自账号登录，无需另配 API Key。
-自动选择时，本机 Codex（GPT）优先，其次本机 CBC ACP。
+使用本机已登录的 Codex CLI、已配置模型的 Oh My Pi（OMP）CLI 或显式指定的 CodeBuddy Code CLI，复用各自账号登录或本机配置，无需另配 API Key。
+自动选择时，本机 Codex（GPT）优先，其次本机 OMP ACP。
 向既有活跃会话发送消息会改变该线程状态，须有向该会话发送消息的单独授权。
 禁止使用 `agy-powertools_external` MCP 或其 Direct-API 路线。
 安装、全局配置或认证方式变化须有独立授权。
 
 - 方案评审与 L1 的本机候选均未获授权或不可达时，已有创建授权才按第 5 节用 `CreateConversation` 创建未参与当前方案或实现的独立顶层会话。
-- L2 优先用本机 Codex（GPT）加本机 CBC `sacha-reviewer`。CBC 一路不可用或无法满足模型、独立性要求时，另有创建授权才可改用未参与当前方案或实现的独立顶层 Antigravity 会话。
+- L2 优先用本机 Codex（GPT）加本机 OMP `sacha-reviewer`（用户明确指定 CBC 时可用本机 CBC）。OMP 一路不可用或无法满足模型、独立性要求时，另有创建授权才可改用未参与当前方案或实现的独立顶层 Antigravity 会话。
 
 准备外部调用与处理不可用、超时或结果未知时，按[共用调用约定](../external-agents.md#1-调用和续接)和[失败与恢复规则](../external-agents.md#2-失败和恢复)核对。
 
@@ -114,9 +114,10 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 等待模式会返回书签后的首个完成或中断，可结合 `turn_id` 核对归属。
 结果未知时沿用原标识及已排队事实，避免盲目重发。
 
-### 4.3 本机 CBC ACP
+### 4.3 本机 OMP ACP（及显式指定 CBC ACP）
 
-使用 [cbc_acp.py](../../scripts/cbc_acp.py)，按 [CBC 本机配置](../external-agents.md#3-cbccodebuddy-code-acp)准备仓库外的隔离工作目录、CLI 登录和模型。
+默认次选使用 [omp_acp.py](../../scripts/omp_acp.py)，按 [OMP 本机配置](../external-agents.md#3-ompoh-my-pi-acp)准备仓库外的隔离工作目录与获准源目录，默认沿用本机 OMP 已配置的模型和思考强度。
+仅当用户明确指定 CBC 时使用 [cbc_acp.py](../../scripts/cbc_acp.py)，按 [CBC 本机配置](../external-agents.md#4-cbccodebuddy-code-acp显式指定保留)准备隔离目录、CLI 登录和模型。
 脑暴或 Grill 用 `--agent sacha-explorer`，评审用 `--agent sacha-reviewer`。
 获准材料、续接和回执按[共用调用约定](../external-agents.md#1-调用和续接)处理。
 
@@ -198,10 +199,10 @@ Roadmap 后续规划的 `prompt` 明确“使用 Sacha Planner”，携带唯一
   以 `thread_id`、`rollout_path`、`baseline_line`、`last_line` 复核记录范围，以 `message_seen` 和 `message_line` 核对消息消费。
   已排队时按可用记录核对 `queued_message_id` 与唤醒警告，实际结果由 `turn_state`、`turn_id`、`last_message` 或中断原因支持。
   仅等待模式只证明观察到终止事件。
-- 跨模型本机 CBC ACP：核对每轮回执的 `sessionId`、`confirmed_model`、`turn_state`、`stop_reason`、`process_exit_code` 和实际回复。
+- 跨模型本机 OMP / CBC ACP：核对每轮回执的 `sessionId`、`confirmed_model`（OMP 含 `confirmed_thinking`）、`turn_state`、`stop_reason`、`process_exit_code`、`usage` / `usage_updates` 和实际回复。
 - 实际改动：以 `cprobe` / VCS 差异、产物回读和原始验证结果为准。会话存在或 `CreateConversation` 返回本身不证明目标完成。
 - 迁移、后续规划与反馈：分别记录目标身份、创建或查询结果、`state.runState`、可读的接收内容和实际结果；无法向已有顶层会话追加消息时明确交付缺口。
 
-外部调用按[回执保存约定](../external-agents.md#保存回执)处理保存失败，按[结果与证据](../external-agents.md#4-结果与证据)展示主会话进度。
+外部调用按[回执保存约定](../external-agents.md#保存回执)处理保存失败，按[结果与证据](../external-agents.md#5-结果与证据)展示主会话进度。
 
 源码与本地测试只证明映射、入口、结构或产物在各自覆盖范围内成立；只有目标 Antigravity 的真实运行轨迹才能证明宿主行为。
