@@ -15,6 +15,3 @@
 *.svg text eol=lf
 *.html text eol=lf
 *.css text eol=lf
-
-/EVOLUTION.md -text
-

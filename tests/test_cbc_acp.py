@@ -244,9 +244,14 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                         node_command = str(node) if bundled else "node-from-path"
                         with patch.object(cbc, "os", SimpleNamespace(name="nt")), \
                                 patch.object(cbc, "find_program", side_effect=lambda *names: {
-                                    "codebuddy": str(shim), "node": "node-from-path",
-                                }.get(names[0])):
+                                    "codebuddy": str(shim), "node.exe": "node-from-path",
+                                }.get(names[0])) as lookup:
                             self.assertEqual([node_command, str(script)], cbc.launcher())
+                            if bundled:
+                                lookup.assert_called_once_with("codebuddy", "codebuddy.exe", "codebuddy.cmd")
+                            else:
+                                self.assertEqual(2, lookup.call_count)
+                                lookup.assert_called_with("node.exe", "node")
 
     def test_launcher_accepts_explicit_native_or_node_entry_and_rejects_unknown_shims(self):
         with tempfile.TemporaryDirectory() as temp:

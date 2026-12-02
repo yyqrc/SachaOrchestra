@@ -77,7 +77,7 @@ def codex_cli() -> str:
         from acp_common import find_program
     finally:
         del sys.path[0]
-    candidates = ("codex.cmd", "codex.exe") if sys.platform == "win32" else ("codex",)
+    candidates = ("codex.exe", "codex.cmd") if sys.platform == "win32" else ("codex",)
     if path := find_program(*candidates):
         return path
     raise ReleaseError("未找到可执行的 Codex CLI")
@@ -96,7 +96,7 @@ def normalize_candidate_paths(expected: list[str]) -> list[str]:
 
 
 def require_staged_candidate(expected: list[str]) -> list[str]:
-    staged = [line for line in git("diff", "--cached", "--name-only").stdout.splitlines() if line]
+    staged = [path for path in git("diff", "--cached", "--name-only", "-z").stdout.split("\0") if path]
     if not staged:
         raise ReleaseError("没有已暂存的发布文件")
     expected_paths = normalize_candidate_paths(expected)
@@ -107,11 +107,11 @@ def require_staged_candidate(expected: list[str]) -> list[str]:
             "暂存区与 `--candidate-path` 指定文件不一致："
             f"missing={missing}, unexpected={unexpected}"
         )
-    conflicts = git("diff", "--name-only", "--diff-filter=U").stdout.splitlines()
+    conflicts = [path for path in git("diff", "--name-only", "--diff-filter=U", "-z").stdout.split("\0") if path]
     if conflicts:
         raise ReleaseError(f"存在未解决冲突：{', '.join(conflicts)}")
     unstaged = {
-        line for line in git("diff", "--name-only").stdout.splitlines() if line
+        path for path in git("diff", "--name-only", "-z").stdout.split("\0") if path
     }
     overlap = sorted(set(staged) & unstaged)
     if overlap:
@@ -153,31 +153,45 @@ def staged_deltas(staged: list[str]) -> dict[str, tuple[str | None, str | None]]
     }
 
 
-def staged_deleted_paths(staged: list[str]) -> set[str]:
-    deleted = {
-        line
-        for line in git("diff", "--cached", "--name-only", "--diff-filter=D").stdout.splitlines()
-        if line
+def staged_deleted_paths() -> set[str]:
+    # The candidate list may contain only the destination of a detected rename.
+    return {
+        path
+        for path in git(
+            "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=D", "-z"
+        ).stdout.split("\0")
+        if path
     }
-    return deleted.intersection(staged)
 
 
 def changed_skill_metadata_roots(
     staged: list[str],
     deltas: dict[str, tuple[str | None, str | None]],
     root: Path = ROOT,
+    deleted_paths: set[str] | None = None,
 ) -> list[Path]:
     sources = (
         ("plugins/sacha-orchestra/skills/", root / "plugins" / "sacha-orchestra" / "skills"),
         (".agents/skills/", root / ".agents" / "skills"),
     )
     roots: set[Path] = set()
-    for path in staged:
+    deleted_paths = deleted_paths if deleted_paths is not None else set()
+    for path in set(staged) | deleted_paths:
         for prefix, skill_root in sources:
             if not path.startswith(prefix) or "/" not in path[len(prefix) :]:
                 continue
             relative = path[len(prefix) :]
             name, child = relative.split("/", 1)
+            entrypoint = f"{prefix}{name}/SKILL.md"
+            if entrypoint in deleted_paths:
+                continue
+            if path in deleted_paths:
+                if (
+                    (entrypoint not in deltas or deltas[entrypoint][1] is not None)
+                    and (root / entrypoint).is_file()
+                ):
+                    roots.add(skill_root / name)
+                continue
             before, after = deltas[path]
             if (
                 child == "SKILL.md"
@@ -296,7 +310,7 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
         for path in staged
         if (
             Path(path).suffix.lower()
-            in {".py", ".ps1", ".js", ".mjs", ".json", ".toml", ".yaml", ".yml"}
+            in {".py", ".ps1", ".js", ".mjs", ".cjs", ".json", ".toml", ".yaml", ".yml"}
             or path in PRODUCTION_TESTED_MARKDOWN
         )
         and path not in DEPLOYMENT_MANIFESTS
@@ -341,7 +355,7 @@ def validation_commands(
         (python, "-B", "-m", "unittest", module)
         for module in narrow_test_modules(staged, deleted_paths)
     )
-    skill_roots = changed_skill_metadata_roots(staged, deltas, root)
+    skill_roots = changed_skill_metadata_roots(staged, deltas, root, deleted_paths)
     commands.extend(
         (python, "-B", "scripts/validate_skill.py", str(skill_root))
         for skill_root in skill_roots
@@ -390,7 +404,7 @@ def run_validation(
 def prepare(version: str, expected: list[str]) -> None:
     started = time.perf_counter()
     staged = require_staged_candidate(expected)
-    deleted_paths = staged_deleted_paths(staged)
+    deleted_paths = staged_deleted_paths()
     deltas = staged_deltas(staged)
     with staged_snapshot() as (snapshot, tree):
         commands = validation_commands(

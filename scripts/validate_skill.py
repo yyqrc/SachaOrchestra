@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import yaml
 
@@ -34,6 +34,24 @@ def validate_openai_yaml(path: Path, fields: dict) -> None:
     for key in ("display_name", "short_description"):
         if not isinstance(interface.get(key), str) or not interface[key].strip():
             raise ValueError(f"agents/openai.yaml interface.{key} must be a non-empty string")
+    for key in ("icon_small", "icon_large"):
+        if key not in interface:
+            continue
+        value = interface[key]
+        field = f"agents/openai.yaml interface.{key}"
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} must be a non-empty string")
+        if Path(value).anchor or PureWindowsPath(value).anchor:
+            raise ValueError(f"{field} must be a relative path")
+        skill_root = path.parent.parent.resolve()
+        try:
+            icon = (skill_root / value).resolve()
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise ValueError(f"{field} must resolve to a file inside the skill directory") from exc
+        if icon == skill_root or not icon.is_relative_to(skill_root):
+            raise ValueError(f"{field} must resolve inside the skill directory")
+        if not icon.is_file():
+            raise ValueError(f"{field} must point to an existing file")
     policy = metadata.get("policy", {})
     if not isinstance(policy, dict):
         raise ValueError("agents/openai.yaml policy must be a mapping")

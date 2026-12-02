@@ -275,6 +275,10 @@ class InstalledHelpContracts(unittest.TestCase):
         self.check_help("codex", ["exec", "resume", "--help"],
                         ["--json", "--skip-git-repo-check", "-m", "-c"])
 
+    def test_codex_queue_help(self):
+        self.check_help("codex", ["queue", "--help"],
+                        ["--thread", "--message", "--resume", "--cd"])
+
     def test_agy_help(self):
         self.check_help("agy", ["acp", "--help"], ["--agent", "--add-dir", "--sandbox"])
 

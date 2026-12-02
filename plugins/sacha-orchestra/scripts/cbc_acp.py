@@ -80,7 +80,8 @@ def launcher(entry=None):
     elif suffix == ".exe" or (os.name != "nt" and suffix not in {".js", ".cjs", ".mjs"}):
         return [str(path)]
     bundled_node = Path(command).expanduser().resolve().parent / "node.exe"
-    node = str(bundled_node) if bundled_node.is_file() else find_program("node", "node.exe")
+    node_candidates = ("node.exe", "node") if os.name == "nt" else ("node",)
+    node = str(bundled_node) if bundled_node.is_file() else find_program(*node_candidates)
     if not node:
         raise AcpError("Node.js was not found for the CBC script entry")
     return [node, str(path)]

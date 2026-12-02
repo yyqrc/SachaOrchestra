@@ -12,7 +12,8 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
 
 ## 输入与首查
 
-1. 用户提供项目起始目录时沿用。否则由[解析器](scripts/resolve_provider_queries.py)根据项目接入配置、`AGENTS.md` 和版本控制信息确定唯一项目根目录。仍有多个候选时保留 `unresolved`。
+1. 按顺序核对项目根候选：用户显式目录、活跃工作区、已有 `.sacha/project.json` 或 `AGENTS.md` 所在目录、SCM 根。
+   采用第一个有候选的来源。该来源无法确认唯一项目根时保留 `unresolved`。把确认的根传给生成器的 `--project-root`。
 2. 刷新时从项目根的 `.sacha/project.json` 读取并沿用已有的项目规则绑定、技能加载策略、技能根目录策略、文档位置和写入策略。
    核对新发现或实际变化的技能时，用运行环境目录核实 `name`、`description` 与 `path`，必要时用 Provider 资料核对副作用。
    按[领域技能加载规则](../using-sacha/SKILL.md#领域技能加载)确认适用的加载策略。
@@ -24,6 +25,12 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
 确实需要用户决定时按动作顺序第 6 步处理。
 普通项目接入不授权修改用户级配置。
 Provider 数据绑定由 Provider 管理，不复制到项目接入配置。
+
+需要从已核实的宿主目录匹配 Provider 或 Skill 时，使用[查询解析器](scripts/resolve_provider_queries.py)。
+`--catalog` 读取 UTF-8 JSON 对象，例如 `{"providers":[{"name":"example-provider"}],"skills":[{"name":"example-skill"}]}`。
+两项均为数组，无候选时可留空。条目至少有 `name`，规范身份不同于名称时另填 `canonical`。
+用可重复的 `--query` 提交查询。仅给已选条目的 `capabilities` 提议的技能传 `--load-policy '<canonical-skill>::<policy>'`。
+该 CLI 只匹配所给目录数据。供 Python 调用的 `resolve_project_root()` 只判断已核实的候选。
 
 ## 动作顺序
 
@@ -49,6 +56,15 @@ Provider 数据绑定由 Provider 管理，不复制到项目接入配置。
    已有明确配置或刷新授权时，用 `--write` 或等价的 `--commit` 单步落盘。
    已有文件仍按 `--expected-agents-sha256` / `--expected-project-config-sha256` 核对前像，并执行原子写入与回滚保护。
 6. 配置变化时重新核对实际差异。只有变化会影响权限、写入位置或实际行为，而且从已有配置、项目规则和用户决定中仍无法确定做法时，才询问需要用户决定的部分。
+
+### 生成器常用参数
+
+- 规格与路线图用 `--spec-base-kind` / `--spec-base`、`--roadmap-root-kind` / `--roadmap-root`。
+- 项目文档用 `--documentation-policy`、`--documentation-root-kind` / `--documentation-root`、`--documentation-write-authorization`。
+- 版本控制用 `--scm-provider`。规则用 `--rule-binding '<path>::<purpose>::<load-policy>'`、`--ignore-rule-candidate <path>`。
+- 技能用 `--skill-root-binding '<path>::<decision>[::<authority-path>]'`、`--skill-loading '<canonical-skill>::<load-policy>'`。
+  合并或移除旧加载策略时使用 `--reconcile-skill-loading`。
+- Provider 规则原文用 `--project-rules-file '<canonical-skill>::<path>'`。完整参数以生成器的 `--help` 为准。
 
 ## 迁移 1.x 项目
 

@@ -41,12 +41,18 @@
    - 先用当前请求和项目先例判断并列项。仍有实质差异需用户决定时，自动存档跳过；明确请求或验收要求的文档按 `tie_policy: ask-human` 只问该差异。
    - 选定后只读取该 Profile 的 `template`。正文覆盖 `required_topics`，可选结构按 `generation_policy` 和已有样式处理。局部更新时保留范围外的原文和结构。
    - 未绑定模板目录时按文档类型使用插件内 `canonical-change-archive-v1`、`canonical-system-guide-v1` 或 `canonical-roadmap-v1` 内置模板。
-2. `project-context` 使用最终 Spec、真实证据、Review 和现有 `CONTEXT.md` 复核当前任务候选，不使用模板目录。
+2. `project-context` 使用最终 Spec、真实证据、Review 和现有 `CONTEXT.md` 复核当前任务候选，按[项目上下文输入](assets/project-context.json)提交，不使用模板目录。
 3. `roadmap` 直接把[路线图文档输入](assets/roadmap.json)交给生成器校验并写入。章节语义和旧标题兼容沿用 [Roadmap 技能](../../skills/roadmap/SKILL.md)。
 4. 准备写入内容时，明确文档主题和使用方，保留项目要求的条件、约束与例外。正文说明项目当前状态，任务过程留在任务记录中。清除占位符和模板说明。局部更新遇到范围外的原文导致整篇校验失败时，保留原文并说明具体原因。
-5. 目标、内容和写入授权清楚时，直接运行 `python -B scripts/generate_project_document.py --project-root <root> --input-json <json> --write`。
+5. 目标、内容和写入授权清楚时，调用[文档生成器](scripts/generate_project_document.py)。以下脚本路径相对本流程文件目录。
+   `python -B scripts/generate_project_document.py --project-root <root> --input-json <json> --write`
    用户要求预览，或确需只读核对目标、冲突或影响时，去掉 `--write` 试跑。
    生成器在写入时仍校验目标、模板、授权和文件原有状态。
+   - `change-archive` 和 `system-guide` 的 JSON 共有字段是 `schema_version`（字符串 `"1"`）、`document_type`、`title`、`trigger`、
+     `persistent_product_delta`（布尔值）、`template_profile`（所选 Profile ID）和 `rendered_markdown`（完整正文）。
+   - 使用配置的文档目录时，另填相对该目录的 `output_path`，仅新建。
+   - 使用显式发布目标时，`trigger` 填 `human-request`，另填相对项目根的 `target_path`、`mode`、`expected_target_sha256` 和 `template_catalog_path`。
+     `create` 的 SHA-256 填 `null`，`update` 填原文件的 SHA-256。模板目录填项目相对路径，使用内置模板时填 `null`。
    - 显式发布文档目标沿用该请求的授权。自动存档在项目策略为 `required-at-closeout` 且 `bounded-closeout` 覆盖本次写入时，直接使用 `--write`。
    - 项目要求逐次授权，或更新已有项目上下文定义时，用 `--per-write-confirmed --write` 传递具体授权。原显式存档或 Roadmap 请求覆盖目标和改动时直接传入该参数；超出授权只核对缺项。
 6. 生成器按明确的 `mode` 写入显式发布文档目标和 Roadmap，Context 只更新受管区。新建只占用空缺路径。更新时由生成器保留并核对被替换的内容，系统不支持时停止更新。

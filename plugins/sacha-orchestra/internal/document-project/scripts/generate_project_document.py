@@ -23,7 +23,6 @@ _shared_spec.loader.exec_module(shared)
 
 
 INPUT_SCHEMA_VERSION = "1"
-DOCUMENT_TYPES = {"change-archive", "system-guide", "project-context", "roadmap"}
 TRIGGERS = {"human-request", "goal-closeout"}
 CANONICAL_CHANGE_ARCHIVE_PROFILE = "canonical-change-archive-v1"
 CANONICAL_CHANGE_ARCHIVE_TEMPLATE = (
@@ -506,7 +505,7 @@ def parse_document_input(value: Any) -> dict[str, Any]:
             raise DocumentError(
                 f"profile document input fields must be exactly {sorted(expected_profile_input)}"
             )
-        if value.get("document_type") not in {"change-archive", "system-guide"}:
+        if value.get("document_type") not in ("change-archive", "system-guide"):
             raise DocumentError("template profiles only support change-archive or system-guide")
         profile = value.get("template_profile")
         if not isinstance(profile, str) or TEMPLATE_PROFILE.fullmatch(profile) is None:
@@ -567,6 +566,8 @@ def parse_document_input(value: Any) -> dict[str, Any]:
     }
     if set(value) != expected:
         raise DocumentError(f"document input fields must be exactly {sorted(expected)}")
+    if value["document_type"] not in ("change-archive", "system-guide"):
+        raise DocumentError("canonical documents must be change-archive or system-guide")
     parsed = _parse_publication_fields(value)
     sections = value["sections"]
     if not isinstance(sections, dict) or set(sections) != {key for key, _ in SECTIONS}:
@@ -585,8 +586,6 @@ def _parse_publication_fields(
 ) -> dict[str, Any]:
     if value["schema_version"] != INPUT_SCHEMA_VERSION:
         raise DocumentError(f"document input schema_version must be {INPUT_SCHEMA_VERSION}")
-    if value["document_type"] not in DOCUMENT_TYPES:
-        raise DocumentError("document_type must be change-archive, system-guide or project-context")
     if value["trigger"] not in TRIGGERS:
         raise DocumentError("trigger must be human-request or goal-closeout")
     if not isinstance(value["persistent_product_delta"], bool):
@@ -718,21 +717,25 @@ def render_profile_document(
         raise DocumentError("rendered_markdown title must equal title")
     if next(_matches_outside_fences(text, re.compile(r"<!--|-->|生成说明")), None):
         raise DocumentError("rendered_markdown still contains template-author instructions")
-    placeholders = set(re.findall(r"\{[^{}\r\n]+\}", template["text"]))
-    unresolved = sorted(placeholder for placeholder in placeholders if placeholder in text)
-    if unresolved:
+    placeholder_pattern = re.compile(r"\{[^{}\r\n]+\}")
+    placeholders = {match[0] for match in _matches_outside_fences(template["text"], placeholder_pattern)}
+    if any(match[0] in placeholders for match in _matches_outside_fences(text, placeholder_pattern)):
         raise DocumentError("rendered_markdown still contains template placeholders")
     for index, match in enumerate(heading_matches):
         level = len(match["heading"])
         section_end = len(text)
+        body_start = match.end()
+        body_parts = []
         for following in heading_matches[index + 1:]:
             if len(following["heading"]) <= level:
                 section_end = following.start()
                 break
-        section_body = text[match.end():section_end]
+            body_parts.append(text[body_start:following.start()])
+            body_start = following.end()
+        body_parts.append(text[body_start:section_end])
+        section_body = "".join(body_parts)
         substantive = re.sub(r"(?m)^\s*(?:---+|\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?)\s*$", "", section_body)
-        substantive = re.sub(r"(?m)^#{1,6} [^\r\n]+$", "", substantive).strip()
-        if not substantive:
+        if not substantive.strip():
             raise DocumentError("rendered_markdown contains a heading without substantive content")
     data = text.encode("utf-8")
     if len(data) > MAX_DOCUMENT_BYTES:

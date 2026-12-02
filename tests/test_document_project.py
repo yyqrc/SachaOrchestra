@@ -1343,6 +1343,36 @@ class DocumentProjectTests(ProjectTestCase):
                         template,
                     ))
 
+    def test_profile_placeholders_are_checked_outside_fences_only(self) -> None:
+        document = {"document_type": "system-guide", "title": "渲染管线"}
+        prefix = "# 渲染管线\n\n## 用法\n\n"
+        for fence in ("```", "~~~"):
+            template = {"text": f"# {{待替换}}\n\n{fence}text\n{{模板代码示例}}\n{fence}\n"}
+            for text, error in (
+                (prefix + f"{fence}text\n{{待替换}}\n{fence}\n", None),
+                (prefix + "参数格式为 {模板代码示例}。\n", None),
+                (prefix + f"{fence}\n代码示例\n{fence}\n\n{{待替换}}\n", "template placeholders"),
+            ):
+                with self.subTest(fence=fence, text=text):
+                    submitted = {**document, "rendered_markdown": text}
+                    if error is None:
+                        self.assertEqual(text.encode("utf-8"), document_generator.render_profile_document(submitted, template))
+                    else:
+                        with self.assertRaisesRegex(document_generator.DocumentError, error):
+                            document_generator.render_profile_document(submitted, template)
+
+    def test_profile_fenced_comments_count_as_content_but_empty_subheadings_fail(self) -> None:
+        template = {"text": "# {系统名称}"}
+        prefix = "# 渲染管线\n\n## 机制\n\n"
+        for document_type in ("change-archive", "system-guide"):
+            with self.subTest(document_type=document_type):
+                text = prefix + "```sh\n# 注释\n# 另一行注释\n```\n"
+                document = {"document_type": document_type, "title": "渲染管线", "rendered_markdown": text}
+                self.assertEqual(text.encode("utf-8"), document_generator.render_profile_document(document, template))
+                for empty_child in (prefix + "### 子章节\n", text + "\n### 子章节\n\n---\n"):
+                    with self.assertRaisesRegex(document_generator.DocumentError, "heading without substantive content"):
+                        document_generator.render_profile_document({**document, "rendered_markdown": empty_child}, template)
+
     def test_profile_code_fence_does_not_hide_private_references_or_later_instructions(self) -> None:
         template = {"text": "# {系统名称}"}
         prefix = "# 渲染管线\n\n## 机制\n\n"

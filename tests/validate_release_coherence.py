@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +17,11 @@ PLUGIN = ROOT / "plugins" / "sacha-orchestra"
 MANIFEST = PLUGIN / ".codex-plugin" / "plugin.json"
 AGENT_PLUGIN_MANIFEST = PLUGIN / "plugin.json"
 MARKETPLACE = ROOT / ".agents" / "plugins" / "marketplace.json"
+SKILLS = PLUGIN / "skills"
+PUBLIC_SKILLS = (
+    "crazy", "cure", "executor", "explore", "mirror", "planner", "reviewer",
+    "roadmap", "sacha-feedback", "setup-agents", "setup-project", "talking", "using-sacha",
+)
 
 SETUP_PROJECT_SCRIPT = (
     PLUGIN / "skills" / "setup-project" / "scripts" / "generate_project_integration.py"
@@ -24,11 +29,13 @@ SETUP_PROJECT_SCRIPT = (
 SETUP_AGENTS_SCRIPT = (
     PLUGIN / "skills" / "setup-agents" / "scripts" / "setup_agents.py"
 )
+SETUP_AGENT_ASSETS = SETUP_AGENTS_SCRIPT.parents[1] / "assets"
 INTERNAL = PLUGIN / "internal"
 DOCUMENTATION_ROOT = INTERNAL / "document-project"
 DOCUMENTATION_SCRIPT = DOCUMENTATION_ROOT / "scripts" / "generate_project_document.py"
 
 REQUIRED_ENTRYPOINTS = (
+    PLUGIN / "README.md",
     PLUGIN / "core" / "invariants.md",
     PLUGIN / "core" / "interaction.md",
     SETUP_PROJECT_SCRIPT,
@@ -36,7 +43,13 @@ REQUIRED_ENTRYPOINTS = (
     SETUP_PROJECT_SCRIPT.with_name("integration_discovery.py"),
     SETUP_PROJECT_SCRIPT.with_name("skill_assessment.py"),
     SETUP_PROJECT_SCRIPT.with_name("agents_block.py"),
+    SETUP_PROJECT_SCRIPT.parents[1] / "references" / "project-skill-evidence.md",
     SETUP_AGENTS_SCRIPT,
+    SETUP_AGENT_ASSETS / "sacha-executor.toml",
+    SETUP_AGENT_ASSETS / "sacha-researcher.toml",
+    SETUP_AGENT_ASSETS / "sacha-reviewer.toml",
+    SETUP_AGENT_ASSETS / "agy" / "sacha-explorer" / "agent.md",
+    SETUP_AGENT_ASSETS / "agy" / "sacha-reviewer" / "agent.md",
     DOCUMENTATION_SCRIPT,
     PLUGIN / "adapters" / "codex" / "scripts" / "agy_acp.py",
     PLUGIN / "scripts" / "acp_common.py",
@@ -51,13 +64,27 @@ REQUIRED_ENTRYPOINTS = (
     INTERNAL / "closeout" / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "assets" / "change-archive.md",
+    DOCUMENTATION_ROOT / "assets" / "project-context.json",
     DOCUMENTATION_ROOT / "assets" / "roadmap.json",
     DOCUMENTATION_ROOT / "assets" / "roadmap.md",
     DOCUMENTATION_ROOT / "assets" / "system-guide.md",
     PLUGIN / "adapters" / "codex" / "runtime-adapter.md",
     PLUGIN / "adapters" / "antigravity" / "runtime-adapter.md",
     PLUGIN / "adapters" / "external-agents.md",
+    *(SKILLS / name / entrypoint for name in PUBLIC_SKILLS
+      for entrypoint in ("SKILL.md", "agents/openai.yaml")),
 )
+
+
+def valid_codex_skills_directory(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip() or Path(value).anchor or PureWindowsPath(value).anchor:
+        return False
+    try:
+        directory = (PLUGIN / value).resolve(strict=True)
+        return directory == PLUGIN.resolve() / SKILLS.name and directory.is_dir()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
 
 def load_json(path: Path) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
@@ -100,6 +127,10 @@ def main() -> int:
     check(
         isinstance(manifest, dict) and manifest.get("name") == "sacha-orchestra",
         "Codex manifest identity is invalid",
+    )
+    check(
+        isinstance(manifest, dict) and valid_codex_skills_directory(manifest.get("skills")),
+        "Codex manifest skills must point to the existing skills directory inside the plugin",
     )
     check(
         isinstance(agent_plugin_manifest, dict)

@@ -75,17 +75,18 @@ class ReleaseScriptTests(unittest.TestCase):
             (right / "extra.txt").write_text("extra", encoding="utf-8")
             self.assertNotEqual(release.tree_hashes(left), release.tree_hashes(right))
 
-    def test_windows_codex_cli_prefers_executable_wrapper(self) -> None:
-        paths = {
-            "codex.cmd": r"C:\Tools\codex.cmd",
-            "codex.exe": r"C:\Tools\codex.exe",
-        }
-        lookup = mock.Mock(return_value=paths["codex.cmd"])
-        with mock.patch.object(release.sys, "platform", "win32"), mock.patch.dict(
-            release.sys.modules, {"acp_common": mock.Mock(find_program=lookup)}
-        ):
-            self.assertEqual(release.codex_cli(), paths["codex.cmd"])
-            lookup.assert_called_once_with("codex.cmd", "codex.exe")
+    def test_windows_codex_cli_prefers_exe_and_falls_back_to_cmd(self) -> None:
+        for exe_available in (True, False):
+            with self.subTest(exe_available=exe_available):
+                paths = {"codex.cmd": r"C:\Tools\codex.cmd"}
+                if exe_available:
+                    paths["codex.exe"] = r"C:\Tools\codex.exe"
+                lookup = mock.Mock(side_effect=lambda *names: next(paths[name] for name in names if name in paths))
+                with mock.patch.object(release.sys, "platform", "win32"), mock.patch.dict(
+                    release.sys.modules, {"acp_common": mock.Mock(find_program=lookup)}
+                ):
+                    self.assertEqual(release.codex_cli(), paths["codex.exe" if exe_available else "codex.cmd"])
+                    lookup.assert_called_once_with("codex.exe", "codex.cmd")
 
     def test_codex_cli_missing_is_reported(self) -> None:
         with mock.patch.dict(release.sys.modules, {"acp_common": mock.Mock(find_program=lambda *names: None)}), self.assertRaises(
@@ -194,14 +195,105 @@ class ReleaseScriptTests(unittest.TestCase):
 
     def test_deleted_skill_metadata_does_not_validate_absent_root(self) -> None:
         path = "plugins/sacha-orchestra/skills/clarify/SKILL.md"
+        icon = "plugins/sacha-orchestra/skills/clarify/assets/icon.svg"
         before = "---\nname: clarify\ndescription: old\n---\nbody\n"
         commands = release.validation_commands(
             "0.1.0",
-            [path],
-            deltas={path: (before, None)},
-            deleted_paths={path},
+            [path, icon],
+            deltas={path: (before, None), icon: ("<svg/>", None)},
+            deleted_paths={path, icon},
         )
         self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
+
+    def test_deleted_skill_asset_skips_roots_without_a_remaining_skill(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            skill = ".agents/skills/example"
+            entrypoint = f"{skill}/SKILL.md"
+            icon = f"{skill}/assets/icon.svg"
+            (root / skill).mkdir(parents=True)
+            for staged, deltas in (
+                ([icon], {icon: ("<svg/>", None)}),
+                ([icon, entrypoint], {icon: ("<svg/>", None), entrypoint: (None, None)}),
+            ):
+                with self.subTest(staged=staged):
+                    if entrypoint in deltas:
+                        (root / entrypoint).write_bytes(b"\xff")
+                    commands = release.validation_commands(
+                        "0.1.0", staged, root=root, deltas=deltas, deleted_paths={icon}
+                    )
+                    self.assertEqual(validation_scripts(commands), ["tests/validate_release_coherence.py"])
+
+    def test_prepare_checks_deleted_and_moved_skill_icons_in_the_index(self) -> None:
+        cases = (
+            ("delete", "plugins/sacha-orchestra/skills/example", "图标.svg"),
+            ("delete", ".agents/skills/example", "icon.png"),
+            ("rename_inside", "plugins/sacha-orchestra/skills/example", "icon.svg"),
+            ("rename_outside", ".agents/skills/example", "icon.png"),
+            ("modify", "plugins/sacha-orchestra/skills/example", "icon.png"),
+            ("add", "plugins/sacha-orchestra/skills/example", "icon.png"),
+        )
+        for action, skill, filename in cases:
+            with self.subTest(action=action, skill=skill, filename=filename), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                self.git(root, "init", "-b", "main")
+                self.git(root, "config", "user.name", "Release Test")
+                self.git(root, "config", "user.email", "release-test@example.invalid")
+                self.git(root, "config", "diff.renames", "true")
+                (root / "scripts").mkdir()
+                shutil.copyfile(SCRIPT.with_name("validate_skill.py"), root / "scripts" / "validate_skill.py")
+                (root / "tests").mkdir()
+                (root / "tests/validate_release_coherence.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+                (root / skill / "agents").mkdir(parents=True)
+                (root / skill / "assets").mkdir()
+                (root / skill / "SKILL.md").write_text(
+                    "---\nname: example\ndescription: Example\n---\n# Instructions\n", encoding="utf-8"
+                )
+                (root / skill / "agents/openai.yaml").write_text(
+                    "interface:\n  display_name: Example\n  short_description: A useful skill\n"
+                    f"  icon_small: assets/{filename}\n", encoding="utf-8"
+                )
+                old_path = f"{skill}/assets/{filename}"
+                icon_data = b"\x89PNG\r\n\x1a\n\xff" if filename.endswith(".png") else b"<svg/>"
+                (root / old_path).write_bytes(icon_data)
+                self.git(root, "add", ".")
+                self.git(root, "commit", "-m", "base")
+
+                candidate = old_path
+                if action == "delete":
+                    (root / old_path).unlink()
+                elif action == "rename_inside":
+                    candidate = f"{skill}/assets/renamed-{filename}"
+                    self.git(root, "mv", "--", old_path, candidate)
+                elif action == "rename_outside":
+                    candidate = f"exported-{filename}"
+                    (root / old_path).rename(root / candidate)
+                elif action == "modify":
+                    (root / old_path).write_bytes(icon_data + b"\xff")
+                else:
+                    candidate = f"{skill}/assets/new-{filename}"
+                    (root / candidate).write_bytes(icon_data)
+                self.git(root, "add", "-A")
+                names = self.git(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0")
+                self.assertEqual(names, [candidate, ""])
+
+                removed = action not in {"modify", "add"}
+                with mock.patch.object(release, "ROOT", root):
+                    self.assertEqual(release.staged_deleted_paths(), {old_path} if removed else set())
+                    if filename.endswith(".png"):
+                        self.assertIsNone(release.staged_text(candidate, ""))
+                    if removed:
+                        with self.assertRaises(release.ReleaseError) as error:
+                            release.prepare("0.1.0", [candidate])
+                        self.assertIn("scripts/validate_skill.py", str(error.exception))
+                        self.assertIn("interface.icon_small must point to an existing file", str(error.exception))
+                    else:
+                        output = io.StringIO()
+                        with redirect_stdout(output):
+                            release.prepare("0.1.0", [candidate])
+                        validations = json.loads(output.getvalue())["validation"]
+                        self.assertEqual([item["command"][2] for item in validations], ["tests/validate_release_coherence.py"])
+                self.assertFalse((root / ".temp").exists())
 
     def test_release_skill_validation_accepts_antigravity_switch_and_rejects_bad_metadata(self) -> None:
         relative = Path("plugins/sacha-orchestra/skills/sacha-test/SKILL.md")
@@ -287,6 +379,47 @@ class ReleaseScriptTests(unittest.TestCase):
                     if error is not None:
                         self.assertIn(error, result.stdout)
 
+    def test_skill_validator_checks_optional_icon_paths(self) -> None:
+        interface = "interface:\n  display_name: Example\n  short_description: A useful skill\n"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            skill = root / "example"
+            (skill / "agents").mkdir(parents=True)
+            (skill / "assets").mkdir()
+            (skill / "SKILL.md").write_text("---\nname: example\ndescription: Example\n---\n# Instructions\n",
+                                            encoding="utf-8")
+            metadata = skill / "agents/openai.yaml"
+            icon = skill / "assets/icon.svg"
+            icon.write_text("<svg/>", encoding="utf-8")
+            (root / "outside.svg").write_text("<svg/>", encoding="utf-8")
+
+            def validate(icons: str) -> subprocess.CompletedProcess[str]:
+                metadata.write_text(interface + icons, encoding="utf-8")
+                return subprocess.run(
+                    [release.current_python(), "-B", str(SCRIPT.with_name("validate_skill.py")), str(skill)],
+                    capture_output=True, encoding="utf-8", check=False,
+                )
+
+            result = validate('  icon_small: "./assets/icon.svg"\n  icon_large: "assets/icon.svg"\n')
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            cases = (
+                ("assets/missing.svg", "existing file"),
+                ("assets", "existing file"),
+                (str(icon), "relative path"),
+                (r"C:\assets\icon.svg", "relative path"),
+                ("../outside.svg", "inside the skill directory"),
+                (".", "inside the skill directory"),
+                ("  ", "non-empty string"),
+                (42, "non-empty string"),
+            )
+            for key in ("icon_small", "icon_large"):
+                for value, error in cases:
+                    with self.subTest(key=key, value=value):
+                        result = validate(f"  {key}: {json.dumps(value)}\n")
+                        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                        self.assertIn(f"interface.{key}", result.stdout)
+                        self.assertIn(error, result.stdout)
+
     def test_deployment_metadata_change_only_runs_release_coherence(self) -> None:
         for path in (
             "plugins/sacha-orchestra/plugin.json",
@@ -332,8 +465,12 @@ class ReleaseScriptTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             for manifest in manifests:
                 original = manifest.read_text(encoding="utf-8")
-                for field, value in (("version", "999.0.0"), ("name", "wrong-plugin"),
-                                     ("hooks", {})):
+                fields = [("version", "999.0.0"), ("name", "wrong-plugin"), ("hooks", {})]
+                if manifest == manifests[1]:
+                    fields.extend(("skills", value) for value in (
+                        None, "./missing-skills/", "./README.md", "./core/", "../../tests", str(plugin / "skills"),
+                    ))
+                for field, value in fields:
                     with self.subTest(manifest=manifest.relative_to(root), field=field):
                         data = json.loads(original)
                         data[field] = value
@@ -342,6 +479,8 @@ class ReleaseScriptTests(unittest.TestCase):
                             result = validate()
                             self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                             self.assertIn("release_coherence_status=fail", result.stdout)
+                            if field == "skills":
+                                self.assertIn("Codex manifest skills must point to", result.stdout)
                         finally:
                             manifest.write_text(original, encoding="utf-8")
             for path in (
@@ -372,23 +511,39 @@ class ReleaseScriptTests(unittest.TestCase):
                         self.assertIn(f"Python entrypoint syntax is invalid: {script.name}", result.stdout)
                 finally:
                     script.write_bytes(original)
-            for path in ("antigravity/runtime-adapter.md", "external-agents.md"):
-                adapter = plugin / "adapters" / path
+            skill_roots = sorted(path for path in (plugin / "skills").iterdir() if (path / "SKILL.md").is_file())
+            self.assertEqual(13, len(skill_roots))
+            assets = (
+                "README.md",
+                "adapters/antigravity/runtime-adapter.md",
+                "adapters/external-agents.md",
+                "internal/document-project/assets/project-context.json",
+                "skills/setup-project/references/project-skill-evidence.md",
+                "skills/setup-agents/assets/sacha-executor.toml",
+                "skills/setup-agents/assets/sacha-researcher.toml",
+                "skills/setup-agents/assets/sacha-reviewer.toml",
+                "skills/setup-agents/assets/agy/sacha-explorer/agent.md",
+                "skills/setup-agents/assets/agy/sacha-reviewer/agent.md",
+            )
+            required = [plugin / path for path in assets]
+            required.extend(skill / name for skill in skill_roots for name in ("SKILL.md", "agents/openai.yaml"))
+            for entry in required:
+                path = entry.relative_to(plugin).as_posix()
                 with self.subTest(path=path, defect="missing"):
-                    original = adapter.read_bytes()
+                    original = entry.read_bytes()
                     try:
-                        adapter.unlink()
+                        entry.unlink()
                         result = validate()
                         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                         self.assertIn("Required production entrypoint is missing", result.stdout)
                         self.assertIn(path, result.stdout.replace("\\", "/"))
                     finally:
-                        adapter.write_bytes(original)
+                        entry.write_bytes(original)
 
     def test_unmapped_production_script_is_rejected(self) -> None:
-        path = "scripts/new_producer.py"
-        with self.assertRaises(release.ReleaseError):
-            release.validation_commands("0.1.0", [path], deltas={path: (None, "print('x')\n")})
+        for path in ("scripts/new_producer.py", "scripts/new_producer.cjs"):
+            with self.subTest(path=path), self.assertRaises(release.ReleaseError):
+                release.validation_commands("0.1.0", [path], deltas={path: (None, "new script\n")})
 
     def test_production_schema_selects_its_direct_test(self) -> None:
         paths = [
@@ -542,7 +697,7 @@ class ReleaseScriptTests(unittest.TestCase):
             self.git(root, "add", "-u")
             with mock.patch.object(release, "ROOT", root):
                 staged = release.require_staged_candidate([deleted_producer, direct_test])
-                deleted = release.staged_deleted_paths(staged)
+                deleted = release.staged_deleted_paths()
                 deltas = release.staged_deltas(staged)
                 commands = release.validation_commands(
                     "0.1.0", staged, root=root, deltas=deltas, deleted_paths=deleted
