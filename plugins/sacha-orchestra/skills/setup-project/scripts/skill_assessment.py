@@ -21,9 +21,6 @@ SKILL_LOAD_POLICY_ORDER = (
     "risk-matched",
 )
 SKILL_LOAD_POLICIES = set(SKILL_LOAD_POLICY_ORDER)
-LEGACY_SKILL_LOAD_POLICY_ALIASES = {
-    "after-write-authorization": "change-authorized",
-}
 PROJECT_SKILL_ADMISSIONS = {"schedulable", "support_only", "unavailable"}
 PROJECT_SKILL_SIDE_EFFECTS = {
     "read_only",
@@ -43,14 +40,12 @@ def _normalize_skill_identity(value: str) -> str:
     return normalized
 
 
-def _normalize_skill_load_policy(value: str, *, allow_legacy: bool = False) -> str:
+def _normalize_skill_load_policy(value: str) -> str:
     policy = value.strip()
     if policy != value or policy != policy.casefold():
         raise SetupError(
             "Skill load policy must already be canonical lowercase without surrounding whitespace"
         )
-    if allow_legacy:
-        policy = LEGACY_SKILL_LOAD_POLICY_ALIASES.get(policy, policy)
     if policy not in SKILL_LOAD_POLICIES:
         raise SetupError(
             "Skill load policy must be on-demand, change-authorized, review-only or risk-matched"
@@ -274,7 +269,6 @@ def _reconcile_skill_loadings(
     *,
     reconcile: bool,
     unavailable_skills: tuple[str, ...],
-    dirty_entries: tuple[str, ...],
 ) -> tuple[tuple[dict[str, str], ...], dict[str, list[dict[str, object]]], bool]:
     existing_map: dict[str, dict[str, str]] = {}
     invalid_existing: list[dict[str, object]] = []
@@ -282,10 +276,7 @@ def _reconcile_skill_loadings(
     for item in existing:
         try:
             skill = _normalize_skill_identity(str(item["skill"]))
-            policy = _normalize_skill_load_policy(
-                str(item.get("load_policy", "on-demand")),
-                allow_legacy="legacy_id" in item,
-            )
+            policy = _normalize_skill_load_policy(str(item.get("load_policy", "on-demand")))
             normalized = {"skill": skill, "load_policy": policy}
             if (
                 skill in existing_map
@@ -294,17 +285,13 @@ def _reconcile_skill_loadings(
             ):
                 invalid_existing.append({
                     "entry": skill,
-                    "reason": "legacy Skill has multiple load policies; explicit reconciliation is required",
+                    "reason": "managed Skill has multiple load policies; explicit reconciliation is required",
                 })
                 invalid_existing_skills.add(skill)
             else:
                 existing_map[skill] = normalized
         except (KeyError, SetupError) as exc:
             invalid_existing.append({"entry": repr(item), "reason": str(exc)})
-    invalid_existing.extend({
-        "entry": item,
-        "reason": "unparsed managed Skill loading",
-    } for item in dirty_entries)
 
     requested_map = {item["skill"]: dict(item) for item in requested}
     if reconcile:

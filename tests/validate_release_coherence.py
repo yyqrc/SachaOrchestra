@@ -59,7 +59,6 @@ REQUIRED_ENTRYPOINTS = (
     SETUP_PROJECT_SCRIPT.with_name("resolve_provider_queries.py"),
     PLUGIN / "scripts" / "template_catalog.py",
     PLUGIN / "scripts" / "project_integration.py",
-    PLUGIN / "scripts" / "project_integration_legacy.py",
     INTERNAL / "manager" / "WORKFLOW.md",
     INTERNAL / "closeout" / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "WORKFLOW.md",

@@ -87,16 +87,6 @@ CONTEXT_FIELDS = (
     ("evidence", "依据"),
     ("consumers", "任务外消费者"),
 )
-SECTIONS = (
-    ("conclusion", "结论"),
-    ("quick_start", "如何使用 / 最短路径"),
-    ("behavior_and_impact", "行为与影响"),
-    ("problem_and_cause", "问题与原因"),
-    ("solution_and_tradeoffs", "方案与取舍"),
-    ("implementation", "实现说明"),
-    ("validation_and_limits", "验证与限制"),
-    ("ai_handoff", "AI 接力附录"),
-)
 INTERNAL_REFERENCES = (
     re.compile(r"(?<![A-Za-z0-9_.-])\.codex(?:[\\/]|$)", re.IGNORECASE),
     re.compile(r"(?<![A-Za-z0-9_.-])(?:execution-report|review)\.md\b", re.IGNORECASE),
@@ -174,24 +164,6 @@ def _resolve_roadmap_root(project_root: Path, documentation: dict[str, Any]) -> 
     label = "Roadmap root"
     root = _resolve_bound_path(project_root, str(storage.get("root")), storage.get("root_kind"), label)
     return _require_directory(root, label)
-
-
-def _legacy_structured_template(document_type: str) -> dict[str, Any]:
-    body = "# {{title}}\n\n" + "\n\n".join(
-        f"## {heading}\n\n{{{{{key}}}}}" for key, heading in SECTIONS
-    ) + "\n"
-    data = body.encode("utf-8")
-    return {
-        "source": "legacy-structured-default",
-        "profile": f"legacy-{document_type}-v1",
-        "version": "1",
-        "path_kind": "generated",
-        "path": "none",
-        "sha256": sha256_bytes(data),
-        "body": body,
-        "fields": tuple(key for key, _ in SECTIONS),
-        "headings": tuple(heading for _, heading in SECTIONS),
-    }
 
 
 def _resolve_bundled_profile_template(document_type: str, profile: str) -> dict[str, Any]:
@@ -480,105 +452,83 @@ def parse_document_input(value: Any) -> dict[str, Any]:
         return _parse_roadmap_input(value)
     if value.get("document_type") == "project-context":
         return _parse_context_input(value)
-    if "template_profile" in value or "rendered_markdown" in value:
-        profile_input = {
-            "schema_version",
-            "document_type",
-            "title",
-            "trigger",
-            "persistent_product_delta",
-            "template_profile",
-            "rendered_markdown",
-        }
-        explicit_target = "target_path" in value
-        expected_profile_input = profile_input | (
-            {
-                "target_path",
-                "mode",
-                "expected_target_sha256",
-                "template_catalog_path",
-            }
-            if explicit_target
-            else {"output_path"}
-        )
-        if set(value) != expected_profile_input:
-            raise DocumentError(
-                f"profile document input fields must be exactly {sorted(expected_profile_input)}"
-            )
-        if value.get("document_type") not in ("change-archive", "system-guide"):
-            raise DocumentError("template profiles only support change-archive or system-guide")
-        profile = value.get("template_profile")
-        if not isinstance(profile, str) or TEMPLATE_PROFILE.fullmatch(profile) is None:
-            raise DocumentError("template_profile is invalid")
-        rendered = value.get("rendered_markdown")
-        if not isinstance(rendered, str) or not rendered.strip():
-            raise DocumentError("rendered_markdown must not be empty")
-        if len(rendered) > MAX_DOCUMENT_CHARS:
-            raise DocumentError(f"document content exceeds {MAX_DOCUMENT_CHARS} characters")
-        target = None
-        if explicit_target:
-            if value.get("trigger") != "human-request":
-                raise DocumentError("explicit target requires a Human request")
-            target = _normalized_relative_path(value["target_path"], "target_path")
-            if target.suffix.casefold() != ".md":
-                raise DocumentError("target_path must end in .md")
-            mode = value.get("mode")
-            if mode not in {"create", "update"}:
-                raise DocumentError("explicit target mode must be create or update")
-            expected_hash = value.get("expected_target_sha256")
-            if expected_hash is not None and (
-                not isinstance(expected_hash, str)
-                or re.fullmatch(r"[0-9A-Fa-f]{64}", expected_hash) is None
-            ):
-                raise DocumentError(
-                    "explicit target expected_target_sha256 must be null or a 64-character SHA-256"
-                )
-            if mode == "create" and expected_hash is not None:
-                raise DocumentError("explicit target create must not provide expected_target_sha256")
-            if mode == "update" and expected_hash is None:
-                raise DocumentError("explicit target update requires expected_target_sha256")
-            catalog = value.get("template_catalog_path")
-            if catalog is not None:
-                catalog = _normalized_relative_path(
-                    catalog,
-                    "template_catalog_path",
-                ).as_posix()
-        parsed = _parse_publication_fields(value, target=target)
-        if explicit_target:
-            parsed.update(
-                mode=mode,
-                expected_target_sha256=(
-                    None if expected_hash is None else expected_hash.upper()
-                ),
-                template_catalog_path=catalog,
-            )
-        parsed["template_profile"] = profile
-        parsed["rendered_markdown"] = rendered.strip() + "\n"
-        return parsed
-    expected = {
+    if "sections" in value:
+        raise DocumentError("document input no longer accepts sections. Use template_profile and rendered_markdown")
+
+    profile_input = {
         "schema_version",
         "document_type",
         "title",
         "trigger",
         "persistent_product_delta",
-        "output_path",
-        "sections",
+        "template_profile",
+        "rendered_markdown",
     }
-    if set(value) != expected:
-        raise DocumentError(f"document input fields must be exactly {sorted(expected)}")
+    explicit_target = "target_path" in value
+    expected_profile_input = profile_input | (
+        {
+            "target_path",
+            "mode",
+            "expected_target_sha256",
+            "template_catalog_path",
+        }
+        if explicit_target
+        else {"output_path"}
+    )
+    if set(value) != expected_profile_input:
+        raise DocumentError(
+            f"profile document input fields must be exactly {sorted(expected_profile_input)}"
+        )
     if value["document_type"] not in ("change-archive", "system-guide"):
-        raise DocumentError("canonical documents must be change-archive or system-guide")
-    parsed = _parse_publication_fields(value)
-    sections = value["sections"]
-    if not isinstance(sections, dict) or set(sections) != {key for key, _ in SECTIONS}:
-        raise DocumentError("canonical document sections must contain the canonical semantic fields")
-    parsed_sections = {
-        key: _public_text(sections[key], f"sections.{key}") for key, _ in SECTIONS
-    }
-    total = len(parsed["title"]) + sum(len(item) for item in parsed_sections.values())
-    if total > MAX_DOCUMENT_CHARS:
+        raise DocumentError("template profiles only support change-archive or system-guide")
+    profile = value["template_profile"]
+    if not isinstance(profile, str) or TEMPLATE_PROFILE.fullmatch(profile) is None:
+        raise DocumentError("template_profile is invalid")
+    rendered = value["rendered_markdown"]
+    if not isinstance(rendered, str) or not rendered.strip():
+        raise DocumentError("rendered_markdown must not be empty")
+    if len(rendered) > MAX_DOCUMENT_CHARS:
         raise DocumentError(f"document content exceeds {MAX_DOCUMENT_CHARS} characters")
-    return {**parsed, "sections": parsed_sections}
+    target = None
+    if explicit_target:
+        if value["trigger"] != "human-request":
+            raise DocumentError("explicit target requires a Human request")
+        target = _normalized_relative_path(value["target_path"], "target_path")
+        if target.suffix.casefold() != ".md":
+            raise DocumentError("target_path must end in .md")
+        mode = value["mode"]
+        if mode not in {"create", "update"}:
+            raise DocumentError("explicit target mode must be create or update")
+        expected_hash = value["expected_target_sha256"]
+        if expected_hash is not None and (
+            not isinstance(expected_hash, str)
+            or re.fullmatch(r"[0-9A-Fa-f]{64}", expected_hash) is None
+        ):
+            raise DocumentError(
+                "explicit target expected_target_sha256 must be null or a 64-character SHA-256"
+            )
+        if mode == "create" and expected_hash is not None:
+            raise DocumentError("explicit target create must not provide expected_target_sha256")
+        if mode == "update" and expected_hash is None:
+            raise DocumentError("explicit target update requires expected_target_sha256")
+        catalog = value["template_catalog_path"]
+        if catalog is not None:
+            catalog = _normalized_relative_path(
+                catalog,
+                "template_catalog_path",
+            ).as_posix()
+    parsed = _parse_publication_fields(value, target=target)
+    if explicit_target:
+        parsed.update(
+            mode=mode,
+            expected_target_sha256=(
+                None if expected_hash is None else expected_hash.upper()
+            ),
+            template_catalog_path=catalog,
+        )
+    parsed["template_profile"] = profile
+    parsed["rendered_markdown"] = rendered.strip() + "\n"
+    return parsed
 
 
 def _parse_publication_fields(
@@ -644,29 +594,6 @@ def _authorize(
     bounded_closeout = authorization == "bounded-closeout" and trigger == "goal-closeout"
     if write and not bounded_closeout and not per_write_confirmed:
         raise DocumentError("this document requires explicit per-write confirmation")
-
-
-def render_document(
-    document: dict[str, Any],
-    *,
-    document_template: dict[str, Any] | None = None,
-) -> bytes:
-    if document["document_type"] in {"change-archive", "system-guide"}:
-        if document_template is None:
-            raise DocumentError(f"{document['document_type']} rendering requires a resolved template")
-        required_fields = set(document_template["fields"])
-        if set(document["sections"]) != required_fields:
-            raise DocumentError(
-                f"{document['document_type']} input fields do not match the resolved template contract"
-            )
-        text = str(document_template["body"])
-        replacements = {"title": document["title"], **document["sections"]}
-        for key, value in replacements.items():
-            text = text.replace(f"{{{{{key}}}}}", value)
-        if "{{" in text or "}}" in text:
-            raise DocumentError(f"{document['document_type']} template contains unresolved placeholders")
-        return text.encode("utf-8")
-    raise DocumentError("unsupported publication document type")
 
 
 def _matches_outside_fences(text: str, pattern: re.Pattern[str]) -> Iterator[re.Match[str]]:
@@ -805,45 +732,6 @@ def parse_roadmap_document(
         "title": title,
         "sections": supplied_headings,
     }
-
-
-def parse_generated_document(
-    data: bytes,
-    *,
-    expected_headings: tuple[str, ...] | None = None,
-) -> dict[str, Any]:
-    if len(data) > MAX_DOCUMENT_BYTES:
-        raise DocumentError(f"generated document exceeds {MAX_DOCUMENT_BYTES} bytes")
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise DocumentError("generated document must be UTF-8") from exc
-    title_match = re.match(r"\A# ([^\r\n]+)\r?\n", text)
-    if title_match is None or len(re.findall(r"(?m)^# ", text)) != 1:
-        raise DocumentError("generated document must have exactly one title")
-    headings = re.findall(r"(?m)^## ([^\r\n]+)\r?$", text)
-    required_headings = (
-        tuple(heading for _, heading in SECTIONS)
-        if expected_headings is None
-        else expected_headings
-    )
-    if tuple(headings) != required_headings:
-        raise DocumentError("generated document headings are missing, duplicated or out of order")
-    sections: dict[str, str] = {}
-    section_pairs = (
-        SECTIONS
-        if expected_headings is None
-        else tuple((heading, heading) for heading in expected_headings)
-    )
-    for key, heading in section_pairs:
-        match = re.search(
-            rf"(?ms)^## {re.escape(heading)}\s*\r?\n(.*?)(?=^## |\Z)",
-            text,
-        )
-        if match is None:
-            raise DocumentError(f"generated document section is missing: {heading}")
-        sections[key] = _public_text(match.group(1), f"generated.{key}")
-    return {"title": title_match.group(1), "sections": sections}
 
 
 def _render_context_entry(entry: dict[str, str]) -> str:
@@ -1112,12 +1000,9 @@ def _check_config_unchanged(project: Path, expected_hash: str | None) -> None:
 
 
 def _publication_template(project: Path, documentation: dict[str, Any], document: dict[str, Any]):
-    document_type = document["document_type"]
-    if "template_profile" in document:
-        return _resolve_profile_template(
-            project, documentation, document_type=document_type, profile=document["template_profile"],
-        )
-    return _legacy_structured_template(document_type)
+    return _resolve_profile_template(
+        project, documentation, document_type=document["document_type"], profile=document["template_profile"],
+    )
 
 
 def _check_template_unchanged(
@@ -1165,7 +1050,7 @@ def generate_project_document(
             try:
                 config_bytes = path.read_bytes()
             except FileNotFoundError:
-                raise DocumentError("Missing .sacha/project.json. Run setup-project or migrate the legacy integration.") from None
+                raise DocumentError("Missing .sacha/project.json. Run setup-project.") from None
             project_config_hash = sha256_bytes(config_bytes)
             documentation = parse_project_config(config_bytes)
         if document["document_type"] == "roadmap":
@@ -1288,25 +1173,12 @@ def generate_project_document(
             target = _target_path(root, document["output_path"])
             original = None
         document_template = _publication_template(project, documentation, document)
-        if "template_profile" in document:
-            generated = render_profile_document(document, document_template)
-            parsed_title = document["title"]
-            parsed_sections = [
-                re.sub(r"[ \t]+#+[ \t]*\Z", "", match["rest"]).strip(" \t")
-                for match in _roadmap_heading_matches(generated.decode("utf-8"))
-                if match["heading"] == "##"
-            ]
-        else:
-            generated = render_document(
-                document,
-                document_template=document_template,
-            )
-            parsed = parse_generated_document(
-                generated,
-                expected_headings=document_template["headings"],
-            )
-            parsed_title = parsed["title"]
-            parsed_sections = list(parsed["sections"])
+        generated = render_profile_document(document, document_template)
+        parsed_sections = [
+            re.sub(r"[ \t]+#+[ \t]*\Z", "", match["rest"]).strip(" \t")
+            for match in _roadmap_heading_matches(generated.decode("utf-8"))
+            if match["heading"] == "##"
+        ]
         if explicit_target:
             generated = _match_publication_format(generated, original)
         generated_hash = sha256_bytes(generated)
@@ -1316,7 +1188,7 @@ def generate_project_document(
             document_type=document["document_type"],
             target=str(target),
             sha256=generated_hash,
-            parsed={"title": parsed_title, "sections": parsed_sections},
+            parsed={"title": document["title"], "sections": parsed_sections},
             template=_template_result(document_template),
         )
         if explicit_target:
@@ -1371,11 +1243,8 @@ def generate_project_document(
                     pass
 
         def validate_publication(written: bytes) -> None:
-            if "template_profile" in document:
-                if written != render_profile_document(document, document_template):
-                    raise DocumentError("post-write profile document validation failed")
-            else:
-                parse_generated_document(written, expected_headings=document_template["headings"])
+            if written != render_profile_document(document, document_template):
+                raise DocumentError("post-write profile document validation failed")
 
         return _finish_write(
             result, target, None, generated,

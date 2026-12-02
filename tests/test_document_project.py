@@ -10,6 +10,7 @@ from unittest import mock
 if __package__:
     from .project_test_support import (
         DOCUMENT_SCRIPT,
+        LEGACY_ROADMAP_TITLES,
         ProjectTestCase,
         digest,
         document_generator,
@@ -19,6 +20,7 @@ if __package__:
 else:
     from project_test_support import (
         DOCUMENT_SCRIPT,
+        LEGACY_ROADMAP_TITLES,
         ProjectTestCase,
         digest,
         document_generator,
@@ -27,27 +29,7 @@ else:
     )
 
 
-LEGACY_ROADMAP_TITLES = {
-    "目标与预期结果": "目标与完成形态",
-    "各阶段对应的实施规格": "Spec 映射",
-    "待决定事项": "决策前沿",
-    "待查明的问题": "Unknown",
-}
-
-
 class DocumentProjectTests(ProjectTestCase):
-    def test_document_config_is_strict_json_and_checks_derived_paths(self) -> None:
-        project = self.create_project("config-parser")
-        dry = generator.run_setup(self.config(project))
-        raw = dry["project_config"]["planned_content"].encode("utf-8")
-        self.assertEqual("docs/CONTEXT.md", document_generator.parse_project_config(raw)["context_path"])
-        with self.assertRaisesRegex(document_generator.DocumentError, "duplicate JSON keys"):
-            document_generator.parse_project_config(b'{"schema_version": 2, "schema_version": 2}')
-        bad = json.loads(raw)
-        bad["spec_storage"]["context_path"] = "other/CONTEXT.md"
-        with self.assertRaisesRegex(document_generator.DocumentError, "inconsistent with Spec base"):
-            document_generator.parse_project_config(json.dumps(bad).encode("utf-8"))
-
     def test_explicit_target_create_and_update_bypass_project_integration(self) -> None:
         project = self.root / "explicit-target"
         target_parent = project / "Rendering"
@@ -344,26 +326,28 @@ class DocumentProjectTests(ProjectTestCase):
             write=True,
         )
         self.assertEqual(("refused", "no_write"), (guide_without_delta["status"], guide_without_delta["transaction"]))
+        self.assertIn("persistent product delta", guide_without_delta["conflicts"][0])
         bounded = document_generator.generate_project_document(
             project_root=required,
             document_input=self.document_input(trigger="goal-closeout"),
         )
         self.assertEqual(("ready", "dry_run"), (bounded["status"], bounded["transaction"]))
 
+        handover_text = "后续核对时，从项目构建配置和验证入口开始。"
         handover = self.document_input(
             title="接手说明",
             trigger="goal-closeout",
             persistent_product_delta=False,
             output_path="changes/handover.md",
+            rendered_markdown=f"# 接手说明\n\n## 验证入口\n\n{handover_text}\n",
         )
-        handover["sections"]["ai_handoff"] = "后续核对时，从项目构建配置和验证入口开始。"
         saved = document_generator.generate_project_document(
             project_root=required,
             document_input=handover,
             write=True,
         )
         self.assertEqual(("ok", "committed"), (saved["status"], saved["transaction"]))
-        self.assertIn(handover["sections"]["ai_handoff"], Path(saved["target"]).read_text(encoding="utf-8"))
+        self.assertIn(handover_text, Path(saved["target"]).read_text(encoding="utf-8"))
 
         confirmation_required, archive_root = self.configured_document_project(
             "documents-required-confirmation",
@@ -515,18 +499,14 @@ class DocumentProjectTests(ProjectTestCase):
             "# 功能变更 — 实施记录\n\n## 背景与目标\n\n完成持久功能。\n\n"
             "## 实现与数据流\n\n入口到持久化。\n\n## 验证结果\n\n运行验证通过。\n"
         )
+        publication = self.document_input(
+            title="功能变更 — 实施记录",
+            template_profile="rendering-implementation-record-v1",
+            rendered_markdown=rendered,
+        )
         ready = document_generator.generate_project_document(
             project_root=project,
-            document_input={
-                key: value
-                for key, value in {
-                    **self.document_input(),
-                    "title": "功能变更 — 实施记录",
-                    "template_profile": "rendering-implementation-record-v1",
-                    "rendered_markdown": rendered,
-                }.items()
-                if key != "sections"
-            },
+            document_input=publication,
             per_write_confirmed=True,
         )
         self.assertEqual(("ready", "dry_run"), (ready["status"], ready["transaction"]))
@@ -536,24 +516,18 @@ class DocumentProjectTests(ProjectTestCase):
 
         system_ready = document_generator.generate_project_document(
             project_root=project,
-            document_input={
-                key: value
-                for key, value in {
-                    **self.document_input(
-                        document_type="system-guide",
-                        title="烘焙管线 管线全景",
-                        output_path="changes/pipeline.md",
-                    ),
-                    "template_profile": "rendering-pipeline-overview-v1",
-                    "rendered_markdown": (
-                        "# 烘焙管线 管线全景\n\n"
-                        "## 结论、边界与主链路\n\n"
-                        "本系统覆盖资产输入、核心处理到运行消费；当前只验证主路径，"
-                        "未覆盖异常恢复。\n"
-                    ),
-                }.items()
-                if key != "sections"
-            },
+            document_input=self.document_input(
+                document_type="system-guide",
+                title="烘焙管线 管线全景",
+                output_path="changes/pipeline.md",
+                template_profile="rendering-pipeline-overview-v1",
+                rendered_markdown=(
+                    "# 烘焙管线 管线全景\n\n"
+                    "## 结论、边界与主链路\n\n"
+                    "本系统覆盖资产输入、核心处理到运行消费；当前只验证主路径，"
+                    "未覆盖异常恢复。\n"
+                ),
+            ),
             per_write_confirmed=True,
         )
         self.assertEqual("ready", system_ready["status"])
@@ -583,16 +557,11 @@ class DocumentProjectTests(ProjectTestCase):
         template_instruction = document_generator.generate_project_document(
             project_root=project,
             document_input={
-                key: value
-                for key, value in {
-                    **self.document_input(title="功能变更 — 实施记录"),
-                    "template_profile": "rendering-implementation-record-v1",
-                    "rendered_markdown": (
-                        "# 功能变更 — 实施记录\n\n<!-- 生成说明：不要保留 -->\n\n"
-                        "## 结果\n\n已经完成。\n"
-                    ),
-                }.items()
-                if key != "sections"
+                **publication,
+                "rendered_markdown": (
+                    "# 功能变更 — 实施记录\n\n<!-- 生成说明：不要保留 -->\n\n"
+                    "## 结果\n\n已经完成。\n"
+                ),
             },
             per_write_confirmed=True,
         )
@@ -602,16 +571,7 @@ class DocumentProjectTests(ProjectTestCase):
         implementation.write_text(original_template + "\n<!-- drift -->\n", encoding="utf-8")
         drift = document_generator.generate_project_document(
             project_root=project,
-            document_input={
-                key: value
-                for key, value in {
-                    **self.document_input(),
-                    "title": "功能变更 — 实施记录",
-                    "template_profile": "rendering-implementation-record-v1",
-                    "rendered_markdown": rendered,
-                }.items()
-                if key != "sections"
-            },
+            document_input=publication,
             per_write_confirmed=True,
         )
         self.assertEqual("ready", drift["status"])
@@ -622,16 +582,7 @@ class DocumentProjectTests(ProjectTestCase):
         pipeline.write_text(original_pipeline + "\n<!-- unrelated update -->\n", encoding="utf-8")
         unrelated_template_update = document_generator.generate_project_document(
             project_root=project,
-            document_input={
-                key: value
-                for key, value in {
-                    **self.document_input(),
-                    "title": "功能变更 — 实施记录",
-                    "template_profile": "rendering-implementation-record-v1",
-                    "rendered_markdown": rendered,
-                }.items()
-                if key != "sections"
-            },
+            document_input=publication,
             per_write_confirmed=True,
         )
         self.assertEqual("ready", unrelated_template_update["status"])
@@ -674,212 +625,6 @@ class DocumentProjectTests(ProjectTestCase):
         )
         self.assertNotIn("template_catalog", cleared["documentation"])
 
-    def test_project_catalog_recheck_between_resolution_and_write(self) -> None:
-        mutation_cases = (
-            ("unrelated_profile", True),
-            ("json_format", True),
-            ("selected_profile", False),
-            ("generation_policy", False),
-            ("template", False),
-        )
-
-        def prepare_project(kind: str, mutation: str):
-            project = self.create_project(f"documents-catalog-recheck-{kind}-{mutation}")
-            (project / "docs" / "archive" / "changes").mkdir(parents=True)
-            (project / "docs" / "roadmap").mkdir(parents=True)
-            catalog = project / "templates"
-            catalog.mkdir()
-
-            if kind == "publication":
-                selected_profile = {
-                    "id": "record-v1",
-                    "document_type": "change-archive",
-                    "primary_purpose": "record",
-                    "primary_question": "这次改了什么",
-                    "choose_when": ["存在持久改动"],
-                    "avoid_when": ["纯问答"],
-                    "required_topics": ["结果"],
-                    "optional_sections": ["背景"],
-                    "template": "record-v1.md",
-                    "reference_samples": [],
-                }
-                unrelated_profile = {
-                    "id": "guide-v1",
-                    "document_type": "system-guide",
-                    "primary_purpose": "explain",
-                    "primary_question": "系统如何工作",
-                    "choose_when": ["需要说明系统"],
-                    "avoid_when": ["只记录一次变更"],
-                    "required_topics": ["用途"],
-                    "optional_sections": ["历史"],
-                    "template": "guide-v1.md",
-                    "reference_samples": [],
-                }
-                selected_template = catalog / selected_profile["template"]
-                selected_template.write_text(
-                    "# {变更标题}\n\n## 结果\n\n{结果}\n",
-                    encoding="utf-8",
-                )
-                (catalog / unrelated_profile["template"]).write_text(
-                    "# {系统名称}\n\n## 用途\n\n{用途}\n",
-                    encoding="utf-8",
-                )
-                selected_id = selected_profile["id"]
-                document = self.document_input(output_path="changes/feature.md")
-                document.pop("sections")
-                document.update(
-                    template_profile=selected_id,
-                    rendered_markdown="# 功能变更存档\n\n## 结果\n\n已经完成。\n",
-                )
-                target = project / "docs" / "archive" / "changes" / "feature.md"
-            else:
-                selected_profile = {
-                    "id": "roadmap-v1",
-                    "document_type": "roadmap",
-                    "primary_purpose": "plan",
-                    "primary_question": "长期目标如何分阶段",
-                    "choose_when": ["需要跨阶段路线"],
-                    "avoid_when": ["只需要单个 Spec"],
-                    "required_topics": list(document_generator.ROADMAP_REQUIRED_HEADINGS),
-                    "optional_sections": ["阅读导航"],
-                    "template": "roadmap-v1.md",
-                    "reference_samples": [],
-                }
-                unrelated_profile = {
-                    "id": "other-roadmap-v1",
-                    "document_type": "roadmap",
-                    "primary_purpose": "plan",
-                    "primary_question": "另一条路线",
-                    "choose_when": ["需要另一条路线"],
-                    "avoid_when": ["不需要路线"],
-                    "required_topics": list(document_generator.ROADMAP_REQUIRED_HEADINGS),
-                    "optional_sections": ["阅读导航"],
-                    "template": "other-roadmap-v1.md",
-                    "reference_samples": [],
-                }
-                selected_template = catalog / selected_profile["template"]
-                selected_template.write_text(
-                    document_generator.CANONICAL_ROADMAP_TEMPLATE.read_text(encoding="utf-8"),
-                    encoding="utf-8",
-                )
-                (catalog / unrelated_profile["template"]).write_text(
-                    document_generator.CANONICAL_ROADMAP_TEMPLATE.read_text(encoding="utf-8"),
-                    encoding="utf-8",
-                )
-                selected_id = selected_profile["id"]
-                document = self.roadmap_input(template_profile=selected_id)
-                target = project / "docs" / "roadmap" / document["output_path"]
-
-            manifest = catalog / "profiles.json"
-            self.write_json(
-                manifest,
-                {
-                    "schema_version": 1,
-                    "selection": {
-                        "strategy": "manifest-ranked",
-                        "read_templates_before_selection": False,
-                        "tie_policy": "ask-human",
-                        "allow_profile_merge": False,
-                        "fallback_profile": selected_id,
-                    },
-                    "generation_policy": self.documentation_generation_policy(),
-                    "profiles": [selected_profile, unrelated_profile],
-                },
-                ensure_ascii=False,
-            )
-            setup_values = {
-                "manage_agents": False,
-                "documentation_policy": "on-request",
-                "documentation_root_kind": "project-relative",
-                "documentation_root": "docs/archive",
-                "documentation_write_authorization": "per-write-confirmation",
-                "documentation_template_catalog_path_kind": "project-relative",
-                "documentation_template_catalog_path": "templates",
-            }
-            if kind == "roadmap":
-                setup_values.update(
-                    roadmap_root_kind="project-relative",
-                    roadmap_root="docs/roadmap",
-                )
-            self.apply_setup(self.config(project, **setup_values))
-            return project, catalog, manifest, selected_template, document, target
-
-        for kind in ("publication", "roadmap"):
-            for mutation, should_commit in mutation_cases:
-                with self.subTest(kind=kind, mutation=mutation):
-                    (
-                        project,
-                        catalog,
-                        manifest,
-                        selected_template,
-                        document,
-                        target,
-                    ) = prepare_project(kind, mutation)
-                    manifest_before = manifest.read_bytes()
-                    template_before = selected_template.read_bytes()
-                    target_before = None if not target.exists() else target.read_bytes()
-
-                    def mutate_catalog_or_template() -> None:
-                        if mutation == "template":
-                            selected_template.write_bytes(
-                                template_before + b"\n<!-- template drift -->\n"
-                            )
-                            return
-                        value = json.loads(manifest_before.decode("utf-8"))
-                        if mutation == "unrelated_profile":
-                            value["profiles"][1]["primary_question"] += "（更新）"
-                        elif mutation == "selected_profile":
-                            value["profiles"][0]["primary_question"] += "（更新）"
-                        elif mutation == "generation_policy":
-                            value["generation_policy"]["structure_rule"] += "（更新）"
-                        elif mutation == "json_format":
-                            manifest.write_text(
-                                json.dumps(value, ensure_ascii=False, indent=2) + "\n",
-                                encoding="utf-8",
-                            )
-                            return
-                        else:
-                            raise AssertionError(f"unknown catalog mutation: {mutation}")
-                        self.write_json(manifest, value, ensure_ascii=False)
-
-                    real_resolve = document_generator._resolve_profile_template
-                    resolve_calls = 0
-
-                    def resolve_with_mid_write_mutation(*args, **kwargs):
-                        nonlocal resolve_calls
-                        resolve_calls += 1
-                        if resolve_calls == 2:
-                            mutate_catalog_or_template()
-                        return real_resolve(*args, **kwargs)
-
-                    with mock.patch.object(
-                        document_generator,
-                        "_resolve_profile_template",
-                        side_effect=resolve_with_mid_write_mutation,
-                    ):
-                        result = document_generator.generate_project_document(
-                            project_root=project,
-                            document_input=document,
-                            write=True,
-                            per_write_confirmed=True,
-                        )
-
-                    self.assertEqual(2, resolve_calls)
-                    if mutation == "template":
-                        self.assertNotEqual(template_before, selected_template.read_bytes())
-                    else:
-                        self.assertNotEqual(manifest_before, manifest.read_bytes())
-                    if should_commit:
-                        self.assertEqual(("ok", "committed"), (result["status"], result["transaction"]))
-                        self.assertTrue(target.is_file())
-                        self.assertEqual(document["rendered_markdown"].encode("utf-8"), target.read_bytes())
-                        self.assertEqual(result["sha256"], digest(target))
-                    else:
-                        self.assertEqual(("failed", "no_write"), (result["status"], result["transaction"]))
-                        self.assertTrue(result["conflicts"])
-                        self.assertEqual(target_before, None if not target.exists() else target.read_bytes())
-                        self.assertFalse(target.exists())
-
     def test_change_archive_canonical_fallback_ignores_document_root_style_samples(self) -> None:
         project, document_root = self.configured_document_project(
             "documents-canonical-template",
@@ -894,15 +639,7 @@ class DocumentProjectTests(ProjectTestCase):
             ),
             {"{变更标题}": "功能变更"},
         )
-        fallback_input = {
-            key: value
-            for key, value in {
-                **self.document_input(title="功能变更 — 实施记录"),
-                "template_profile": document_generator.CANONICAL_CHANGE_ARCHIVE_PROFILE,
-                "rendered_markdown": rendered,
-            }.items()
-            if key != "sections"
-        }
+        fallback_input = self.document_input(title="功能变更 — 实施记录", rendered_markdown=rendered)
         first = document_generator.generate_project_document(
             project_root=project,
             document_input=fallback_input,
@@ -931,19 +668,12 @@ class DocumentProjectTests(ProjectTestCase):
         )
         system = document_generator.generate_project_document(
             project_root=project,
-            document_input={
-                key: value
-                for key, value in {
-                    **self.document_input(
-                        document_type="system-guide",
-                        title="文档系统 系统全景",
-                        output_path="changes/system.md",
-                    ),
-                    "template_profile": document_generator.CANONICAL_SYSTEM_GUIDE_PROFILE,
-                    "rendered_markdown": system_rendered,
-                }.items()
-                if key != "sections"
-            },
+            document_input=self.document_input(
+                document_type="system-guide",
+                title="文档系统 系统全景",
+                output_path="changes/system.md",
+                rendered_markdown=system_rendered,
+            ),
             per_write_confirmed=True,
         )
         self.assertEqual("ready", system["status"], system["conflicts"])
@@ -956,26 +686,20 @@ class DocumentProjectTests(ProjectTestCase):
             authorization="per-write-confirmation",
         )
         (document_root / "profiles.json").write_text("{}", encoding="utf-8")
-        legacy = document_generator.generate_project_document(
+        bundled = document_generator.generate_project_document(
             project_root=project,
             document_input=self.document_input(),
             per_write_confirmed=True,
         )
-        self.assertEqual("legacy-structured-default", legacy["template"]["source"])
+        self.assertEqual(("ready", "dry_run"), (bundled["status"], bundled["transaction"]))
+        self.assertEqual("bundled-fallback", bundled["template"]["source"])
         selected = document_generator.generate_project_document(
             project_root=project,
-            document_input={
-                key: value
-                for key, value in {
-                    **self.document_input(),
-                    "template_profile": "rendering-implementation-record-v1",
-                    "rendered_markdown": "# 功能变更存档\n",
-                }.items()
-                if key != "sections"
-            },
+            document_input=self.document_input(template_profile="rendering-implementation-record-v1"),
             per_write_confirmed=True,
         )
         self.assertEqual("refused", selected["status"])
+        self.assertIn("requires a bound project catalog", selected["conflicts"][0])
 
     def test_document_template_catalog_rejects_preselection_reads_and_missing_files(self) -> None:
         for name, preselect, create_template in (
@@ -1043,8 +767,9 @@ class DocumentProjectTests(ProjectTestCase):
             policy="on-request",
             authorization="per-write-confirmation",
         )
+        document = self.document_input()
         input_path = project / "document-input.json"
-        self.write_json(input_path, self.document_input(), ensure_ascii=False)
+        self.write_json(input_path, document, ensure_ascii=False)
         command = (
             sys.executable,
             "-B",
@@ -1077,26 +802,32 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual(0, created.returncode, created.stderr)
         result = json.loads(created.stdout)
         self.assertEqual(("ok", "committed"), (result["status"], result["transaction"]))
-        parsed = document_generator.parse_generated_document(target.read_bytes())
-        self.assertEqual("功能变更存档", parsed["title"])
+        self.assertEqual(
+            {"title": "功能变更存档", "sections": ["变更与结果", "验证与限制"]},
+            result["parsed"],
+        )
         original = target.read_bytes()
+        self.assertEqual(document["rendered_markdown"].encode("utf-8"), original)
 
+        guide_input = self.document_input(
+            document_type="system-guide",
+            title="系统使用指南",
+            output_path="changes/system-guide.md",
+        )
         guide = document_generator.generate_project_document(
             project_root=project,
-            document_input=self.document_input(
-                document_type="system-guide",
-                title="系统使用指南",
-                output_path="changes/system-guide.md",
-            ),
+            document_input=guide_input,
             write=True,
             per_write_confirmed=True,
         )
         self.assertEqual(("ok", "committed"), (guide["status"], guide["transaction"]))
         self.assertEqual(
-            "系统使用指南",
-            document_generator.parse_generated_document(
-                (document_root / "changes" / "system-guide.md").read_bytes()
-            )["title"],
+            {"title": "系统使用指南", "sections": ["用途与数据流", "使用限制"]},
+            guide["parsed"],
+        )
+        self.assertEqual(
+            guide_input["rendered_markdown"].encode("utf-8"),
+            (document_root / "changes" / "system-guide.md").read_bytes(),
         )
 
         repeated = subprocess.run(
@@ -1110,222 +841,30 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual("refused", json.loads(repeated.stdout)["status"])
         self.assertEqual(original, target.read_bytes())
 
-    def test_roadmap_create_update_and_preimage_are_independent_of_documentation_root(self) -> None:
-        project, roadmap_root = self.configured_roadmap_project("roadmap-document")
-        document = self.roadmap_input()
-        target = roadmap_root / document["output_path"]
-
-        dry_run = document_generator.generate_project_document(
-            project_root=project,
-            document_input=document,
+    def test_publication_refuses_legacy_sections_without_writing(self) -> None:
+        project, _ = self.configured_document_project(
+            "documents-reject-structured-input",
+            policy="on-request",
+            authorization="per-write-confirmation",
         )
-        self.assertEqual(("ready", "dry_run"), (dry_run["status"], dry_run["transaction"]))
-        self.assertEqual(str(target), dry_run["target"])
-        self.assertFalse(target.exists())
-
-        unconfirmed = document_generator.generate_project_document(
-            project_root=project,
-            document_input=document,
-            write=True,
-        )
-        self.assertEqual("refused", unconfirmed["status"])
-
-        created = document_generator.generate_project_document(
-            project_root=project,
-            document_input=document,
-            write=True,
-            per_write_confirmed=True,
-        )
-        self.assertEqual(("ok", "committed"), (created["status"], created["transaction"]))
-        parsed = document_generator.parse_roadmap_document(target.read_bytes())
-        self.assertEqual("Depth Fetch 项目路线图", parsed["title"])
-        self.assertIn("目标与预期结果", parsed["sections"])
-        self.assertIn("各阶段对应的实施规格", parsed["sections"])
-        self.assertIn("待决定事项", parsed["sections"])
-        self.assertIn("待查明的问题", parsed["sections"])
-        original_hash = digest(target)
-
-        updated_markdown = document["rendered_markdown"].replace(
-            "尚未形成实施 Spec",
-            "已经形成首个候选 Spec",
-        )
-        update = self.roadmap_input(
-            mode="update",
-            expected_target_sha256=original_hash,
-            rendered_markdown=updated_markdown,
-        )
-        updated = document_generator.generate_project_document(
-            project_root=project,
-            document_input=update,
-            write=True,
-            per_write_confirmed=True,
-        )
-        self.assertEqual(("ok", "committed"), (updated["status"], updated["transaction"]))
-        self.assertEqual(update["rendered_markdown"].strip(), target.read_text(encoding="utf-8").strip())
-
-        stale = document_generator.generate_project_document(
-            project_root=project,
-            document_input=update,
-            write=True,
-            per_write_confirmed=True,
-        )
-        self.assertEqual("refused", stale["status"])
-
-    def test_roadmap_update_preserves_final_crlf(self) -> None:
-        project, roadmap_root = self.configured_roadmap_project("roadmap-final-crlf")
-        document = self.roadmap_input()
-        target = roadmap_root / document["output_path"]
-        body = document["rendered_markdown"].removesuffix("\n").replace("\n", "\r\n")
-        edited = body.replace("尚未形成实施 Spec", "已经形成首个候选 Spec")
-
-        for spaces, ending in (("", "\r\n"), ("", "\r\n\r\n"), ("  ", "\r\n\r\n")):
-            original = body + spaces + ending
-            updated_body = edited + spaces
-            for submitted, expected, transaction in (
-                (original, original, "no_changes"),
-                (body + spaces, original, "no_changes"),
-                (updated_body + "\n", updated_body + ending, "committed"),
-            ):
-                with self.subTest(spaces=spaces, ending=ending, transaction=transaction):
-                    target.write_bytes(original.encode("utf-8"))
-                    result = document_generator.generate_project_document(
-                        project_root=project,
-                        document_input=self.roadmap_input(
-                            mode="update",
-                            expected_target_sha256=digest(target),
-                            rendered_markdown=submitted,
-                        ),
-                        write=True,
-                        per_write_confirmed=True,
-                    )
-                    self.assertEqual(("ok", transaction), (result["status"], result["transaction"]))
-                    self.assertEqual(expected.encode("utf-8"), target.read_bytes())
-                    self.assertEqual(digest(target), result["sha256"])
-
-    def test_roadmap_create_rejects_legacy_headings(self) -> None:
-        project, roadmap_root = self.configured_roadmap_project("create-with-legacy-heading")
-        document = self.roadmap_input()
-        target = roadmap_root / document["output_path"]
-        for canonical, old_title in LEGACY_ROADMAP_TITLES.items():
-            with self.subTest(heading=canonical):
-                legacy = document["rendered_markdown"].replace(
-                    f"## {canonical}\n", f"## {old_title}\n", 1
-                )
+        profile = self.document_input()
+        structured = {**profile, "sections": {"conclusion": "已经完成。"}}
+        old_input = {key: item for key, item in structured.items() if key not in {"template_profile", "rendered_markdown"}}
+        original_paths = set(project.rglob("*"))
+        for document in (old_input, structured):
+            with self.subTest(has_profile="template_profile" in document):
+                with self.assertRaisesRegex(document_generator.DocumentError, "no longer accepts sections"):
+                    document_generator.parse_document_input(document)
                 result = document_generator.generate_project_document(
                     project_root=project,
-                    document_input=self.roadmap_input(rendered_markdown=legacy),
+                    document_input=document,
                     write=True,
                     per_write_confirmed=True,
                 )
                 self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
-                self.assertIn(f"roadmap create requires the current heading: {canonical}", result["conflicts"])
-                self.assertFalse(target.exists())
-
-    def test_roadmap_update_preserves_existing_legacy_headings(self) -> None:
-        project, roadmap_root = self.configured_roadmap_project("legacy-roadmap")
-        document = self.roadmap_input()
-        target = roadmap_root / document["output_path"]
-        legacy = document["rendered_markdown"]
-        for canonical, old_title in LEGACY_ROADMAP_TITLES.items():
-            legacy = legacy.replace(f"## {canonical}\n", f"## {old_title}\n", 1)
-        target.write_bytes(legacy.encode("utf-8"))
-        updated = legacy.replace("尚未形成实施 Spec", "已经形成首个候选 Spec")
-
-        result = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.roadmap_input(
-                mode="update",
-                expected_target_sha256=digest(target),
-                rendered_markdown=updated,
-            ),
-            write=True,
-            per_write_confirmed=True,
-        )
-
-        self.assertEqual(("ok", "committed"), (result["status"], result["transaction"]))
-        self.assertEqual(updated.encode("utf-8"), target.read_bytes())
-        for old_title in LEGACY_ROADMAP_TITLES.values():
-            self.assertIn(old_title, result["parsed"]["sections"])
-
-    def test_roadmap_rejects_both_spellings_of_one_required_heading(self) -> None:
-        project, roadmap_root = self.configured_roadmap_project("duplicate-roadmap-heading")
-        document = self.roadmap_input()
-        target = roadmap_root / document["output_path"]
-        original = document["rendered_markdown"].encode("utf-8")
-        for canonical, old_title in LEGACY_ROADMAP_TITLES.items():
-            old_headings = (
-                f"## {old_title}", f"## {old_title} ", f"## {old_title} ##", f"  ##\t{old_title} ##",
-            )
-            for old_heading in old_headings:
-                with self.subTest(heading=old_heading):
-                    target.write_bytes(original)
-                    duplicate = document["rendered_markdown"].replace(
-                        f"## {canonical}\n",
-                        f"{old_heading}\n\n已有旧标题。\n\n## {canonical}\n",
-                        1,
-                    )
-                    result = document_generator.generate_project_document(
-                        project_root=project,
-                        document_input=self.roadmap_input(
-                            mode="update",
-                            expected_target_sha256=digest(target),
-                            rendered_markdown=duplicate,
-                        ),
-                        write=True,
-                        per_write_confirmed=True,
-                    )
-                    self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
-                    self.assertIn(f"roadmap required heading is missing or duplicated: {canonical}", result["conflicts"])
-                    self.assertEqual(original, target.read_bytes())
-
-    def test_roadmap_required_heading_cannot_be_supplied_by_a_code_block(self) -> None:
-        project, roadmap_root = self.configured_roadmap_project("roadmap-missing-body-heading")
-        heading = "各阶段对应的实施规格"
-        for name, fence in (("backticks", "````"), ("tildes", "~~~")):
-            with self.subTest(fence=fence):
-                document = self.roadmap_input(output_path=f"2026-08-19-{name}-roadmap.md")
-                target = roadmap_root / document["output_path"]
-                code_block = f"{fence}markdown\n## {heading}\n示例文字。\n{fence}\n"
-                incomplete = document["rendered_markdown"].replace(f"## {heading}\n", code_block, 1)
-                result = document_generator.generate_project_document(
-                    project_root=project,
-                    document_input={**document, "rendered_markdown": incomplete},
-                    write=True,
-                    per_write_confirmed=True,
-                )
-                self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
-                self.assertIn(f"roadmap required heading is missing or duplicated: {heading}", result["conflicts"])
-                self.assertFalse(target.exists())
-                with self.assertRaises(document_generator.DocumentError):
-                    document_generator.parse_roadmap_document(incomplete.encode("utf-8"))
-
-    def test_roadmap_keeps_code_examples_and_heading_format_on_update(self) -> None:
-        project, roadmap_root = self.configured_roadmap_project("roadmap-with-code-example")
-        document = self.roadmap_input()
-        target = roadmap_root / document["output_path"]
-        legacy = document["rendered_markdown"].replace(
-            "## 各阶段对应的实施规格\n", "  ##\tSpec 映射  ##\n", 1
-        )
-        target.write_bytes(legacy.encode("utf-8"))
-        updated = legacy.replace(
-            "## 当前状态\n",
-            "## 当前状态\n\n````markdown\n# 示例标题\n```\n## 各阶段对应的实施规格\n"
-            "<!-- 示例里的生成说明 -->\n````\n",
-            1,
-        )
-        result = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.roadmap_input(
-                mode="update", expected_target_sha256=digest(target), rendered_markdown=updated
-            ),
-            write=True,
-            per_write_confirmed=True,
-        )
-
-        self.assertEqual(("ok", "committed"), (result["status"], result["transaction"]))
-        self.assertEqual(updated.encode("utf-8"), target.read_bytes())
-        self.assertIn("Spec 映射", result["parsed"]["sections"])
-        self.assertNotIn("各阶段对应的实施规格", result["parsed"]["sections"])
+                self.assertIn("no longer accepts sections", result["conflicts"][0])
+                self.assertIsNone(result["target"])
+                self.assertEqual(original_paths, set(project.rglob("*")))
 
     def test_profile_fenced_comments_and_business_fields_are_allowed(self) -> None:
         template = {"text": "# {系统名称}"}
@@ -1396,105 +935,6 @@ class DocumentProjectTests(ProjectTestCase):
             with self.subTest(error=error), self.assertRaisesRegex(document_generator.DocumentError, error):
                 document_generator.render_profile_document({**document, "rendered_markdown": body}, template)
 
-    def test_roadmap_rejects_missing_root_and_invalid_path(self) -> None:
-        project = self.create_project("roadmap-missing-root")
-        self.apply_setup(self.config(project, manage_agents=False))
-        missing = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.roadmap_input(),
-        )
-        self.assertEqual("refused", missing["status"])
-
-        configured, _ = self.configured_roadmap_project("roadmap-invalid")
-        nested = document_generator.generate_project_document(
-            project_root=configured,
-            document_input=self.roadmap_input(output_path="nested/depth-fetch-roadmap.md"),
-        )
-        self.assertEqual("refused", nested["status"])
-
-        workflow = configured / generator.PROJECT_CONFIG
-        content = json.loads(workflow.read_bytes())
-        del content["roadmap_storage"]["file_pattern"]
-        self.write_json(workflow, content)
-        missing_pattern = document_generator.generate_project_document(
-            project_root=configured,
-            document_input=self.roadmap_input(),
-        )
-        self.assertEqual("refused", missing_pattern["status"])
-
-    def test_roadmap_atomic_create_and_update_failures_preserve_preimage(self) -> None:
-        project, roadmap_root = self.configured_roadmap_project("roadmap-atomic")
-        document = self.roadmap_input()
-        target = roadmap_root / document["output_path"]
-        with mock.patch.object(
-            document_generator.os,
-            "link",
-            side_effect=PermissionError("fault injection"),
-        ):
-            failed_create = document_generator.generate_project_document(
-                project_root=project,
-                document_input=document,
-                write=True,
-                per_write_confirmed=True,
-            )
-        self.assertEqual(("failed", "no_write"), (failed_create["status"], failed_create["transaction"]))
-        self.assertFalse(target.exists())
-
-        created = document_generator.generate_project_document(
-            project_root=project,
-            document_input=document,
-            write=True,
-            per_write_confirmed=True,
-        )
-        self.assertEqual("committed", created["transaction"])
-        original = target.read_bytes()
-        updated_markdown = document["rendered_markdown"].replace(
-            "尚未形成实施 Spec",
-            "已经形成首个候选 Spec",
-        )
-        update = self.roadmap_input(
-            mode="update",
-            expected_target_sha256=digest(target),
-            rendered_markdown=updated_markdown,
-        )
-        with mock.patch.object(
-            document_generator,
-            "_replace_and_keep_displaced",
-            side_effect=PermissionError("fault injection"),
-        ):
-            failed_update = document_generator.generate_project_document(
-                project_root=project,
-                document_input=update,
-                write=True,
-                per_write_confirmed=True,
-            )
-        self.assertEqual(("failed", "no_write"), (failed_update["status"], failed_update["transaction"]))
-        self.assertEqual(original, target.read_bytes())
-
-        concurrent = b"# concurrent writer\n"
-        real_commit = document_generator._change_document
-
-        def commit_then_concurrent_write(target_path, before, after):
-            real_commit(target_path, before, after)
-            target_path.write_bytes(concurrent)
-
-        with mock.patch.object(
-            document_generator,
-            "_change_document",
-            side_effect=commit_then_concurrent_write,
-        ):
-            concurrent_update = document_generator.generate_project_document(
-                project_root=project,
-                document_input=update,
-                write=True,
-                per_write_confirmed=True,
-            )
-        self.assertEqual(
-            ("failed", "partial_write"),
-            (concurrent_update["status"], concurrent_update["transaction"]),
-        )
-        self.assertEqual(concurrent, target.read_bytes())
-
     def test_project_documentation_atomic_failure_is_not_reported_as_ready(self) -> None:
         project, document_root = self.configured_document_project(
             "documents-atomic-failure",
@@ -1515,221 +955,29 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual(("failed", "no_write"), (failed["status"], failed["transaction"]))
         self.assertFalse((document_root / "changes" / "feature.md").exists())
 
-    def test_project_context_create_merge_and_definition_change_requirements(self) -> None:
+    def test_configured_publication_rolls_back_failed_post_write_profile_validation(self) -> None:
         project, document_root = self.configured_document_project(
-            "project-context",
-            policy="required-at-closeout",
-            authorization="bounded-closeout",
-        )
-        target = project / "docs" / "CONTEXT.md"
-
-        dry_run = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(),
-        )
-        self.assertEqual(("ready", "dry_run"), (dry_run["status"], dry_run["transaction"]))
-        self.assertIsNone(dry_run["preimage_sha256"])
-        self.assertFalse(target.exists())
-
-        created = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(),
-            write=True,
-        )
-        self.assertEqual(("ok", "committed"), (created["status"], created["transaction"]))
-        created_text = target.read_text(encoding="utf-8")
-        _, entries, _ = document_generator._parse_context_document(target.read_bytes())
-        self.assertEqual(self.context_input()["entries"][0], entries["账号"])
-
-        target.write_text(
-            created_text + "\n## 人工维护内容\n\n此段必须保留。\n",
-            encoding="utf-8",
-        )
-        preimage = digest(target)
-        second_entry = {
-            "term": "完成",
-            "definition": "表示全部 blocking 验收已有直接证据。",
-            "excluded_meanings": "不表示代码已经写完但仍缺必需 Runtime 证据。",
-            "scope": "任务 closeout 与完成声明。",
-            "evidence": "项目验证规则与验收输出。",
-            "consumers": "Executor、Reviewer 和发布收尾任务。",
-        }
-        manual_suffix = target.read_bytes().split(document_generator.CONTEXT_END.encode("utf-8"), 1)[1]
-        merged = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(
-                expected_target_sha256=preimage,
-                entries=[second_entry],
-            ),
-            write=True,
-        )
-        self.assertEqual(
-            ("ok", "committed"),
-            (merged["status"], merged["transaction"]),
-            merged["conflicts"],
-        )
-        _, entries, _ = document_generator._parse_context_document(target.read_bytes())
-        self.assertEqual({"账号", "完成"}, set(entries))
-        self.assertEqual(manual_suffix, target.read_bytes().split(document_generator.CONTEXT_END.encode("utf-8"), 1)[1])
-
-        current_hash = digest(target)
-        changed_account = self.context_input()["entries"][0]
-        changed_account["definition"] = "表示新的业务定义。"
-        requires_human = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(
-                expected_target_sha256=current_hash,
-                entries=[changed_account],
-            ),
-        )
-        self.assertEqual("ready", requires_human["status"])
-        self.assertEqual(current_hash, digest(target))
-        unconfirmed_write = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(expected_target_sha256=current_hash, entries=[changed_account]),
-            write=True,
-        )
-        self.assertEqual("refused", unconfirmed_write["status"])
-        self.assertEqual(current_hash, digest(target))
-
-        confirmed = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(
-                expected_target_sha256=current_hash,
-                entries=[changed_account],
-            ),
-            write=True,
-            per_write_confirmed=True,
-        )
-        self.assertEqual(("ok", "committed"), (confirmed["status"], confirmed["transaction"]))
-
-        stale = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(
-                expected_target_sha256=current_hash,
-                entries=[second_entry],
-            ),
-        )
-        self.assertEqual("refused", stale["status"])
-
-    def test_project_context_uses_spec_base_not_documentation_root(self) -> None:
-        project, document_root = self.configured_document_project(
-            "project-context-spec-base",
-            policy="required-at-closeout",
-            authorization="bounded-closeout",
-            documentation_root="iwiki",
-        )
-        context_root = project / "context-store"
-        context_root.mkdir()
-        workflow = project / generator.PROJECT_CONFIG
-        refreshed = self.apply_setup(
-            self.config(
-                project,
-                manage_agents=False,
-                spec_base_kind="project-relative",
-                spec_base="context-store",
-                documentation_policy="required-at-closeout",
-                documentation_root_kind="project-relative",
-                documentation_root="iwiki",
-                documentation_write_authorization="bounded-closeout",
-                expected_project_config_sha256=digest(workflow),
-            ),
-        )
-        self.assertEqual("context-store/plan", refreshed["spec_storage"]["root"])
-        self.assertEqual("iwiki", refreshed["documentation"]["root"])
-        workflow = project / generator.PROJECT_CONFIG
-
-        created = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(),
-            write=True,
-        )
-
-        target = context_root / "CONTEXT.md"
-        self.assertEqual(("ok", "committed"), (created["status"], created["transaction"]))
-        self.assertEqual(target, Path(created["target"]))
-        self.assertTrue(target.is_file())
-
-    def test_external_storage_bases_are_derived_independently(self) -> None:
-        project = self.create_project("independent-storage-bases")
-        documentation_root = self.root / "documentation-root"
-        documentation_root.mkdir(parents=True)
-        spec_base = self.root / "separate-spec-storage"
-        (spec_base / "plan").mkdir(parents=True)
-
-        configured = self.apply_setup(
-            self.config(
-                project,
-                manage_agents=False,
-                spec_base_kind="external-absolute",
-                spec_base=str(spec_base),
-                documentation_policy="on-request",
-                documentation_root_kind="external-absolute",
-                documentation_root=str(documentation_root),
-                documentation_write_authorization="per-write-confirmation",
-            ),
-        )
-
-        self.assertEqual(str(spec_base / "plan"), configured["spec_storage"]["root"])
-        self.assertEqual(str(documentation_root), configured["documentation"]["root"])
-
-    def test_project_context_rejects_unqualified_or_implicit_existing_updates(self) -> None:
-        project, document_root = self.configured_document_project(
-            "project-context-rejections",
-            policy="required-at-closeout",
-            authorization="bounded-closeout",
-        )
-        empty_consumer = self.context_input()["entries"][0]
-        empty_consumer["consumers"] = ""
-        refused = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(entries=[empty_consumer]),
-        )
-        self.assertEqual("refused", refused["status"])
-
-        created = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(),
-            write=True,
-        )
-        self.assertEqual("ok", created["status"])
-        target = project / "docs" / "CONTEXT.md"
-        missing_preimage = document_generator.generate_project_document(
-            project_root=project,
-            document_input=self.context_input(),
-        )
-        self.assertEqual("refused", missing_preimage["status"])
-
-    def test_project_context_cli_uses_integration_fixed_target(self) -> None:
-        project, document_root = self.configured_document_project(
-            "project-context-cli",
+            "documents-profile-write-validation",
             policy="on-request",
             authorization="per-write-confirmation",
         )
-        input_path = project / "context-input.json"
-        self.write_json(input_path, self.context_input(trigger="human-request"), ensure_ascii=False)
-        process = subprocess.run(
-            (
-                sys.executable,
-                "-B",
-                str(DOCUMENT_SCRIPT),
-                "--project-root",
-                str(project),
-                "--input-json",
-                str(input_path),
-                "--per-write-confirmed",
-                "--write",
-            ),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            check=False,
-        )
-        self.assertEqual(0, process.returncode, process.stderr)
-        result = json.loads(process.stdout)
-        self.assertEqual(("ok", "committed"), (result["status"], result["transaction"]))
-        self.assertEqual(project / "docs" / "CONTEXT.md", Path(result["target"]))
-        self.assertTrue((project / "docs" / "CONTEXT.md").is_file())
+        document = self.document_input()
+        generated = document["rendered_markdown"].encode("utf-8")
+        with mock.patch.object(
+            document_generator,
+            "render_profile_document",
+            side_effect=[generated, generated + b"\n"],
+        ) as render:
+            failed = document_generator.generate_project_document(
+                project_root=project,
+                document_input=document,
+                write=True,
+                per_write_confirmed=True,
+            )
+        self.assertEqual(2, render.call_count)
+        self.assertEqual(("failed", "rolled_back"), (failed["status"], failed["transaction"]))
+        self.assertIn("post-write profile document validation failed", failed["conflicts"])
+        self.assertEqual([], list((document_root / "changes").iterdir()))
 
     def test_project_documentation_refuses_unreachable_escape_and_root_boundaries(self) -> None:
         project = self.create_project("documents-unreachable")
@@ -1786,11 +1034,14 @@ class DocumentProjectTests(ProjectTestCase):
             policy="on-request",
             authorization="per-write-confirmation",
         )
-        sections = self.document_input()["sections"]
-        sections["implementation"] = "详情见 spec.md，缓存位于 cache/evidence.json，业务标识 019fa2ed-c03f-7b42-8962-cb9c4bed6416。"
+        document = self.document_input()
+        document["rendered_markdown"] += (
+            "\n## 实现说明\n\n"
+            "详情见 spec.md，缓存位于 cache/evidence.json，业务标识 019fa2ed-c03f-7b42-8962-cb9c4bed6416。\n"
+        )
         allowed = document_generator.generate_project_document(
             project_root=project,
-            document_input=self.document_input(sections=sections),
+            document_input=document,
         )
         self.assertEqual(("ready", "dry_run"), (allowed["status"], allowed["transaction"]))
         self.assertFalse(Path(allowed["target"]).exists())

@@ -42,8 +42,7 @@ Codex 与 Antigravity（反重力）先根据 `using-sacha` 的简短说明判�
   按任务读取[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
 
 项目接入使用项目根的 `.sacha/project.json`。
-已经接入 1.x 的项目可在获得授权后运行 [setup-project 迁移](skills/setup-project/SKILL.md#迁移-1x-项目)，沿用已有绑定与策略，更新 AGENTS 的受管入口。
-旧 Markdown 和状态文件原样保留。
+
 - [Codex Adapter](adapters/codex/runtime-adapter.md)支持主任务派发原生子代理。
   [Codex 外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)说明只读探索、评审和续接，自动优先选用获准的 Gemini，其次 CBC。
 - [Antigravity Adapter](adapters/antigravity/runtime-adapter.md)在主会话完成普通调查、规划、实施和自检。跨模型探索与独立评审自动优先选用获准的本机 Codex，其次本机 CBC。独立顶层会话的评审用途见适配器。

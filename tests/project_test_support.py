@@ -33,6 +33,13 @@ DOCUMENT_SCRIPT = (
     / "generate_project_document.py"
 )
 
+LEGACY_ROADMAP_TITLES = {
+    "目标与预期结果": "目标与完成形态",
+    "各阶段对应的实施规格": "Spec 映射",
+    "待决定事项": "决策前沿",
+    "待查明的问题": "Unknown",
+}
+
 
 def fill_bundled_template(template: str, replacements: dict[str, str]) -> str:
     rendered = template
@@ -145,10 +152,6 @@ class ProjectTestCase(unittest.TestCase):
 
     @staticmethod
     def document_input(**overrides):
-        sections = {
-            key: f"{heading}的公开、自包含说明。"
-            for key, heading in document_generator.SECTIONS
-        }
         value = {
             "schema_version": "1",
             "document_type": "change-archive",
@@ -156,9 +159,22 @@ class ProjectTestCase(unittest.TestCase):
             "trigger": "human-request",
             "persistent_product_delta": True,
             "output_path": "changes/feature.md",
-            "sections": sections,
+            **overrides,
         }
-        value.update(overrides)
+        if value["document_type"] == "system-guide":
+            profile = "canonical-system-guide-v1"
+            body = (
+                "## 用途与数据流\n\n归档服务读取接入配置，把已审核的 Markdown 写入文档目录。\n\n"
+                "## 使用限制\n\n接入配置是目录依据。使用前确认写入权限，更新既有文档需核对原文件。\n"
+            )
+        else:
+            profile = "canonical-change-archive-v1"
+            body = (
+                "## 变更与结果\n\n为避免覆盖归档，生成器只在配置目录的新路径写入文档。\n\n"
+                "## 验证与限制\n\n已核对新建与重复写入，既有文档更新需走显式发布目标。\n"
+            )
+        value.setdefault("template_profile", profile)
+        value.setdefault("rendered_markdown", f"# {value['title']}\n\n{body}")
         return value
 
     @staticmethod

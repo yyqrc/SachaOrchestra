@@ -15,6 +15,7 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
 1. 按顺序核对项目根候选：用户显式目录、活跃工作区、已有 `.sacha/project.json` 或 `AGENTS.md` 所在目录、SCM 根。
    采用第一个有候选的来源。该来源无法确认唯一项目根时保留 `unresolved`。把确认的根传给生成器的 `--project-root`。
 2. 刷新时从项目根的 `.sacha/project.json` 读取并沿用已有的项目规则绑定、技能加载策略、技能根目录策略、文档位置和写入策略。
+   若 AGENTS 受管块已指向该配置但文件缺失，先恢复原配置。
    核对新发现或实际变化的技能时，用运行环境目录核实 `name`、`description` 与 `path`，必要时用 Provider 资料核对副作用。
    按[领域技能加载规则](../using-sacha/SKILL.md#领域技能加载)确认适用的加载策略。
    完整读取 `authority`/`independent` 正文和调用必需路径，只映射运行环境可见且可独立使用的技能。
@@ -65,17 +66,6 @@ Provider 数据绑定由 Provider 管理，不复制到项目接入配置。
 - 技能用 `--skill-root-binding '<path>::<decision>[::<authority-path>]'`、`--skill-loading '<canonical-skill>::<load-policy>'`。
   合并或移除旧加载策略时使用 `--reconcile-skill-loading`。
 - Provider 规则原文用 `--project-rules-file '<canonical-skill>::<path>'`。完整参数以生成器的 `--help` 为准。
-
-## 迁移 1.x 项目
-
-用户授权迁移时，用 `--migrate-legacy` 试运行并核对旧文件、保留的绑定和新配置。
-支持 Schema v3/v4 的受管 `workflow-rule.md` 及其 `workflow-rule.state.json`，Schema v2 Markdown 明确拒绝。
-生成器优先识别旧 AGENTS 受管块的路径，默认检查 `docs/workflow-rule.md`。
-非默认旧路径也可用 `--legacy-workflow-rule-path` 明确指定。
-已有受管 AGENTS 时传 `--manage-agents` 与 `--expected-agents-sha256`，在已有迁移授权内用 `--write` 或 `--commit` 落盘。
-若旧条目有多种加载策略，先按生成器报告确认仍有效的一项。
-
-迁移提交 `.sacha/project.json`（JSON schema 2）并切换获准更新的 AGENTS 受管块。旧 Markdown 和状态文件原样保留，迁移后由 JSON 提供机器配置。旧文件中仍适用的自定义说明可继续作为历史资料查看，若要作为现行项目规则，应纳入已确认的规则绑定。
 
 ## 输出
 

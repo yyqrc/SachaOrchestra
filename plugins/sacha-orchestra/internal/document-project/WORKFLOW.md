@@ -11,7 +11,7 @@
      配置派生位置、目录、Roadmap 和 Project Context 不走该入口。
      用 `human-request` 沿用此写入授权，无需读取项目接入配置。
      选 `create` 或 `update`，更新时读取原件并提供 `expected_target_sha256`。
-   - 用户明确请求文档但未指定发布文档目标时，按已确认的项目接入配置处理。只有旧版配置时，按 [setup-project 迁移](../../skills/setup-project/SKILL.md#迁移-1x-项目)处理接入缺口。只处理该文档请求。
+   - 用户明确请求文档但未指定发布文档目标时，按已确认的项目接入配置处理。缺少 `.sacha/project.json` 时按 [setup-project](../../skills/setup-project/SKILL.md) 的规则补齐接入配置。只处理该文档请求。
    - Roadmap 调用时沿用其已选定的 `template_profile`、完整正文和写入参数。阶段、依赖和各阶段对应的实施规格由 Roadmap 确定。
    - `closeout` 把“存档”或组合动作的文档分支映射为 `human-request` 时，按同一显式请求处理；不读取、完成或替代 Spec；
    - [自动存档](#自动存档)使用 `goal-closeout`，仅用已完成 Spec 对应的最终事实。

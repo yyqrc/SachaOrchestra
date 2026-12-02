@@ -1,8 +1,7 @@
-"""Project rules, Skill roots, SCM and legacy integration discovery."""
+"""Project rules, Skill roots, SCM and managed entry discovery."""
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import re
 from pathlib import Path, PurePosixPath
@@ -10,10 +9,8 @@ from pathlib import Path, PurePosixPath
 from integration_config import (
     PROJECT_CONFIG,
     SetupError,
-    _file_state,
     _normalize_relative_path,
     _read_discovery_text,
-    _shared_path,
     shared,
 )
 from skill_assessment import (
@@ -22,12 +19,6 @@ from skill_assessment import (
 from agents_block import (
     _agents_bounds,
 )
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from generate_project_integration import SetupConfig
-
-LEGACY_WORKFLOW = "docs/workflow-rule.md"
 CONVENTIONAL_SKILL_ROOTS = (".agents/skills", ".codex/skills", ".claude/skills")
 CONVENTIONAL_RULE_NAMES = ("TEAM.md", "PROJECT.md", "EditorTools.md")
 MAX_DISCOVERY_FILES = 256
@@ -96,40 +87,15 @@ def _extract_relative_paths(text: str) -> tuple[str, ...]:
     return tuple(sorted(paths))
 
 
-def _legacy_source(root: Path, config: SetupConfig) -> tuple[dict, dict[Path, tuple]]:
-    path_input = config.legacy_workflow_rule_path
-    candidate, _ = _normalize_relative_path(root, config.agents_path, "agents_path")
-    if path_input is None and candidate.is_file():
-        text = candidate.read_bytes()
-        bounds = _agents_bounds(text)
-        if bounds:
-            block = text[bounds[0]:bounds[1]].decode("utf-8")
-            if not config.migrate_legacy and f"读取 `{PROJECT_CONFIG}`" in block:
-                raise SetupError("Managed AGENTS references a missing .sacha/project.json; restore the configuration")
-            match = re.search(r"读取 `([^`]+\.md)`。沿用已有授权", block)
-            if match:
-                path_input = match[1]
-    path, _ = _normalize_relative_path(root, path_input or LEGACY_WORKFLOW, "legacy_workflow_rule_path")
-    state_path, _ = _normalize_relative_path(
-        root, path.with_suffix(".state.json").relative_to(root).as_posix(), "legacy workflow state",
-    )
-    snapshots = {source: _file_state(source) for source in (path, state_path)}
-    workflow = snapshots[path][1]
-    state = snapshots[state_path][1]
-    if workflow is None and state is None:
-        if config.migrate_legacy or path_input is not None:
-            raise SetupError("No legacy workflow rule found for migration")
-        return {}, snapshots
-    if workflow is None:
-        raise SetupError("legacy workflow state exists without its workflow rule")
-    if not config.migrate_legacy:
-        raise SetupError("Legacy project integration found. Run setup with --migrate-legacy.")
-    module_path = _shared_path.with_name("project_integration_legacy.py")
-    spec = importlib.util.spec_from_file_location("sacha_project_integration_legacy", module_path)
-    assert spec is not None and spec.loader is not None
-    legacy = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(legacy)
-    return legacy.parse_legacy(workflow, state, SetupError), snapshots
+def _check_missing_project_config_reference(agents_path: Path) -> None:
+    if not agents_path.is_file():
+        return
+    text = agents_path.read_bytes()
+    bounds = _agents_bounds(text)
+    if bounds is not None:
+        managed = text[bounds[0]:bounds[1]].decode("utf-8")
+        if f"读取 `{PROJECT_CONFIG}`" in managed:
+            raise SetupError("Managed AGENTS references a missing .sacha/project.json; restore the configuration")
 
 
 def _discover_project_integration(
@@ -137,7 +103,6 @@ def _discover_project_integration(
     *,
     agents_path: Path,
     agents_rel: str,
-    legacy_sources: set[str],
     configured_rule_paths: tuple[str, ...],
     configured_skill_roots: tuple[str, ...],
     human_guide: str | None,
@@ -157,8 +122,6 @@ def _discover_project_integration(
             resolved, relative = _relative_existing_path(root, path)
         except SetupError as exc:
             unresolved.append({"path": "<invalid>", "reason": str(exc)})
-            return
-        if relative in legacy_sources:
             return
         if resolved.is_file():
             entry = rule_paths.setdefault(relative, {"path": resolved, "sources": set(), "depth": depth})

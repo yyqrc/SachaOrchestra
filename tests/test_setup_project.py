@@ -784,15 +784,57 @@ Inspect project state and return a bounded report.
         self.assertEqual(["TEAM.md"], stored["ignored_rule_candidates"])
         self.assertEqual([], generator.run_setup(self.config(project))["changed_files"])
 
+    def test_archived_setup_document_is_not_used_as_a_rule_on_create_or_refresh(self) -> None:
+        project = self.create_project("archived-setup")
+        agents = project / "AGENTS.md"
+        agents.write_text("# Project instructions\n\n[Archived configuration](docs/archived-setup.md)\n",
+                          encoding="utf-8")
+        archive = project / "docs" / "archived-setup.md"
+        archive.parent.mkdir()
+        original = b"<!-- Generator: sacha-orchestra:setup-project -->\n\n[Old rules](old-rules.md)\n"
+        archive.write_bytes(original)
+        archive.with_name("old-rules.md").write_text("# Old rules\n", encoding="utf-8")
+        config = self.config(project, manage_agents=False)
+
+        created = self.apply_setup(config)
+        self.assertEqual(("ok", "committed"), (created["status"], created["transaction"]))
+        self.assertEqual(["AGENTS.md"], [item["path"] for item in created["discovery"]["rule_candidates"]])
+        stored = json.loads((project / generator.PROJECT_CONFIG).read_bytes())
+        self.assertEqual(2, stored["schema_version"])
+        self.assertEqual(["AGENTS.md"], [item["path"] for item in stored["rule_bindings"]])
+        refreshed = self.apply_setup(config)
+        self.assertEqual(("ok", "no_changes"), (refreshed["status"], refreshed["transaction"]))
+        self.assertEqual(original, archive.read_bytes())
+
     def test_missing_json_with_current_managed_entry_is_not_reinitialized(self) -> None:
-        project = self.create_project("missing-configuration")
-        self.apply_setup(self.config(project))
-        target = project / generator.PROJECT_CONFIG
-        target.unlink()
-        dry = generator.run_setup(self.config(project))
-        self.assertEqual(("refused", "no_write"), (dry["status"], dry["transaction"]))
-        self.assertIn("restore the configuration", dry["conflicts"][0])
-        self.assertFalse(target.exists())
+        for index, agents_path in enumerate(("AGENTS.md", "rules/AGENTS.md")):
+            project = self.create_project(f"missing-configuration-{index}")
+            config = self.config(project, agents_path=agents_path)
+            self.assertEqual("committed", self.apply_setup(config)["transaction"])
+            target = project / generator.PROJECT_CONFIG
+            target.unlink()
+            agents = project / agents_path
+            original = agents.read_bytes()
+            for write, manage_agents in ((False, True), (True, True), (True, False)):
+                with self.subTest(agents_path=agents_path, write=write, manage_agents=manage_agents):
+                    result = generator.run_setup(
+                        self.config(project, agents_path=agents_path, manage_agents=manage_agents),
+                        write=write,
+                    )
+                    self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
+                    self.assertEqual(
+                        ["Managed AGENTS references a missing .sacha/project.json; restore the configuration"],
+                        result["conflicts"],
+                    )
+                    self.assertFalse(target.exists())
+                    self.assertEqual(original, agents.read_bytes())
+
+    def test_agents_target_cannot_be_the_project_config(self) -> None:
+        project = self.create_project("config-target-collision")
+        result = self.apply_setup(self.config(project, agents_path=generator.PROJECT_CONFIG))
+        self.assertEqual(("refused", "no_write"), (result["status"], result["transaction"]))
+        self.assertIn("Project AGENTS must be separate from project configuration", result["conflicts"])
+        self.assertEqual([], list(project.iterdir()))
 
     def test_refuses_stale_hash_and_unsafe_target_without_writing(self) -> None:
         stale_project = self.root / "stale"
@@ -814,171 +856,11 @@ Inspect project state and return a bounded report.
             with self.subTest(path=unsafe_path):
                 project = self.create_project(f"unsafe-{index}")
                 result = generator.run_setup(
-                    self.config(project, legacy_workflow_rule_path=unsafe_path),
+                    self.config(project, agents_path=unsafe_path),
                     write=True,
                 )
                 self.assertEqual("no_write", result["transaction"])
                 self.assertEqual([], list(project.iterdir()))
-
-    def test_refuses_non_current_managed_schema(self) -> None:
-        project = self.root / "obsolete-schema"
-        workflow = project / "docs" / "workflow-rule.md"
-        workflow.parent.mkdir(parents=True)
-        workflow.write_text(
-            "<!-- Generator: sacha-orchestra:setup-project -->\n"
-            "<!-- Schema Version: 2 -->\n",
-            encoding="utf-8",
-        )
-
-        result = generator.run_setup(
-            self.config(project, migrate_legacy=True),
-            write=True,
-        )
-        self.assertEqual("refused", result["status"])
-        self.assertEqual("no_write", result["transaction"])
-        self.assertEqual(
-            "<!-- Generator: sacha-orchestra:setup-project -->\n"
-            "<!-- Schema Version: 2 -->\n",
-            workflow.read_text(encoding="utf-8"),
-        )
-        self.assertFalse((project / "AGENTS.md").exists())
-
-    def test_migrate_v3_and_v4_preserves_bindings_rules_and_legacy_bytes(self) -> None:
-        for version in (3, 4):
-            with self.subTest(version=version):
-                project = self.root / f"migration-{version}"
-                legacy = project / "handbook" / "old-integration.md"
-                legacy.parent.mkdir(parents=True)
-                state = legacy.with_suffix(".state.json")
-                agents = project / "AGENTS.md"
-                rule = "## Custom engineering rules\n"
-                (project / "TEAM.md").write_text("# Old candidate\n", encoding="utf-8")
-                (project / "engineering.md").write_text(rule, encoding="utf-8")
-                (project / "guide.md").write_text("# Human guide\n", encoding="utf-8")
-                (project / ".agents" / "skills").mkdir(parents=True)
-                storage = self.root / f"external-{version}"
-                storage.mkdir()
-                skill = (
-                    "### Capability bindings\n- `after-write-authorization`：`old.guard` -> `provider:guard`"
-                    if version == 3 else "### Skill loading\n- `change-authorized`\n  - `provider:guard`"
-                )
-                legacy.write_text(
-                    f"<!-- Generator: sacha-orchestra:setup-project -->\n<!-- Schema Version: {version} -->\n"
-                    "- Project AGENTS：`AGENTS.md`\n- SCM：未配置\n- Human Guide：`guide.md`\n"
-                    "### Rule bindings\n- `role-entry`：`engineering.md` = engine edits；verify after writes\n"
-                    "### Skill roots\n- `.agents/skills`：`authority`\n"
-                    f"{skill}\n### Storage\n- Spec：`{storage / 'plan'}`\n"
-                    "- Roadmap：`handbook/roadmap`\n"
-                    "- Roadmap 文件：`<YYYY-MM-DD>-<short-slug>-roadmap.md`\n"
-                    "- 项目文档：`on-request` -> `handbook/archive`；write = `per-write-confirmation`\n"
-                    "## Human-authored note\nKeep this exact text.\n",
-                    encoding="utf-8",
-                )
-                self.write_json(
-                    state,
-                    {
-                        "generator": "sacha-orchestra:setup-project", "schemaVersion": 1,
-                        "ignoredRuleCandidates": ["TEAM.md"],
-                    },
-                )
-                start, end = generator.LEGACY_AGENTS_MARKERS
-                before = b"# Local rules\r\n[Legacy notes](handbook/old-integration.md)\r\n"
-                after = b"\r\nKeep this suffix.\r\n"
-                block = (
-                    f"{start}\r\n- 工作需要项目接入配置时，读取 `handbook/old-integration.md`。沿用已有授权。\r\n"
-                    f"{generator.PROJECT_RULES_BEGIN}provider:project-rules -->\r\n"
-                    "## Retained Provider rules\r\n"
-                    f"{generator.PROJECT_RULES_END}provider:project-rules -->\r\n"
-                    f"{end}"
-                )
-                agents.write_bytes(before + block.encode("utf-8") + after)
-                snapshot = legacy.read_bytes(), state.read_bytes()
-
-                config = generator.SetupConfig(
-                    project_root=project, manage_agents=True, expected_agents_sha256=digest(agents),
-                    migrate_legacy=True,
-                )
-                denied = generator.run_setup(generator.SetupConfig(project_root=project))
-                self.assertIn("--migrate-legacy", denied["conflicts"][0])
-                self.assertFalse((project / generator.PROJECT_CONFIG).exists())
-                result = self.apply_setup(config)
-                self.assertEqual("committed", result["transaction"], result["conflicts"])
-                stored = json.loads((project / generator.PROJECT_CONFIG).read_bytes())
-                self.assertEqual(2, stored["schema_version"])
-                self.assertEqual("guide.md", stored["human_guide"])
-                self.assertEqual(str(storage), stored["spec_storage"]["base"])
-                self.assertEqual(str(storage / "CONTEXT.md"), stored["spec_storage"]["context_path"])
-                self.assertEqual("non-portable", stored["spec_storage"]["portability"])
-                self.assertEqual("handbook/roadmap", stored["roadmap_storage"]["root"])
-                self.assertEqual("handbook/archive", stored["documentation"]["root"])
-                self.assertEqual("per-write-confirmation", stored["documentation"]["write_authorization"])
-                self.assertEqual(["TEAM.md"], stored["ignored_rule_candidates"])
-                self.assertEqual([{"decision": "authority", "authority": None, "path": ".agents/skills"}], stored["skill_root_bindings"])
-                self.assertEqual([
-                    {"path": "AGENTS.md", "purpose": "project instructions", "load_policy": "always"},
-                    {"path": "engineering.md", "purpose": "engine edits；verify after writes", "load_policy": "role-entry"},
-                ], stored["rule_bindings"])
-                self.assertEqual([{"skill": "provider:guard", "load_policy": "change-authorized"}], stored["skill_loadings"])
-                self.assertEqual(["provider:project-rules"], stored["project_rules"])
-                self.assertEqual(snapshot, (legacy.read_bytes(), state.read_bytes()))
-                self.assertTrue(agents.read_bytes().startswith(before))
-                self.assertTrue(agents.read_bytes().endswith(after))
-                self.assertIn(b"`.sacha/project.json`", agents.read_bytes())
-                self.assertIn(b"## Retained Provider rules", agents.read_bytes())
-                self.assertEqual("refused", generator.run_setup(config)["status"])
-                refreshed = generator.run_setup(generator.SetupConfig(project_root=project, manage_agents=True))
-                self.assertEqual("ready", refreshed["status"], refreshed["conflicts"])
-                self.assertEqual([], refreshed["changed_files"])
-
-    def test_migration_source_change_between_targets_rolls_back_new_config(self) -> None:
-        project = self.root / "migration-race"
-        legacy = project / "docs" / "workflow-rule.md"
-        legacy.parent.mkdir(parents=True)
-        original = (
-            "<!-- Generator: sacha-orchestra:setup-project -->\n<!-- Schema Version: 4 -->\n"
-            "- SCM：未配置\n- Spec：`docs/plan`\n- 项目文档：`disabled`\n"
-        ).encode("utf-8")
-        legacy.write_bytes(original)
-
-        def modify_source(index, _relative, _prepared):
-            if index == 1:
-                legacy.write_bytes(original + b"Concurrent human note\n")
-
-        result = self.apply_setup(
-            generator.SetupConfig(project_root=project, migrate_legacy=True, manage_agents=True),
-            _test_hooks={"before_replace": modify_source},
-        )
-        self.assertEqual("rolled_back", result["transaction"], result["conflicts"])
-        self.assertFalse((project / generator.PROJECT_CONFIG).exists())
-        self.assertFalse((project / "AGENTS.md").exists())
-        self.assertEqual(original + b"Concurrent human note\n", legacy.read_bytes())
-
-    def test_refuses_invalid_or_orphaned_workflow_state(self) -> None:
-        project = self.create_project("invalid-workflow-state")
-        source = project / "docs" / "workflow-rule.md"
-        source.parent.mkdir()
-        source.write_text("<!-- Generator: sacha-orchestra:setup-project -->\n<!-- Schema Version: 4 -->\n- Spec：`docs/plan`\n- 项目文档：`disabled`\n", encoding="utf-8")
-        state = project / "docs" / "workflow-rule.state.json"
-        state.write_text("{}\n", encoding="utf-8")
-
-        invalid = generator.run_setup(self.config(project, migrate_legacy=True))
-        self.assertEqual("refused", invalid["status"])
-        self.assertEqual("no_write", invalid["transaction"])
-
-        orphan = self.root / "orphaned-workflow-state"
-        orphan_state = orphan / "docs" / "workflow-rule.state.json"
-        orphan_state.parent.mkdir(parents=True)
-        self.write_json(
-            orphan_state,
-            {
-                "generator": "sacha-orchestra:setup-project",
-                "schemaVersion": 1,
-                "ignoredRuleCandidates": [],
-            },
-        )
-        orphaned = generator.run_setup(self.config(orphan, migrate_legacy=True))
-        self.assertEqual("refused", orphaned["status"])
-        self.assertEqual("no_write", orphaned["transaction"])
 
     def test_rolls_back_when_second_target_write_fails(self) -> None:
         project = self.create_project("rollback")

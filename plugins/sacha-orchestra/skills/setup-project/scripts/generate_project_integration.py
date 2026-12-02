@@ -44,7 +44,6 @@ try:
         shared,
     )
     from skill_assessment import (
-        LEGACY_SKILL_LOAD_POLICY_ALIASES,
         PROJECT_SKILL_ADMISSIONS,
         PROJECT_SKILL_SIDE_EFFECTS,
         SKILL_LOAD_POLICIES,
@@ -86,13 +85,12 @@ try:
     from integration_discovery import (
         CONVENTIONAL_RULE_NAMES,
         CONVENTIONAL_SKILL_ROOTS,
-        LEGACY_WORKFLOW,
         MAX_DISCOVERY_FILES,
+        _check_missing_project_config_reference,
         _discover_git_marker,
         _discover_project_integration,
         _extract_relative_paths,
         _is_valid_git_marker,
-        _legacy_source,
         _relative_existing_path,
         _relative_marker_source,
     )
@@ -104,8 +102,6 @@ finally:
 class SetupConfig:
     project_root: Path
     agents_path: str = "AGENTS.md"
-    migrate_legacy: bool = False
-    legacy_workflow_rule_path: str | None = None
     spec_base_kind: str | None = None
     spec_base: str | None = None
     roadmap_root_kind: str | None = None
@@ -257,17 +253,15 @@ def run_setup(
         project_config_path = shared.config_path(root, SetupError)
         project_config_state = _file_state(project_config_path)
         config_existed, config_preimage, config_hash = project_config_state
-        legacy_sources = {}
-        if config_existed:
-            if config.migrate_legacy or config.legacy_workflow_rule_path is not None:
-                raise SetupError("This project already has .sacha/project.json")
-            existing_values = shared.parse_project_config(config_preimage, SetupError)
-        else:
-            existing_values, legacy_sources = _legacy_source(root, config)
+        existing_values = shared.parse_project_config(config_preimage, SetupError) if config_existed else {}
         effective_agents_path = config.agents_path
         if config.agents_path == "AGENTS.md" and existing_values.get("agents_path"):
             effective_agents_path = str(existing_values["agents_path"])
         agents_path, agents_rel = _normalize_relative_path(root, effective_agents_path, "agents_path")
+        if agents_path == project_config_path:
+            raise SetupError("Project AGENTS must be separate from project configuration")
+        if not config_existed:
+            _check_missing_project_config_reference(agents_path)
         human_guide = None
         effective_human_guide = config.human_guide or existing_values.get("human_guide")
         if effective_human_guide:
@@ -394,13 +388,6 @@ def run_setup(
         skill_loadings = _parse_skill_loadings(config.skill_loadings)
         unavailable_skills = _normalize_unavailable_skills(config.unavailable_skills)
         existing_skill_loadings = tuple(existing_values.get("skill_loadings", ()))
-        skill_loading_dirty = tuple(
-            str(item) for item in existing_values.get("skill_loading_dirty", ())
-        )
-        if agents_path == project_config_path or agents_path in legacy_sources:
-            raise SetupError("Project AGENTS must be separate from project configuration and migration sources")
-        if config.migrate_legacy and agents_path.is_file() and _agents_bounds(agents_path.read_bytes()) and not config.manage_agents:
-            raise SetupError("Migration must update the existing managed AGENTS block with --manage-agents")
     except (OSError, UnicodeError, SetupError) as exc:
         result = _base_result("<invalid>", "<invalid>", config.manage_agents)
         message = str(exc) if isinstance(exc, (SetupError, UnicodeError)) else f"filesystem operation failed: {type(exc).__name__}"
@@ -408,15 +395,10 @@ def run_setup(
         return result
 
     result = _base_result(PROJECT_CONFIG, agents_rel, config.manage_agents)
-    if config.migrate_legacy:
-        result["legacy_migration"] = {"policy": "retain", "sources": [
-            path.relative_to(root).as_posix() for path, state in legacy_sources.items() if state[0]
-        ]}
     discovery = _discover_project_integration(
         root,
         agents_path=agents_path,
         agents_rel=agents_rel,
-        legacy_sources={path.relative_to(root).as_posix() for path in legacy_sources},
         configured_rule_paths=config.rule_paths,
         configured_skill_roots=config.skill_roots,
         human_guide=human_guide,
@@ -482,7 +464,6 @@ def run_setup(
         tuple(requested_skill_loadings[key] for key in sorted(requested_skill_loadings)),
         reconcile=config.reconcile_skill_loading,
         unavailable_skills=unavailable_skills,
-        dirty_entries=skill_loading_dirty,
     )
     admitted_project_bindings = {
         item["skill"]
@@ -619,11 +600,9 @@ def run_setup(
     if not targets:
         result.update(status="ok", transaction="no_changes")
         return result
-    def check_sources() -> None:
+
+    def check_project_config() -> None:
         shared.config_path(root, SetupError)
-        for path, snapshot in legacy_sources.items():
-            if _file_state(path) != snapshot:
-                raise SetupError("Legacy migration source changed after validation")
         if not any(target["path"] == project_config_path for target in targets):
             if _file_state(project_config_path) != project_config_state:
                 raise SetupError("Project configuration changed after validation")
@@ -631,7 +610,7 @@ def run_setup(
     created_dirs: list[Path] = []
     prepared: dict[str, Path] = {}
     try:
-        check_sources()
+        check_project_config()
         for target in targets:
             created_dirs.extend(_create_parent_dirs(root, target["path"].parent))
         for target in targets:
@@ -652,7 +631,7 @@ def run_setup(
             hook = hooks.get("before_replace")
             if hook:
                 hook(index, target["relative"], dict(prepared))
-            check_sources()
+            check_project_config()
             existed, _, current_hash = _file_state(target["path"])
             if existed != target["existed"] or current_hash != target["pre_hash"]:
                 raise SetupError("target changed immediately before replacement")
@@ -672,7 +651,7 @@ def run_setup(
                 hook(index, target["relative"], target["path"])
             if sha256_bytes(target["path"].read_bytes()) != target["generated_hash"]:
                 raise OSError("post-replacement hash validation failed")
-        check_sources()
+        check_project_config()
     except Exception as exc:  # fault injection deliberately exercises this boundary
         result["conflicts"].append(f"replacement failed: {type(exc).__name__}: {exc}")
         atomic_transaction = exc.transaction if isinstance(exc, shared.AtomicWriteConflict) else "no_write"
@@ -739,8 +718,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Generate Sacha Project Integration files safely.")
     parser.add_argument("--project-root", required=True, type=Path)
     parser.add_argument("--agents-path", default="AGENTS.md")
-    parser.add_argument("--migrate-legacy", action="store_true")
-    parser.add_argument("--legacy-workflow-rule-path")
     parser.add_argument("--spec-base-kind", choices=tuple(sorted(shared.PATH_KINDS)))
     parser.add_argument(
         "--spec-base",
@@ -819,8 +796,6 @@ def main() -> int:
     config = SetupConfig(
         project_root=args.project_root,
         agents_path=args.agents_path,
-        migrate_legacy=args.migrate_legacy,
-        legacy_workflow_rule_path=args.legacy_workflow_rule_path,
         spec_base_kind=args.spec_base_kind,
         spec_base=args.spec_base,
         roadmap_root_kind=args.roadmap_root_kind,

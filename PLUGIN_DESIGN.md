@@ -184,7 +184,7 @@ flowchart TD
 | 插件反馈 | `sacha-feedback` | 在另一个任务查明反馈，并交给唯一的处理任务 | 按适配器查找和移交，先用已有授权和任务引用 | 目标任务按自身请求核对写入和外部动作授权 |
 | 标记完成和存档 | [closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md) | 处理把 Spec 标为完成或存档的明确请求 | 组合请求先标记完成，再交 `document-project` 写入存档，分别报告结果 | 改动限于当前 Spec 的状态或本次存档，不移动 Spec 或创建 `docs/done` |
 | 项目文档 | [document-project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 处理明确的文档请求和符合条件的自动存档 | 按已有授权选择目标及模板，写入后回读 | 写入范围随文档类型确定。不代写路线内容或 Spec，也不启动主要角色 |
-| 项目接入 | `setup-project` | 在 `.sacha/project.json` 配置项目规则、技能加载和文档位置 | 沿用已有设置。试运行确认后原子写入 JSON 与获准更新的 AGENTS 受管块。1.x 旧配置通过[显式迁移](plugins/sacha-orchestra/skills/setup-project/SKILL.md#迁移-1x-项目)切换 | 只写获准的项目配置 |
+| 项目接入 | `setup-project` | 在 `.sacha/project.json` 配置项目规则、技能加载和文档位置 | 沿用已有设置。试运行确认后原子写入 JSON 与获准更新的 AGENTS 受管块 | 只写获准的项目配置 |
 | 代理配置 | `setup-agents` | 为用户选定的受支持工具创建、更新或核对 Sacha 管理的代理配置 | 配置 Codex 能力代理，或核实 Codex 通过 ACP 调用 Antigravity 所需的角色与连接。已有授权且目标明确时直接写入，按需试运行 | 只管理 Sacha 的用户配置。实际能力以宿主调用结果为准 |
 | 大胆建议 | [crazy](plugins/sacha-orchestra/skills/crazy/SKILL.md) | 提出大胆的方向和方案 | 围绕当前目标发散建议 | 独立的一句话技能，只提供建议，不执行方案 |
 | 复述理解 | [mirror](plugins/sacha-orchestra/skills/mirror/SKILL.md) | 复述对用户目标和问题的理解 | 用自己的话说明当前理解 | 独立的一句话技能，交付复述 |
