@@ -1,0 +1,5 @@
+interface:
+  display_name: "GGO"
+  short_description: "把实施与验证交给本机 Codex（GPT）执行，由当前会话复审把关并砍掉多余设计"
+policy:
+  allow_implicit_invocation: false

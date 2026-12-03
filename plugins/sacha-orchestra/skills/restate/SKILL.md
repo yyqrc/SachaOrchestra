@@ -1,5 +1,5 @@
 ---
-name: mirror
+name: restate
 description: 用户希望核对你是否理解了自己的目标和正在解决的问题时使用。
 ---
 

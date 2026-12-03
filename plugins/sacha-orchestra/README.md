@@ -2,50 +2,50 @@
 
 > 文档身份：插件发布使用；位于发布 `root` 内。
 
-Sacha Orchestra 是一套跨宿主的项目工作流插件。这里列出安装后可用的入口，以及各项运行规则的位置。
+Sacha Orchestra 是一套面向 Codex 与 Antigravity（反重力）的项目工作流插件。这里汇总安装后的全部入口以及各项运行规则的位置。
 
 ## 默认入口
 
-Codex 与 Antigravity（反重力）先根据 `using-sacha` 的简短说明判断当前任务是否需要专门的探索、规划、协调、评审或恢复。普通请求在当前任务直接处理。你也可以在任一宿主中主动调用入口，具体发现与调用方式见对应适配器。
+Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前任务是否需要专门的探索、规划、协调、评审或恢复；普通请求直接在当前任务完成。你也可以在任一宿主里手动调用入口，具体发现与调用方式见对应适配器。
 
-日常按请求只读探索，或在已确认范围内实施和验证。继续已有任务时沿用有效决定、授权和工作记录。需要专门步骤时由[入口技能](skills/using-sacha/SKILL.md)选择。另开任务、向指定任务发消息、安装和发布分别核对[授权](core/invariants.md#授权与范围)。
+日常任务按请求只读探索，或在已确认范围内实施和验证；继续已有任务时沿用有效决定、授权和工作记录。需要专门步骤时由[智能入口](skills/using-sacha/SKILL.md)分流。另开任务、向指定任务发消息、安装和发布均须分别核对[授权](core/invariants.md#授权与范围)。
 
 ## 显式入口
 
-- 高级入口：`planner`、`executor`、`reviewer`；显式 `explore` 在窄授权下只读调查，可按[探索卡](skills/explore/SKILL.md)保存必要决定或预览独立界面草稿。
-- 明确调用 `roadmap` 可编写长期项目路线图，必要时用 `explore` 补齐事实。路线图由 `document-project` 保存到配置指定的目录。需要另开任务编写 Spec 时，会说明新任务的目标并沿用已有创建授权。路线图的写入授权只适用于原任务。
-- 明确要求写项目文档时，`using-sacha` 直接进入[项目文档流程](internal/document-project/WORKFLOW.md)。
-  明确指定的合规发布文档路径覆盖本次写入，其他目标按项目接入配置处理。
-  [自动存档](internal/document-project/WORKFLOW.md#自动存档)沿该流程。
-- 明确要求「把 Spec 标为已完成」或「存档」时，`using-sacha` 直接进入[收尾流程](internal/closeout/WORKFLOW.md)。完成条件满足时只更新原规格状态行。两项一起请求时，先标记完成，再写入存档。
-- `sacha-feedback` 只由 Human 在另一个真实任务手动调用，可提交流程问题、使用反馈或插件开发想法。来源任务交付唯一目标任务 reference 后结束，目标任务按普通任务重新判断。
-- [内部协调流程](internal/manager/WORKFLOW.md)仅供主任务在需要统一协调时读取。
-- `setup-project`、`setup-agents` 是主流程外显式配置能力，不属于 workflow 入口。
+- **核心角色**：`planner`、`executor`、`reviewer`，以及只读探索 `explore`（按 [Explore 规则](skills/explore/SKILL.md)在授权内保存决定或预览界面草稿）。
+- **路线图**：明确调用 `roadmap` 编写跨阶段项目路线图，需要时调用 `explore` 补齐事实，最后由 `document-project` 写入配置目录。需要另开任务写 Spec 时会说明新任务目标并核对创建授权；路线图写入授权只限于原任务。
+- **项目文档与存档**：明确要求写项目文档时，`using-sacha` 直接进入[项目文档流程](internal/document-project/WORKFLOW.md)（用户直接指定符合要求的项目内发布文档路径时覆盖本次写入，其余文档按[入口与首查](internal/document-project/WORKFLOW.md#输入与首查)及项目接入配置处理）；[自动存档](internal/document-project/WORKFLOW.md#自动存档)同样走该流程。
+- **标记 Spec 完成与收尾**：明确要求把 Spec 标为完成或存档时，`using-sacha` 直接进入[收尾流程](internal/closeout/WORKFLOW.md)——满足完成条件时只在原规格里更新状态行；组合请求先标记完成，再写入存档。
+- **插件反馈**：`sacha-feedback` 由用户在另一个真实任务中手动调用，用于提交流程问题、使用反馈或插件改进想法；来源任务交付唯一目标链接或标识后结束，目标任务接手后按普通请求重新判断。
+- **内部协调与配置**：[内部协调流程](internal/manager/WORKFLOW.md)仅供主任务在需要统一协调时读取；`setup-project` 和 `setup-agents` 是主流程之外的显式配置技能。
 
-入口不会扩大写入、安装、Git、发布、远程资源或高影响动作授权。
+调用任何入口都不会扩大写入、安装、Git、发布、远程资源或高影响动作的授权。
 
 ## 一句话技能
 
-这四个技能可独立使用，正文各一句，不依赖工作流或角色切换。
+以下十二个独立技能正文各一句，不依赖工作流或角色切换：
 
-- [crazy](skills/crazy/SKILL.md)：大胆的方向和方案。
-- [mirror](skills/mirror/SKILL.md)：复述对目标和问题的理解。
-- [talking](skills/talking/SKILL.md)：帮助准确表达想法。
-- [cure](skills/cure/SKILL.md)：针对重复错误给出防错方案及验证方法。
+- [crazy](skills/crazy/SKILL.md)：提供大胆、突破常规的方向和方案（只提建议，不执行）。
+- [restate](skills/restate/SKILL.md)：用自己的话复述对目标和问题的理解。
+- [talking](skills/talking/SKILL.md)：帮用户补齐准确表达想法所需的词汇。
+- [cure](skills/cure/SKILL.md)：针对反复出现的真实错误提出防错方案和验证方法（只提建议，不执行）。
+- [roast](skills/roast/SKILL.md)：站在反对者角度提前挑出当前想法或方案最致命的漏洞与隐藏前提（只提建议，不执行）。
+- [trim](skills/trim/SKILL.md)：对当前方案或实现做减法，找出可直接删掉而不影响核心目标的步骤、抽象或功能（只提建议，不执行）。
+- [sharpen](skills/sharpen/SKILL.md)：把粗糙想法或提示词改写得更深入、精准和专业，只返回打磨后的版本而不执行。
+- [ggo](skills/ggo/SKILL.md)：仅手动调用，在既有授权与单写入者边界内把实施与验证交给本机 Codex（GPT）执行，由当前会话复审把关并砍掉多余设计。
+- [unslop](skills/unslop/SKILL.md)：去掉文档、文案或说明里的 AI 套话、空洞修饰词和废话，保留直接克制的自然表达。
+- [prove](skills/prove/SKILL.md)：要求拿出真实运行输出或前后对比证据，直接证明改动按预期生效。
+- [why](skills/why/SKILL.md)：不改代码，结合上下文和提交历史查清某段代码或设计当初的来由、取舍与历史包袱。
+- [repro](skills/repro/SKILL.md)：暂不动手修复，先用最小步骤稳定复现问题并给出复现路径与直接现象。
 
-`crazy` 和 `cure` 只提供建议和方案。
+## 运行规则导航
 
-## 运行规则
+- [共同规则](core/invariants.md)：授权、单写入者、评审独立性、证据与结果状态、共享术语。
+- [交互规则](core/interaction.md)：进度、可见/实测证据、多轮决策对齐和等待用户时的回复要求。
+- [using-sacha](skills/using-sacha/SKILL.md)：入口判断与恢复；按需进入[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
+- 项目接入配置保存在项目根目录的 `.sacha/project.json`。
+- [Codex 适配器](adapters/codex/runtime-adapter.md)：支持主任务派发原生子代理；[外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)覆盖跨模型只读探索、评审与续接（日常优先获准的 Gemini，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用）。
+- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：在主会话直接推进调查、规划、实施和自检；跨模型探索、独立评审与桌面协同优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同），其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用。
+- [外部 Agent 共用约定](adapters/external-agents.md)：双宿主共用的模型特性与选路优先级（含 OMP / CBC 限制）、只读调用、续接、回执及失败恢复。
 
-- [共同规则](core/invariants.md)定义授权、单写入者、评审独立性、证据和术语。[交互规则](core/interaction.md)规定提问、进度及交付。
-- [using-sacha](skills/using-sacha/SKILL.md) 判断入口。
-  按任务读取[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
-
-项目接入使用项目根的 `.sacha/project.json`。
-
-- [Codex Adapter](adapters/codex/runtime-adapter.md)支持主任务派发原生子代理。
-  [Codex 外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)说明只读探索、评审和续接，日常优先选用获准的 Gemini；OMP（Opus）严格仅用于 L2 双模型评审或用户明确指定（CBC 仅用于显式指定）。
-- [Antigravity Adapter](adapters/antigravity/runtime-adapter.md)在主会话完成普通调查、规划、实施和自检。跨模型探索、独立评审与桌面协同自动优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同，便于在桌面端查看复核 GPT 内容）；OMP（Opus）严格仅用于 L2 双模型评审或用户明确指定（CBC 仅用于显式指定）。独立顶层会话的评审用途见适配器。
-- [外部 Agent 共用约定](adapters/external-agents.md)说明只读调用、续接、回执、失败恢复及 OMP / CBC 配置。
-
-源码和文档用于核对规则与实现。需要确认插件是否已安装、新会话能否发现它、子代理能否派发或实际运行行为时，分别用对应场景的直接证据判断。
+源码和文档用于核对规则与实现；要确认插件已安装、新会话可发现、子代理可派发或真实运行表现，须以对应运行环境的直接证据为准。
