@@ -93,26 +93,35 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 反向质询或同对象连续复评满足[续接条件](../../internal/manager/WORKFLOW.md#工作单元与就绪)时，用 `--resume-result <上一次成功回执>` 续接原会话，只传新增材料。
 脚本以回执的 `session_id` 调用 `codex exec --sandbox read-only resume`，沿用回执的工作目录和已记录的模型与强度，显式传参可覆盖。
 回执缺少模型或强度时由 CLI 使用本机设置。
-- **已有活跃会话通信。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话使用 [codex_queue.py](scripts/codex_queue.py)。
-  沿用该线程的模型、权限和负责范围，避免同时以 `exec resume` 驱动。
-  脚本先核对目标的唯一 rollout 并记下完整行基线，再发一次 `codex queue`。
-  默认传 `--resume`，唤醒失败以警告记录，是否收到回复以 rollout 为准。
-  需要仅入队并等待现有会话处理时加 `--no-resume`。
+- **已有活跃会话通信与桌面共享协同。** 仅在用户明确授权与本机 Codex 桌面协同时使用：
+  - **优先通道（共享 `app-server` 底座在线时）。** 使用 [codex_app_server.py](scripts/codex_app_server.py) 连接本机回环共享 `app-server`（自动从 `CODEX_DESKTOP_HOST_STATE_FILE` / `~/.codex-desktop-host/state.json` 发现端点，也可用 `--endpoint` 或 `--state-file` 显式指定）。支持 `probe` 探测连通、`list` / `status` 查会话、`send` 续接已有线程或新建共享桌面会话（沿用共享底座及桌面侧已下发的工具与 Computer Use 配置，实际可用工具以目标会话暴露结果为准）、`interrupt` 显式中断指定轮次。脚本严格按自身 `thread_id` 与 `turn_id` 过滤事件，拒绝向已查明忙碌的线程叠发，绝不替桌面或其他客户端回答审批或动态工具请求；对续接的已有桌面线程超时绝不自动中断，若 `turn/start` 响应丢失则标记 `turn_state="unknown"` 避免盲目重发。
 
-  ```text
-  python -B <codex_queue.py 的路径> --thread <threadId> --cwd <已核对的目录> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
-  ```
+    ```text
+    python -B <codex_app_server.py 的路径> probe
+    python -B <codex_app_server.py 的路径> send --thread <threadId> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
+    ```
 
-  Python 进程只增量读取目标 rollout 已换行的记录，先确认该消息已被消费，再核对回合完成或中断。
-  等待只用本地文件 IO，模型只在目标会话实际处理消息时参与。
-  默认等待 600 秒，每 1 秒读一次，可用 `--timeout`、`--poll-interval` 调整。
-  用 `--codex-home` 指定已有会话的目录，缺省取 `CODEX_HOME` 或 `~/.codex`。
+    新开桌面会话时改传 `--cwd <已核对的目录>`（可按需加 `--model`、`--reasoning-effort`、`--timeout <秒>`）。该客户端只作纯消费者，不启停或替换桌面底座。
+  - **回退通道（未启用共享底座、仅普通打开桌面时）。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话使用 [codex_queue.py](scripts/codex_queue.py)。
+    沿用该线程的模型、权限和负责范围，避免同时以 `exec resume` 驱动。
+    脚本先核对目标的唯一 rollout 并记下完整行基线，再发一次 `codex queue`。
+    默认传 `--resume`，唤醒失败以警告记录，是否收到回复以 rollout 为准。
+    需要仅入队并等待现有会话处理时加 `--no-resume`。
 
-  超时或结果未知时保留原回执，使用相同 `--thread` 和 `--codex-home` 加 `--wait-only --after-line <N>` 继续只读等待。
-按 rollout 确认 `N` 在目标回合内，已有 `message_line` 时优先用它。
-仅在已确认 `baseline_line` 后的首个终止事件属于目标回合时才直接从基线续等。
-等待模式会返回书签后的首个完成或中断，可结合 `turn_id` 核对归属。
-结果未知时沿用原标识及已排队事实，避免盲目重发。
+    ```text
+    python -B <codex_queue.py 的路径> --thread <threadId> --cwd <已核对的目录> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
+    ```
+
+    Python 进程只增量读取目标 rollout 已换行的记录，先确认该消息已被消费，再核对回合完成或中断。
+    等待只用本地文件 IO，模型只在目标会话实际处理消息时参与。
+    默认等待 600 秒，每 1 秒读一次，可用 `--timeout`、`--poll-interval` 调整。
+    用 `--codex-home` 指定已有会话的目录，缺省取 `CODEX_HOME` 或 `~/.codex`。
+
+    超时或结果未知时保留原回执，使用相同 `--thread` 和 `--codex-home` 加 `--wait-only --after-line <N>` 继续只读等待。
+    按 rollout 确认 `N` 在目标回合内，已有 `message_line` 时优先用它。
+    仅在已确认 `baseline_line` 后的首个终止事件属于目标回合时才直接从基线续等。
+    等待模式会返回书签后的首个完成或中断，可结合 `turn_id` 核对归属。
+    结果未知时沿用原标识及已排队事实，避免盲目重发。
 
 ### 4.3 本机 OMP ACP（及显式指定 CBC ACP）
 
@@ -195,10 +204,7 @@ Roadmap 后续规划的 `prompt` 明确“使用 Sacha Planner”，携带唯一
 - 跨模型本机 Codex CLI：保存 [codex_exec.py](scripts/codex_exec.py) 本轮完整 JSON 回执，核对 `session_id`、`turn_state`、`process_exit_code`、`last_message`、`usage`、错误和警告。
   模型和强度来自 CLI 事件中的值或显式配置，字段为空表示未记录。
   若需核对原始轨迹，按会话 ID 只读查询 `rollout-*.jsonl`。
-- Codex 桌面会话通信：保存 [codex_queue.py](scripts/codex_queue.py) 回执。
-  以 `thread_id`、`rollout_path`、`baseline_line`、`last_line` 复核记录范围，以 `message_seen` 和 `message_line` 核对消息消费。
-  已排队时按可用记录核对 `queued_message_id` 与唤醒警告，实际结果由 `turn_state`、`turn_id`、`last_message` 或中断原因支持。
-  仅等待模式只证明观察到终止事件。
+- Codex 桌面会话通信：走共享底座时保存 [codex_app_server.py](scripts/codex_app_server.py) 回执，核对 `endpoint`、`endpoint_source`、`thread_id`、`turn_id`、`turn_state`、`last_message`、警告和错误；走队列回退时保存 [codex_queue.py](scripts/codex_queue.py) 回执，以 `thread_id`、`rollout_path`、`baseline_line`、`last_line` 复核记录范围，以 `message_seen` 和 `message_line` 核对消息消费，已排队时按可用记录核对 `queued_message_id` 与唤醒警告，实际结果由 `turn_state`、`turn_id`、`last_message` 或中断原因支持（仅等待模式只证明观察到终止事件）。
 - 跨模型本机 OMP / CBC ACP：核对每轮回执的 `sessionId`、`confirmed_model`（OMP 含 `confirmed_thinking`）、`turn_state`、`stop_reason`、`process_exit_code`、`usage` / `usage_updates` 和实际回复。
 - 实际改动：以 `cprobe` / VCS 差异、产物回读和原始验证结果为准。会话存在或 `CreateConversation` 返回本身不证明目标完成。
 - 迁移、后续规划与反馈：分别记录目标身份、创建或查询结果、`state.runState`、可读的接收内容和实际结果；无法向已有顶层会话追加消息时明确交付缺口。

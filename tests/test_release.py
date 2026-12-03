@@ -227,6 +227,7 @@ class ReleaseScriptTests(unittest.TestCase):
                 "scripts/cbc_acp.py",
                 "adapters/antigravity/scripts/codex_exec.py",
                 "adapters/antigravity/scripts/codex_queue.py",
+                "adapters/antigravity/scripts/codex_app_server.py",
                 "internal/document-project/scripts/generate_project_document.py",
                 "internal/document-project/scripts/document_common.py",
                 "internal/document-project/scripts/document_roadmap.py",
@@ -424,7 +425,7 @@ class ReleaseScriptTests(unittest.TestCase):
         helper = "plugins/sacha-orchestra/scripts/acp_common.py"
         self.assertEqual(
             release.narrow_test_modules([helper], set()),
-            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_cli_contracts", "tests.test_codex_exec", "tests.test_codex_queue", "tests.test_omp_acp"],
+            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_cli_contracts", "tests.test_codex_app_server", "tests.test_codex_exec", "tests.test_codex_queue", "tests.test_omp_acp"],
         )
         helper = "plugins/sacha-orchestra/scripts/omp_acp.py"
         self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cli_contracts", "tests.test_omp_acp"])
@@ -450,6 +451,10 @@ class ReleaseScriptTests(unittest.TestCase):
         self.assertTrue(helper.is_file())
         path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_queue.py"
         self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_cli_contracts", "tests.test_codex_queue"])
+        helper = adapter / "scripts" / "codex_app_server.py"
+        self.assertTrue(helper.is_file())
+        path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_app_server.py"
+        self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_codex_app_server"])
 
     def test_shared_project_test_support_selects_all_consumers(self) -> None:
         path = "tests/project_test_support.py"

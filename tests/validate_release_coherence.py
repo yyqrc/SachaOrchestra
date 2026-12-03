@@ -62,6 +62,7 @@ REQUIRED_ENTRYPOINTS = (
     PLUGIN / "scripts" / "cbc_acp.py",
     PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_exec.py",
     PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_queue.py",
+    PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_app_server.py",
     SETUP_PROJECT_SCRIPT.with_name("resolve_provider_queries.py"),
     PLUGIN / "scripts" / "template_catalog.py",
     PLUGIN / "scripts" / "project_integration.py",

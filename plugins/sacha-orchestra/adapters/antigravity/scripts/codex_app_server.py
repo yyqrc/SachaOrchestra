@@ -1,0 +1,630 @@
+"""Communicate with a local shared Codex Desktop app-server over loopback WebSocket."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import socket
+import struct
+import sys
+import time
+from urllib.parse import urlsplit
+
+script = Path(__file__).resolve()
+sys.path[:0] = [str(script.parents[3] / "scripts")]
+try:
+    from acp_common import check_result_file, emit_result
+finally:
+    del sys.path[:1]
+
+
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
+DEFAULT_ENDPOINT = "ws://127.0.0.1:45231"
+CLIENT_INFO = {"name": "sacha-antigravity", "title": "Sacha Antigravity Adapter", "version": "1.0.0"}
+
+
+def validate_local_endpoint(value: str) -> tuple[str, str, int]:
+    """Validate and normalize a loopback-only ws:// endpoint."""
+    parsed = urlsplit(value.strip())
+    host = parsed.hostname
+    if (
+        parsed.scheme != "ws"
+        or host not in {"127.0.0.1", "::1"}
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in {"", "/"}
+        or parsed.port is None
+    ):
+        raise ValueError("Endpoint must be loopback ws://127.0.0.1:<port> or ws://[::1]:<port> without path or credentials")
+    netloc = f"[{host}]:{parsed.port}" if ":" in host else f"{host}:{parsed.port}"
+    return f"ws://{netloc}", host, parsed.port
+
+
+def default_state_file() -> Path:
+    explicit = os.environ.get("CODEX_DESKTOP_HOST_STATE_FILE")
+    if explicit:
+        return Path(explicit).expanduser().resolve()
+    state_dir = os.environ.get("CODEX_DESKTOP_HOST_STATE_DIR")
+    if state_dir:
+        return (Path(state_dir).expanduser() / "state.json").resolve()
+    return (Path.home() / ".codex-desktop-host" / "state.json").resolve()
+
+
+def resolve_endpoint(explicit_endpoint: str | None, state_file: Path | None) -> tuple[str, str, int, dict]:
+    meta: dict[str, object] = {"source": "default", "state_file": None, "host_phase": None}
+    if explicit_endpoint:
+        endpoint, host, port = validate_local_endpoint(explicit_endpoint)
+        meta["source"] = "arg"
+        return endpoint, host, port, meta
+    env_endpoint = os.environ.get("CODEX_DESKTOP_HOST_ENDPOINT")
+    if env_endpoint and state_file is None:
+        endpoint, host, port = validate_local_endpoint(env_endpoint)
+        meta["source"] = "env"
+        return endpoint, host, port, meta
+    candidate = state_file.expanduser().resolve() if state_file is not None else default_state_file()
+    meta["state_file"] = str(candidate)
+    if candidate.is_file():
+        data = json.loads(candidate.read_text(encoding="utf-8-sig"))
+        if isinstance(data, dict):
+            meta["host_phase"] = data.get("phase")
+            raw = data.get("endpoint")
+            if isinstance(raw, str) and raw.strip():
+                endpoint, host, port = validate_local_endpoint(raw)
+                meta["source"] = "state_file"
+                return endpoint, host, port, meta
+    elif state_file is not None:
+        raise FileNotFoundError(f"Host state file not found: {candidate}")
+    endpoint, host, port = validate_local_endpoint(DEFAULT_ENDPOINT)
+    return endpoint, host, port, meta
+
+
+class WebSocketError(RuntimeError):
+    pass
+
+
+class LoopbackWebSocket:
+    """Minimal zero-dependency RFC 6455 text WebSocket client for loopback connections."""
+
+    def __init__(self, host: str, port: int, timeout: float = 8.0):
+        self.host = host
+        self.port = port
+        self.sock: socket.socket | None = None
+        self.buffer = bytearray()
+        self.connect(timeout)
+
+    def connect(self, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
+        sock = socket.create_connection((self.host, self.port), timeout=timeout)
+        self.sock = sock
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        host_header = f"[{self.host}]:{self.port}" if ":" in self.host else f"{self.host}:{self.port}"
+        handshake = (
+            f"GET / HTTP/1.1\r\n"
+            f"Host: {host_header}\r\n"
+            f"Upgrade: websocket\r\n"
+            f"Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Key: {key}\r\n"
+            f"Sec-WebSocket-Version: 13\r\n\r\n"
+        ).encode("ascii")
+        self._apply_deadline(deadline)
+        sock.sendall(handshake)
+        header_bytes = self._read_until(b"\r\n\r\n", limit=16384, deadline=deadline)
+        header_text = header_bytes.decode("iso-8859-1")
+        lines = header_text.split("\r\n")
+        if not lines or " 101 " not in lines[0]:
+            self.close()
+            raise WebSocketError(f"WebSocket handshake failed: {lines[0] if lines else 'empty response'}")
+        headers: dict[str, str] = {}
+        for line in lines[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                headers[k.strip().lower()] = v.strip()
+        expected = base64.b64encode(hashlib.sha1((key + WS_GUID).encode("ascii")).digest()).decode("ascii")
+        if headers.get("sec-websocket-accept") != expected:
+            self.close()
+            raise WebSocketError("WebSocket handshake rejected: invalid Sec-WebSocket-Accept")
+
+    def _apply_deadline(self, deadline: float) -> None:
+        assert self.sock is not None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("WebSocket read timed out")
+        self.sock.settimeout(remaining)
+
+    def _read_more(self, deadline: float) -> bytes:
+        assert self.sock is not None
+        self._apply_deadline(deadline)
+        chunk = self.sock.recv(65536)
+        if not chunk:
+            raise EOFError("WebSocket connection closed by peer")
+        return chunk
+
+    def _read_until(self, marker: bytes, limit: int, deadline: float) -> bytes:
+        while True:
+            idx = self.buffer.find(marker)
+            if idx != -1:
+                end = idx + len(marker)
+                out = bytes(self.buffer[:end])
+                del self.buffer[:end]
+                return out
+            if len(self.buffer) > limit:
+                raise WebSocketError("WebSocket handshake response too large")
+            self.buffer.extend(self._read_more(deadline))
+
+    def _read_exact(self, n: int, deadline: float) -> bytes:
+        while len(self.buffer) < n:
+            self.buffer.extend(self._read_more(deadline))
+        out = bytes(self.buffer[:n])
+        del self.buffer[:n]
+        return out
+
+    def _send_frame(self, opcode: int, payload: bytes) -> None:
+        assert self.sock is not None
+        length = len(payload)
+        mask = os.urandom(4)
+        header = bytearray([0x80 | opcode])
+        if length < 126:
+            header.append(0x80 | length)
+        elif length < 65536:
+            header.append(0x80 | 126)
+            header.extend(struct.pack("!H", length))
+        else:
+            header.append(0x80 | 127)
+            header.extend(struct.pack("!Q", length))
+        header.extend(mask)
+        masked = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def send_text(self, text: str) -> None:
+        self._send_frame(0x1, text.encode("utf-8"))
+
+    def recv_text(self, timeout: float) -> str:
+        assert self.sock is not None
+        deadline = time.monotonic() + max(0.001, timeout)
+        fragments: list[bytes] = []
+        frame_opcode: int | None = None
+        while True:
+            b1, b2 = self._read_exact(2, deadline)
+            fin = (b1 & 0x80) != 0
+            opcode = b1 & 0x0F
+            masked = (b2 & 0x80) != 0
+            length = b2 & 0x7F
+            if length == 126:
+                length = struct.unpack("!H", self._read_exact(2, deadline))[0]
+            elif length == 127:
+                length = struct.unpack("!Q", self._read_exact(8, deadline))[0]
+            if length > MAX_PAYLOAD_BYTES:
+                raise WebSocketError(f"WebSocket payload exceeds {MAX_PAYLOAD_BYTES} bytes")
+            mask_key = self._read_exact(4, deadline) if masked else None
+            payload = self._read_exact(length, deadline) if length else b""
+            if mask_key:
+                payload = bytes(b ^ mask_key[i & 3] for i, b in enumerate(payload))
+            if opcode == 0x8:
+                try:
+                    self._send_frame(0x8, b"")
+                except OSError:
+                    pass
+                raise EOFError("WebSocket closed by server")
+            if opcode == 0x9:
+                self._send_frame(0xA, payload)
+                continue
+            if opcode == 0xA:
+                continue
+            if opcode in (0x1, 0x2):
+                if frame_opcode is not None:
+                    raise WebSocketError("Unexpected nested data frame")
+                frame_opcode = opcode
+                fragments = [payload]
+            elif opcode == 0x0:
+                if frame_opcode is None:
+                    raise WebSocketError("Unexpected continuation frame")
+                fragments.append(payload)
+            else:
+                continue
+            if fin:
+                data = b"".join(fragments)
+                if frame_opcode == 0x1:
+                    return data.decode("utf-8", errors="replace")
+                fragments = []
+                frame_opcode = None
+
+    def close(self) -> None:
+        sock = self.sock
+        self.sock = None
+        if sock is None:
+            return
+        try:
+            sock.settimeout(0.5)
+            self.sock = sock
+            self._send_frame(0x8, b"")
+        except OSError:
+            pass
+        finally:
+            self.sock = None
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+
+class AppServerRpcClient:
+    """JSON-RPC client over LoopbackWebSocket with early-message buffering."""
+
+    def __init__(self, host: str, port: int, timeout: float = 15.0):
+        self.ws = LoopbackWebSocket(host, port, timeout=min(timeout, 8.0))
+        self.request_timeout = timeout
+        self.next_id = 1
+        self.inbox: list[dict] = []
+        self.server_info: dict = {}
+
+    def initialize(self) -> dict:
+        self.server_info = self.request(
+            "initialize",
+            {"clientInfo": CLIENT_INFO, "capabilities": {"experimentalApi": True}},
+            timeout=min(self.request_timeout, 10.0),
+        )
+        self.notify("initialized", {})
+        return self.server_info
+
+    def notify(self, method: str, params: dict | None = None) -> None:
+        self.ws.send_text(json.dumps({"method": method, "params": params or {}}, ensure_ascii=False))
+
+    def request(self, method: str, params: dict | None = None, timeout: float | None = None) -> dict:
+        req_id = self.next_id
+        self.next_id += 1
+        self.ws.send_text(json.dumps({"id": req_id, "method": method, "params": params or {}}, ensure_ascii=False))
+        deadline = time.monotonic() + (self.request_timeout if timeout is None else timeout)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"RPC request timed out: {method}")
+            raw = self.ws.recv_text(remaining)
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            if "method" in message:
+                self.inbox.append(message)
+                continue
+            if message.get("id") != req_id:
+                continue
+            if "error" in message and message["error"] is not None:
+                err = message["error"]
+                detail = err.get("message") if isinstance(err, dict) else str(err)
+                raise RuntimeError(f"{method}: {detail or 'RPC error'}")
+            result = message.get("result")
+            return result if isinstance(result, dict) else {"value": result}
+
+    def next_event(self, deadline: float) -> dict:
+        if self.inbox:
+            return self.inbox.pop(0)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Timed out waiting for app-server event")
+            raw = self.ws.recv_text(remaining)
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                continue
+            if isinstance(message, dict) and "method" in message:
+                return message
+
+    def close(self) -> None:
+        self.ws.close()
+
+
+def handle_probe(client: AppServerRpcClient, receipt: dict) -> None:
+    result = client.request("thread/list", {"limit": 1, "archived": False})
+    receipt.update(
+        status="ok",
+        reachable=True,
+        server_info=client.server_info,
+        thread_sample_count=len(result.get("data") or []),
+    )
+
+
+def handle_list(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
+    result = client.request("thread/list", {"limit": args.limit, "sortKey": "updated_at", "archived": False})
+    threads = []
+    for entry in result.get("data") or []:
+        if not isinstance(entry, dict):
+            continue
+        status = entry.get("status")
+        threads.append({
+            "id": entry.get("id"),
+            "title": entry.get("title") or entry.get("preview") or "",
+            "cwd": entry.get("cwd"),
+            "status": status.get("type") if isinstance(status, dict) else status,
+            "updatedAt": entry.get("updatedAt") or entry.get("updated_at"),
+        })
+    receipt.update(status="ok", reachable=True, threads=threads)
+
+
+def handle_status(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
+    result = client.request("thread/read", {"threadId": args.thread, "includeTurns": False})
+    thread = result.get("thread") if isinstance(result.get("thread"), dict) else {}
+    status = thread.get("status")
+    receipt.update(
+        status="ok",
+        reachable=True,
+        thread_id=thread.get("id") or args.thread,
+        thread_status=status.get("type") if isinstance(status, dict) else status,
+        cwd=thread.get("cwd"),
+    )
+
+
+def handle_interrupt(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
+    turn_id = args.turn
+    if not turn_id:
+        result = client.request("thread/read", {"threadId": args.thread, "includeTurns": True})
+        turns = (result.get("thread") or {}).get("turns") or []
+        for entry in reversed(turns):
+            if isinstance(entry, dict) and entry.get("status") == "inProgress" and entry.get("id"):
+                turn_id = entry["id"]
+                break
+    if not turn_id:
+        receipt.update(status="ok", reachable=True, thread_id=args.thread, interrupted=False)
+        return
+    client.request("turn/interrupt", {"threadId": args.thread, "turnId": turn_id})
+    receipt.update(status="ok", reachable=True, thread_id=args.thread, turn_id=turn_id, interrupted=True)
+
+
+def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
+    prompt = args.prompt_file.read_text(encoding="utf-8-sig")
+    if not prompt.strip() or "\0" in prompt:
+        raise ValueError("--prompt-file must contain nonempty text without NUL")
+
+    created_new_thread = False
+    existing_turn_ids: set[str] = set()
+    if args.thread:
+        read_res = client.request("thread/read", {"threadId": args.thread, "includeTurns": True})
+        thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else {}
+        status = thread_info.get("status")
+        status_type = status.get("type") if isinstance(status, dict) else status
+        turns = thread_info.get("turns") or []
+        for entry in turns:
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+                existing_turn_ids.add(entry["id"])
+        has_in_progress = any(isinstance(entry, dict) and entry.get("status") == "inProgress" for entry in turns)
+        if status_type == "active" or has_in_progress:
+            receipt.update(thread_id=args.thread, turn_state="busy")
+            receipt["errors"].append("Target desktop thread is currently active; wait for completion or interrupt first")
+            return
+        resumed = client.request("thread/resume", {"threadId": args.thread})
+        thread = resumed.get("thread") if isinstance(resumed.get("thread"), dict) else {"id": args.thread}
+        thread_id = thread.get("id") or args.thread
+    else:
+        cwd = args.cwd.resolve(strict=True)
+        if not cwd.is_dir():
+            raise ValueError("--cwd must be an existing directory")
+        params: dict[str, object] = {"cwd": str(cwd)}
+        if args.model:
+            params["model"] = args.model
+        started = client.request("thread/start", params)
+        thread = started.get("thread") if isinstance(started.get("thread"), dict) else {}
+        thread_id = thread.get("id")
+        if not isinstance(thread_id, str) or not thread_id:
+            raise RuntimeError("thread/start did not return a thread id")
+        created_new_thread = True
+        receipt["cwd"] = str(cwd)
+
+    receipt["thread_id"] = thread_id
+    # Discard stale buffered events collected prior to our turn/start, while noting any pre-existing turn IDs.
+    for buffered in client.inbox:
+        bparams = buffered.get("params") if isinstance(buffered.get("params"), dict) else {}
+        if bparams.get("threadId") == thread_id:
+            bturn = bparams.get("turnId") or (bparams.get("turn") or {}).get("id")
+            if isinstance(bturn, str) and bturn:
+                existing_turn_ids.add(bturn)
+    client.inbox.clear()
+
+    turn_params: dict[str, object] = {
+        "threadId": thread_id,
+        "input": [{"type": "text", "text": prompt}],
+    }
+    if args.reasoning_effort:
+        turn_params["effort"] = args.reasoning_effort
+
+    deadline = time.monotonic() + args.timeout
+    # Once turn/start is transmitted, delivery is no longer "not_sent" if the RPC response is lost or times out.
+    receipt["turn_state"] = "unknown"
+    try:
+        turn_res = client.request("turn/start", turn_params, timeout=min(args.timeout, 30.0))
+    except (TimeoutError, EOFError, OSError, WebSocketError) as exc:
+        receipt["errors"].append(
+            f"turn/start outcome is unknown ({exc}); check thread status via 'status --thread {thread_id}' before retrying"
+        )
+        return
+    except RuntimeError as exc:
+        receipt["turn_state"] = "not_sent"
+        receipt["errors"].append(str(exc))
+        return
+
+    turn = turn_res.get("turn") if isinstance(turn_res.get("turn"), dict) else {}
+    turn_id = turn.get("id")
+    if not isinstance(turn_id, str) or not turn_id:
+        receipt["errors"].append(
+            f"turn/start returned no turn id; check thread status via 'status --thread {thread_id}' before retrying"
+        )
+        return
+    merged_into_existing = (not created_new_thread) and (turn_id in existing_turn_ids)
+    if merged_into_existing:
+        receipt["warnings"].append(
+            f"turn/start returned pre-existing turn {turn_id}; another client may have started a turn concurrently"
+        )
+    receipt.update(turn_id=turn_id, turn_state="running")
+
+    last_message = None
+    try:
+        while True:
+            event = client.next_event(deadline)
+            method = event.get("method")
+            params = event.get("params") if isinstance(event.get("params"), dict) else {}
+            if params.get("threadId") != thread_id:
+                continue
+            event_turn = params.get("turnId") or (params.get("turn") or {}).get("id")
+            if event_turn and event_turn != turn_id:
+                continue
+
+            # Never answer server requests (approvals / desktop dynamic tools) on behalf of other clients or desktop UI.
+            if "id" in event and event["id"] is not None:
+                receipt["warnings"].append(f"Desktop interaction requested during turn: {method}")
+                continue
+
+            if method == "item/completed":
+                item = params.get("item") if isinstance(params.get("item"), dict) else {}
+                if item.get("type") == "agentMessage" and isinstance(item.get("text"), str):
+                    last_message = item["text"]
+            elif method == "turn/completed":
+                finished = params.get("turn") if isinstance(params.get("turn"), dict) else {}
+                turn_status = finished.get("status") or "completed"
+                receipt["last_message"] = last_message
+                if turn_status == "completed":
+                    receipt.update(status="completed", turn_state="completed")
+                else:
+                    receipt["turn_state"] = turn_status
+                    err = finished.get("error")
+                    detail = err.get("message") if isinstance(err, dict) else None
+                    receipt["errors"].append(detail or f"Turn finished with status: {turn_status}")
+                return
+    except (TimeoutError, KeyboardInterrupt) as exc:
+        receipt["turn_state"] = "timeout" if isinstance(exc, TimeoutError) else "interrupted"
+        receipt["last_message"] = last_message
+        receipt["errors"].append(str(exc) or "Turn wait stopped before completion")
+        # Only auto-interrupt a newly created thread exclusively owned by this invocation; never auto-interrupt a resumed shared thread.
+        if created_new_thread:
+            try:
+                client.request("turn/interrupt", {"threadId": thread_id, "turnId": turn_id}, timeout=5.0)
+                receipt["interrupted"] = True
+            except Exception as interrupt_exc:
+                receipt["interrupted"] = False
+                receipt["warnings"].append(f"Could not confirm turn/interrupt: {interrupt_exc}")
+        else:
+            receipt["interrupted"] = False
+            receipt["warnings"].append(
+                f"Did not auto-interrupt resumed shared desktop turn {turn_id}; check desktop or run 'interrupt --thread {thread_id} --turn {turn_id}' explicitly"
+            )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--endpoint", help="Explicit loopback ws://127.0.0.1:<port> endpoint")
+    parser.add_argument("--state-file", type=Path, help="Explicit CodexDesktopHost state.json path")
+    parser.add_argument("--result-file", type=Path, help="Write the JSON receipt to a new UTF-8 file")
+    parser.add_argument("--timeout", type=float, default=600.0, help="Overall timeout in seconds")
+
+    sub_common = argparse.ArgumentParser(add_help=False)
+    sub_common.add_argument("--endpoint", default=argparse.SUPPRESS, help="Explicit loopback ws://127.0.0.1:<port> endpoint")
+    sub_common.add_argument("--state-file", type=Path, default=argparse.SUPPRESS, help="Explicit CodexDesktopHost state.json path")
+    sub_common.add_argument("--result-file", type=Path, default=argparse.SUPPRESS, help="Write the JSON receipt to a new UTF-8 file")
+    sub_common.add_argument("--timeout", type=float, default=argparse.SUPPRESS, help="Overall timeout in seconds")
+
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("probe", parents=[sub_common], help="Check whether the local shared Codex app-server is reachable")
+
+    list_cmd = sub.add_parser("list", parents=[sub_common], help="List recent active/non-archived desktop threads")
+    list_cmd.add_argument("--limit", type=int, default=20)
+
+    status_cmd = sub.add_parser("status", parents=[sub_common], help="Read one thread's current status")
+    status_cmd.add_argument("--thread", required=True)
+
+    interrupt_cmd = sub.add_parser("interrupt", parents=[sub_common], help="Interrupt an active turn on a thread")
+    interrupt_cmd.add_argument("--thread", required=True)
+    interrupt_cmd.add_argument("--turn")
+
+    send_cmd = sub.add_parser("send", parents=[sub_common], help="Create or resume a shared desktop thread and run one turn")
+    send_cmd.add_argument("--thread", help="Existing desktop thread ID to resume")
+    send_cmd.add_argument("--cwd", type=Path, help="Working directory when creating a new thread")
+    send_cmd.add_argument("--prompt-file", type=Path, required=True)
+    send_cmd.add_argument("--model")
+    send_cmd.add_argument("--reasoning-effort")
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be finite and positive")
+    if args.command == "list" and args.limit <= 0:
+        parser.error("--limit must be positive")
+    if args.command == "send":
+        if bool(args.thread) == (args.cwd is not None):
+            parser.error("send requires exactly one of --thread or --cwd")
+        if args.thread and args.model:
+            parser.error("--model cannot be combined with --thread when resuming an existing desktop session")
+        if args.thread and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.thread):
+            parser.error("--thread must be an exact session ID")
+    if args.command in ("status", "interrupt") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.thread):
+        parser.error("--thread must be an exact session ID")
+
+    receipt: dict[str, object] = {
+        "status": "error",
+        "command": args.command,
+        "reachable": False,
+        "endpoint": None,
+        "endpoint_source": None,
+        "state_file": None,
+        "host_phase": None,
+        "thread_id": getattr(args, "thread", None),
+        "turn_id": getattr(args, "turn", None),
+        "turn_state": "not_sent" if args.command == "send" else None,
+        "last_message": None,
+        "errors": [],
+        "warnings": [],
+    }
+
+    try:
+        check_result_file(args.result_file)
+    except OSError as exc:
+        receipt["errors"].append(str(exc))
+        return emit_result(receipt, None, 4)
+
+    client: AppServerRpcClient | None = None
+    try:
+        endpoint, host, port, meta = resolve_endpoint(args.endpoint, args.state_file)
+        receipt.update(
+            endpoint=endpoint,
+            endpoint_source=meta["source"],
+            state_file=meta["state_file"],
+            host_phase=meta["host_phase"],
+        )
+        client = AppServerRpcClient(host, port, timeout=min(args.timeout, 15.0))
+        client.initialize()
+        receipt["reachable"] = True
+        if args.command == "probe":
+            handle_probe(client, receipt)
+        elif args.command == "list":
+            handle_list(client, args, receipt)
+        elif args.command == "status":
+            handle_status(client, args, receipt)
+        elif args.command == "interrupt":
+            handle_interrupt(client, args, receipt)
+        elif args.command == "send":
+            handle_send(client, args, receipt)
+    except (ValueError, OSError, EOFError, WebSocketError, RuntimeError, TimeoutError) as exc:
+        receipt["errors"].append(str(exc))
+    finally:
+        if client is not None:
+            client.close()
+
+    ok = receipt["status"] in ("ok", "completed")
+    return emit_result(receipt, args.result_file, 0 if ok else 2)
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    raise SystemExit(main())
