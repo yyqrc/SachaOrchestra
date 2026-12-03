@@ -331,6 +331,53 @@ class CodexAppServerTests(unittest.TestCase):
                 self.invoke(*bad_args)
             self.assertEqual(ctx.exception.code, 2)
 
+    def test_resumed_thread_detects_concurrent_merge_instead_of_false_completed(self):
+        scenario = {"kind": "no_started"}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-shared", "status": {"type": "idle"}, "turns": []}}})
+            elif m == "thread/resume":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-shared"}}})
+            elif m == "turn/start":
+                kind = scenario["kind"]
+                cid = msg["params"].get("clientUserMessageId")
+                if kind == "foreign_image_and_own":
+                    send({"method": "turn/started", "params": {"threadId": "thr-shared", "turn": {"id": "turn-race"}}})
+                    send({"method": "item/completed", "params": {"threadId": "thr-shared", "turnId": "turn-race", "item": {"type": "userMessage", "id": "u-img", "clientId": None, "content": [{"type": "localImage", "path": "x.png"}]}}})
+                elif kind == "foreign_same_text":
+                    send({"method": "turn/started", "params": {"threadId": "thr-shared", "turn": {"id": "turn-race"}}})
+                    send({"method": "item/completed", "params": {"threadId": "thr-shared", "turnId": "turn-race", "item": {"type": "userMessage", "id": "u-other", "clientId": "other-client", "content": [{"type": "text", "text": self.prompt.read_text(encoding="utf-8")}]}}})
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-race"}}})
+                if kind == "clean":
+                    send({"method": "turn/started", "params": {"threadId": "thr-shared", "turn": {"id": "turn-race"}}})
+                    send({"method": "item/completed", "params": {"threadId": "thr-shared", "turnId": "turn-race", "item": {"type": "userMessage", "id": "u-own", "clientId": cid, "content": [{"type": "text", "text": self.prompt.read_text(encoding="utf-8")}]}}})
+                elif kind == "foreign_image_and_own":
+                    send({"method": "item/completed", "params": {"threadId": "thr-shared", "turnId": "turn-race", "item": {"type": "userMessage", "id": "u-own", "clientId": cid, "content": [{"type": "text", "text": self.prompt.read_text(encoding="utf-8")}]}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-shared", "turnId": "turn-race", "item": {"type": "agentMessage", "text": "SHARED_REPLY"}}})
+                send({"method": "turn/completed", "params": {"threadId": "thr-shared", "turn": {"id": "turn-race", "status": "completed"}}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        for kind in ("no_started", "foreign_image_and_own", "foreign_same_text"):
+            scenario["kind"] = kind
+            code, receipt, _ = self.invoke("send", "--thread", "thr-shared", "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+            self.assertEqual(code, 2, kind)
+            self.assertEqual(receipt["status"], "error", kind)
+            self.assertEqual(receipt["turn_state"], "merged_concurrent", kind)
+
+        # Clean resumed turn with matching turn/started and exclusive own clientId.
+        scenario["kind"] = "clean"
+        code, receipt, _ = self.invoke("send", "--thread", "thr-shared", "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["turn_state"], "completed")
+        self.assertEqual(receipt["last_message"], "SHARED_REPLY")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.3`。发布身份以 annotated tag `v2.1.3` 及远端核对结果为准。
-- 当前源码版本：`2.1.3`。
+- 当前发布版本：`2.1.4`。发布身份以 annotated tag `v2.1.4` 及远端核对结果为准。
+- 当前源码版本：`2.1.4`。
+- `2.1.4` 为 Antigravity 适配器新增零第三方依赖的 Codex 桌面共享 `app-server` 回环客户端（`adapters/antigravity/scripts/codex_app_server.py`），支持从 `~/.codex-desktop-host/state.json` 自动发现端点，提供 `probe` / `list` / `status` / `send` / `interrupt` 能力并保留 `codex_queue.py` 作为未启用共享底座时的回退通道；客户端严格按 `thread_id`/`turn_id` 隔离事件、不代答其他客户端审批或动态工具请求、续接共享线程超时不自动中断、未观察到本轮 `turn/started` 时标记 `merged_concurrent` 避免并发合入误报完成、`turn/start` 响应丢失时标记 `unknown`，并同步补齐单测与 `scripts/release.py` 发布映射。该版经源码单测、发布一致性校验、本机 `CodexDesktopHost` 真实共享桌面会话联调（含只读 `cua_repl` 验证）及只读 Codex CLI 独立复审核实。
 - `2.1.3` 在 `reviewer/SKILL.md` 与 `internal/manager/WORKFLOW.md` 固化严格不跳读复审与协调验收纪律（要求读全截断差异、新增文件正文及测试断言/mock，禁止仅凭摘要或总测试通过数放行，判 `Accepted` 前逐条核对原始需求并列出非阻塞瑕疵）；补齐 `acp_common.py` 的 `"thinking"` 只读白名单、`omp_acp.py` Windows 下 `.exe`/`.cmd` 优先查找顺序、`tests/test_cli_contracts.py` 对 `--trusted-extension` 缺文件硬失败的实测契约测试（复用生产 `omp_acp.launcher()`）及 `external-agents.md` 守卫失败与零消耗握手说明。该版经发布快照候选验证（发布一致性检查及 ACP/OMP/CLI 契约测试）与 Codex 独立复审（`Accepted`）核实。
 - `2.1.2` 接入 Oh My Pi（OMP）只读 ACP 客户端（`omp_acp.py` 与 `omp_readonly_guard.mjs`）作为 Codex 与 Antigravity 双宿主跨模型探索和独立评审的默认次选，保留 `cbc_acp.py` 供显式指定 CBC 使用；在 `acp_common.py` 补充透传 `session/prompt` 终态 `usage`，并补齐单测、契约测试与发布窄测映射。该版经 254 项源码单测（守卫微调后复跑 `tests.test_omp_acp` 14 项）、技能校验、发布一致性检查、Windows `omp 19.4.1` 实机安全/续接验证及 Codex CLI L1 独立评审（`Accepted`）核实。
 - `2.1.1` 支持配置文档目录（含外置绝对路径）的 `mode="update"` 前像更新与原子回滚；将 `L0/L1/L2` 评审覆盖表归位 `reviewer/SKILL.md` 并收拢双适配器跨模型选路原则；按职责拆分 `generate_project_document.py` 为四个清晰模块并复用 `sha256_bytes()`；移除 `integration_discovery.py` 对加粗正文的误抓、清理 57 份 `docs/plan/` 历史归档，并在发布门禁补齐 `EVOLUTION.md` 版本核对。该版经全量 238 项源码单测、17 个技能校验、36 份文档链接与锚点检查及双边独立评审（`Accepted`）核实。

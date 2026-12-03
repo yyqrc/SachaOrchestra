@@ -94,7 +94,7 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 脚本以回执的 `session_id` 调用 `codex exec --sandbox read-only resume`，沿用回执的工作目录和已记录的模型与强度，显式传参可覆盖。
 回执缺少模型或强度时由 CLI 使用本机设置。
 - **已有活跃会话通信与桌面共享协同。** 仅在用户明确授权与本机 Codex 桌面协同时使用：
-  - **优先通道（共享 `app-server` 底座在线时）。** 使用 [codex_app_server.py](scripts/codex_app_server.py) 连接本机回环共享 `app-server`（自动从 `CODEX_DESKTOP_HOST_STATE_FILE` / `~/.codex-desktop-host/state.json` 发现端点，也可用 `--endpoint` 或 `--state-file` 显式指定）。支持 `probe` 探测连通、`list` / `status` 查会话、`send` 续接已有线程或新建共享桌面会话（沿用共享底座及桌面侧已下发的工具与 Computer Use 配置，实际可用工具以目标会话暴露结果为准）、`interrupt` 显式中断指定轮次。脚本严格按自身 `thread_id` 与 `turn_id` 过滤事件，拒绝向已查明忙碌的线程叠发，绝不替桌面或其他客户端回答审批或动态工具请求；对续接的已有桌面线程超时绝不自动中断，若 `turn/start` 响应丢失则标记 `turn_state="unknown"` 避免盲目重发。
+  - **优先通道（共享 `app-server` 底座在线时）。** 使用 [codex_app_server.py](scripts/codex_app_server.py) 连接本机回环共享 `app-server`（自动从 `CODEX_DESKTOP_HOST_STATE_FILE` / `~/.codex-desktop-host/state.json` 发现端点，也可用 `--endpoint` 或 `--state-file` 显式指定）。支持 `probe` 探测连通、`list` / `status` 查会话、`send` 续接已有线程或新建共享桌面会话（沿用共享底座及桌面侧已下发的工具与 Computer Use 配置，实际可用工具以目标会话暴露结果为准）、`interrupt` 显式中断指定轮次。脚本严格按自身 `thread_id` 与 `turn_id` 过滤事件，拒绝向已查明忙碌的线程叠发，绝不替桌面或其他客户端回答审批或动态工具请求；对续接的已有桌面线程超时绝不自动中断，未观察到本轮 `turn/started` 或命中既有轮次时标为 `merged_concurrent` 避免误报完成，若 `turn/start` 响应丢失则标记 `turn_state="unknown"` 避免盲目重发。
 
     ```text
     python -B <codex_app_server.py 的路径> probe

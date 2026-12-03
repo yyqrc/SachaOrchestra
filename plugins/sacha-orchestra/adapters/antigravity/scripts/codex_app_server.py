@@ -15,6 +15,7 @@ import struct
 import sys
 import time
 from urllib.parse import urlsplit
+import uuid
 
 script = Path(__file__).resolve()
 sys.path[:0] = [str(script.parents[3] / "scripts")]
@@ -430,8 +431,10 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                 existing_turn_ids.add(bturn)
     client.inbox.clear()
 
+    client_message_id = f"sacha-{uuid.uuid4()}"
     turn_params: dict[str, object] = {
         "threadId": thread_id,
+        "clientUserMessageId": client_message_id,
         "input": [{"type": "text", "text": prompt}],
     }
     if args.reasoning_effort:
@@ -467,6 +470,10 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
     receipt.update(turn_id=turn_id, turn_state="running")
 
     last_message = None
+    saw_turn_started = False
+    seen_user_messages: set[str] = set()
+    own_user_message_seen = False
+    foreign_user_message_seen = False
     try:
         while True:
             event = client.next_event(deadline)
@@ -483,14 +490,37 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                 receipt["warnings"].append(f"Desktop interaction requested during turn: {method}")
                 continue
 
-            if method == "item/completed":
+            if method == "turn/started":
+                saw_turn_started = True
+            elif method in ("item/started", "item/completed"):
                 item = params.get("item") if isinstance(params.get("item"), dict) else {}
-                if item.get("type") == "agentMessage" and isinstance(item.get("text"), str):
+                item_type = item.get("type")
+                if item_type == "userMessage":
+                    item_key = item.get("id") if isinstance(item.get("id"), str) and item.get("id") else f"anon:{len(seen_user_messages)}"
+                    seen_user_messages.add(item_key)
+                    if item.get("clientId") == client_message_id:
+                        own_user_message_seen = True
+                    else:
+                        foreign_user_message_seen = True
+                    if len(seen_user_messages) > 1:
+                        foreign_user_message_seen = True
+                elif method == "item/completed" and item_type == "agentMessage" and isinstance(item.get("text"), str):
                     last_message = item["text"]
             elif method == "turn/completed":
                 finished = params.get("turn") if isinstance(params.get("turn"), dict) else {}
                 turn_status = finished.get("status") or "completed"
                 receipt["last_message"] = last_message
+                if (not created_new_thread) and (
+                    merged_into_existing or not saw_turn_started or foreign_user_message_seen or not own_user_message_seen
+                ):
+                    receipt["turn_state"] = "merged_concurrent"
+                    receipt["warnings"].append(
+                        f"Turn {turn_id} did not exclusively match our prompt after turn/start; another client likely started or shared it concurrently"
+                    )
+                    receipt["errors"].append(
+                        f"Resumed turn {turn_id} could not be confirmed as exclusively ours; inspect desktop thread {thread_id} rather than trusting last_message"
+                    )
+                    return
                 if turn_status == "completed":
                     receipt.update(status="completed", turn_state="completed")
                 else:
