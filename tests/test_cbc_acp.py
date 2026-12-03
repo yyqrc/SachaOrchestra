@@ -32,6 +32,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
         self.enterContext(patch.dict(cbc.os.environ, {
             "CODEX_HOME": str(self.codex_home), "SACHA_CBC_CONFIG": "",
             "SACHA_CBC_MODEL": DEFAULT_MODEL, "SACHA_CBC_ENTRY": "",
+            "GEMINI_API_KEY": "synthetic-parent-gemini-key",
         }))
 
     def invoke(self, cwd, *extra, client_module=cbc):

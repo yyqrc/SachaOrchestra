@@ -337,7 +337,8 @@ def handle_probe(client: AppServerRpcClient, receipt: dict) -> None:
 
 
 def handle_list(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
-    result = client.request("thread/list", {"limit": args.limit, "sortKey": "updated_at", "archived": False})
+    archived = bool(args.archived)
+    result = client.request("thread/list", {"limit": args.limit, "sortKey": "updated_at", "archived": archived})
     threads = []
     for entry in result.get("data") or []:
         if not isinstance(entry, dict):
@@ -350,7 +351,24 @@ def handle_list(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
             "status": status.get("type") if isinstance(status, dict) else status,
             "updatedAt": entry.get("updatedAt") or entry.get("updated_at"),
         })
-    receipt.update(status="ok", reachable=True, threads=threads)
+    receipt.update(status="ok", reachable=True, archived=archived, threads=threads)
+
+
+def handle_archive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
+    client.request("thread/archive", {"threadId": args.thread})
+    receipt.update(status="ok", reachable=True, thread_id=args.thread, archived=True)
+
+
+def handle_unarchive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
+    result = client.request("thread/unarchive", {"threadId": args.thread})
+    thread = result.get("thread") if isinstance(result.get("thread"), dict) else {}
+    receipt.update(
+        status="ok",
+        reachable=True,
+        thread_id=thread.get("id") or args.thread,
+        archived=False,
+        cwd=thread.get("cwd"),
+    )
 
 
 def handle_status(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
@@ -515,6 +533,7 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                     and (not saw_turn_started or not own_user_message_seen)
                 ):
                     receipt["turn_state"] = "merged_concurrent"
+                    receipt["archived"] = False
                     receipt["warnings"].append(
                         f"Turn {turn_id} did not exclusively match our prompt after turn/start; another client likely started or shared it concurrently"
                     )
@@ -524,14 +543,28 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                     return
                 if turn_status == "completed":
                     receipt.update(status="completed", turn_state="completed")
+                    auto_archive = bool(args.archive) or (created_new_thread and not bool(args.no_archive))
+                    if auto_archive:
+                        try:
+                            client.request("thread/archive", {"threadId": thread_id}, timeout=min(args.timeout, 15.0))
+                            receipt["archived"] = True
+                        except (TimeoutError, EOFError, OSError, WebSocketError, RuntimeError) as archive_exc:
+                            receipt["archived"] = False
+                            receipt["warnings"].append(
+                                f"Turn completed, but failed to archive thread {thread_id}: {archive_exc}"
+                            )
+                    else:
+                        receipt["archived"] = False
                 else:
                     receipt["turn_state"] = turn_status
+                    receipt["archived"] = False
                     err = finished.get("error")
                     detail = err.get("message") if isinstance(err, dict) else None
                     receipt["errors"].append(detail or f"Turn finished with status: {turn_status}")
                 return
     except (TimeoutError, KeyboardInterrupt) as exc:
         receipt["turn_state"] = "timeout" if isinstance(exc, TimeoutError) else "interrupted"
+        receipt["archived"] = False
         receipt["last_message"] = last_message
         receipt["errors"].append(str(exc) or "Turn wait stopped before completion")
         # Only auto-interrupt a newly created thread exclusively owned by this invocation;
@@ -567,8 +600,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("probe", parents=[sub_common], help="Check whether the local shared Codex app-server is reachable")
 
-    list_cmd = sub.add_parser("list", parents=[sub_common], help="List recent active/non-archived desktop threads")
+    list_cmd = sub.add_parser("list", parents=[sub_common], help="List recent desktop threads (active by default, or archived with --archived)")
     list_cmd.add_argument("--limit", type=int, default=20)
+    list_cmd.add_argument("--archived", action="store_true", help="List archived desktop threads instead of active ones")
 
     status_cmd = sub.add_parser("status", parents=[sub_common], help="Read one thread's current status")
     status_cmd.add_argument("--thread", required=True)
@@ -577,12 +611,21 @@ def build_parser() -> argparse.ArgumentParser:
     interrupt_cmd.add_argument("--thread", required=True)
     interrupt_cmd.add_argument("--turn")
 
+    archive_cmd = sub.add_parser("archive", parents=[sub_common], help="Archive a desktop thread")
+    archive_cmd.add_argument("--thread", required=True)
+
+    unarchive_cmd = sub.add_parser("unarchive", parents=[sub_common], help="Unarchive a desktop thread so it reappears in the active list")
+    unarchive_cmd.add_argument("--thread", required=True)
+
     send_cmd = sub.add_parser("send", parents=[sub_common], help="Create or resume a shared desktop thread and run one turn")
     send_cmd.add_argument("--thread", help="Existing desktop thread ID to resume")
     send_cmd.add_argument("--cwd", type=Path, help="Working directory when creating a new thread")
     send_cmd.add_argument("--prompt-file", type=Path, required=True)
     send_cmd.add_argument("--model")
     send_cmd.add_argument("--reasoning-effort")
+    archive_group = send_cmd.add_mutually_exclusive_group()
+    archive_group.add_argument("--archive", action="store_true", help="Archive the thread after a clean completed turn (default for newly created threads)")
+    archive_group.add_argument("--no-archive", action="store_true", help="Keep a newly created thread active in Desktop instead of auto-archiving after completion")
     return parser
 
 
@@ -600,7 +643,7 @@ def main() -> int:
             parser.error("--model cannot be combined with --thread when resuming an existing desktop session")
         if args.thread and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.thread):
             parser.error("--thread must be an exact session ID")
-    if args.command in ("status", "interrupt") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.thread):
+    if args.command in ("status", "interrupt", "archive", "unarchive") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.thread):
         parser.error("--thread must be an exact session ID")
 
     receipt: dict[str, object] = {
@@ -645,6 +688,10 @@ def main() -> int:
             handle_status(client, args, receipt)
         elif args.command == "interrupt":
             handle_interrupt(client, args, receipt)
+        elif args.command == "archive":
+            handle_archive(client, args, receipt)
+        elif args.command == "unarchive":
+            handle_unarchive(client, args, receipt)
         elif args.command == "send":
             handle_send(client, args, receipt)
     except (ValueError, OSError, EOFError, WebSocketError, RuntimeError, TimeoutError) as exc:

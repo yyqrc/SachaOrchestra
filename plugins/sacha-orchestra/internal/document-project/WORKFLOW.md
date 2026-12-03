@@ -26,7 +26,7 @@
 
 ## 动作顺序
 
-1. **选一次模板**（用于 `change-archive`、`system-guide` 或 `roadmap`）：如果绑定了模板目录，读取其中的 `profiles.json`（用户直接指定文档路径时由调用方提供项目内模板目录路径，其他模式沿用接入配置）：
+1. **选一次模板**（用于 `change-archive`、`system-guide` 或 `roadmap`）：如果绑定了模板目录，读取其中的 `profiles.json`（写入满足首查条件的发布文档路径时由调用方提供项目内模板目录路径，其他模式沿用接入配置）：
    - 按 `document_type` 过滤，再根据 `primary_purpose`、`primary_question`、`choose_when`、`avoid_when` 和内容要求选出最匹配的模板配置。如果几个候选项只是排版风格不同，更新沿用原文档样式，新建沿用项目同类文档样式；没有可核实先例时，选清单里第一个等价项。
    - 如果根据当前请求和项目先例仍存在实质差异需要用户拍板：自动存档直接跳过；用户明确请求或验收要求的文档按 `tie_policy: ask-human` 只询问这个差异。
    - 选定后只读取该 Profile 的 `template`，正文覆盖 `required_topics`，可选结构按 `generation_policy` 和项目既有样式处理；局部更新时保留范围外的原文和结构。
@@ -39,8 +39,8 @@
    用户要求预览，或需要先只读检查目标、冲突和影响时，去掉 `--write` 试跑。写入时生成器同样会校验目标、模板、授权和文件原状态：
    - `change-archive` 和 `system-guide` 的 JSON 共有字段：`schema_version`（字符串 `"1"`）、`document_type`、`title`、`trigger`、`persistent_product_delta`（布尔值）、`template_profile`（所选 Profile ID）和 `rendered_markdown`（完整正文）。
    - 写入配置的文档目录（含外置目录）时，填相对该目录的 `output_path`。新建时可省略 `mode` 和 `expected_target_sha256`（或成对填 `create` 与 `null`）；更新已有文档时填 `trigger: "human-request"`、`mode: "update"` 和原文件的 `expected_target_sha256`，并在命令里加 `--per-write-confirmed --write`。
-   - 写入用户直接指定的项目内文档路径时，填 `trigger: "human-request"`，并附相对项目根的 `target_path`、`mode`、`expected_target_sha256`（`create` 填 `null`，`update` 填原文件 SHA-256）和 `template_catalog_path`（项目内相对路径，使用内置模板填 `null`）。
-   - 用户直接指定文档路径时沿用该请求授权；自动存档在项目策略为 `required-at-closeout` 且 `bounded-closeout` 覆盖本次写入时直接用 `--write`。
+   - 写入满足首查条件的发布文档路径时，填 `trigger: "human-request"`，并附相对项目根的 `target_path`、`mode`、`expected_target_sha256`（`create` 填 `null`，`update` 填原文件 SHA-256）和 `template_catalog_path`（项目内相对路径，使用内置模板填 `null`）。
+   - 满足首查条件的发布文档路径沿用该请求授权；自动存档在项目策略为 `required-at-closeout` 且 `bounded-closeout` 覆盖本次写入时直接用 `--write`。
    - 项目要求逐次授权，或更新已有项目上下文定义时，传 `--per-write-confirmed --write`；如果原来的显式存档或 Roadmap 请求已经覆盖了目标和改动，直接传入该参数，超范围时只补确认缺项。
 6. **原子写入与冲突保护**：生成器按 `mode` 落盘，Context 只更新受管区，新建只占用空路径。更新已有发布文档时保留原件的 CRLF 和 UTF-8 BOM，内容无变化时不写入。写前发现原文件已变化时拒绝写入；系统不支持原子替换时停止更新；在原子替换过程中发现被替换内容已被并发修改时，恢复并发版本并报告冲突；写后校验失败时撤回本次写入（若回滚期间再遇变动或无法安全还原，保留冲突版本并报告 `partial_write`、目标路径和可用恢复位置）。
 

@@ -80,7 +80,6 @@ class AcpClient:
             start_new_session=os.name != "nt",
         )
         self.report = report
-        self.redact_key = env.get("GEMINI_API_KEY", "")
         self.report["process_id"] = self.process.pid
         self.report["usage_updates"] = []
         self.inbox = queue.Queue()
@@ -98,11 +97,9 @@ class AcpClient:
         threading.Thread(target=self.write_messages, daemon=True).start()
 
     def read_stderr(self):
-        # Keep enough overlap to recognize an API key that crosses the report's tail boundary.
-        limit = STDERR_LIMIT + max(0, len(self.redact_key.encode("utf-8")) - 1)
         with self.process.stderr as stream:
             while chunk := stream.buffer.read1(1024):
-                self.stderr_tail = (self.stderr_tail + chunk)[-limit:]
+                self.stderr_tail = (self.stderr_tail + chunk)[-STDERR_LIMIT:]
 
     def read_messages(self):
         try:
@@ -111,8 +108,6 @@ class AcpClient:
                     try:
                         message = json.loads(line)
                     except ValueError as exc:
-                        if self.redact_key:
-                            line = line.replace(self.redact_key, "[REDACTED]")
                         sample = " ".join(line.split())[:200]
                         detail = f": {sample}" if sample else ""
                         self.inbox.put(AcpError(f"Invalid ACP stdout: {type(exc).__name__}{detail}"))
@@ -271,15 +266,7 @@ class AcpClient:
                 self.report.update(status="incomplete", error="ACP process did not exit cleanly")
             if exit_code != 0 or not successful:
                 self.stderr_reader.join(timeout=0.2)
-                tail = self.stderr_tail
-                key = self.redact_key.encode("utf-8")
-                start = max(0, len(tail) - STDERR_LIMIT)
-                if key:
-                    crossing = tail.rfind(key, max(0, start - len(key) + 1), start + len(key) - 1)
-                    if crossing != -1:
-                        start = crossing + len(key)
-                    tail = tail[start:].replace(key, b"[REDACTED]")
-                diagnostic = tail[-STDERR_LIMIT:].decode("utf-8", errors="replace").strip()
+                diagnostic = self.stderr_tail[-STDERR_LIMIT:].decode("utf-8", errors="replace").strip()
                 if diagnostic:
                     self.report["stderr"] = diagnostic
 
@@ -385,10 +372,8 @@ def check_result_file(path: Path | None):
         raise FileNotFoundError(f"Receipt parent directory does not exist: {path.parent}")
 
 
-def emit_result(result: dict, result_file: Path | None, exit_code: int, *, redact_key: str = "") -> int:
+def emit_result(result: dict, result_file: Path | None, exit_code: int) -> int:
     output = json.dumps(result, ensure_ascii=False, indent=2)
-    if redact_key:
-        output = output.replace(json.dumps(redact_key, ensure_ascii=False)[1:-1], "[REDACTED]")
     if result_file is not None:
         temporary = None
         try:

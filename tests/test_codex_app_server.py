@@ -212,6 +212,8 @@ class CodexAppServerTests(unittest.TestCase):
                 send({"method": "turn/completed", "params": {"threadId": "thr-new", "turn": {"id": "turn-old", "status": "completed"}}})
                 send({"method": "item/completed", "params": {"threadId": "thr-new", "turnId": "turn-1", "item": {"type": "agentMessage", "text": large_reply}}})
                 send({"method": "turn/completed", "params": {"threadId": "thr-new", "turn": {"id": "turn-1", "status": "completed"}}})
+            elif m == "thread/archive":
+                send({"id": msg["id"], "result": {}})
 
         server = FakeAppServer(handler)
         self.addCleanup(server.close)
@@ -221,7 +223,9 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "completed")
         self.assertEqual(receipt["thread_id"], "thr-new")
         self.assertEqual(receipt["turn_id"], "turn-1")
+        self.assertEqual(receipt["archived"], True)
         self.assertEqual(receipt["last_message"], large_reply)
+        self.assertTrue(any(m.get("method") == "thread/archive" and m["params"] == {"threadId": "thr-new"} for m in server.received))
         self.assertTrue(any("item/commandExecution/requestApproval" in w for w in receipt["warnings"]))
         self.assertFalse(any(m.get("id") in (901, 902) for m in server.received))
         self.assertEqual(json.loads(result_file.read_text(encoding="utf-8"))["last_message"], large_reply)
@@ -310,6 +314,8 @@ class CodexAppServerTests(unittest.TestCase):
                 send({"id": msg["id"], "result": {"turn": {"id": "turn-post"}}})
                 send({"method": "item/completed", "params": {"threadId": "thr-post", "turnId": "turn-post", "item": {"type": "agentMessage", "text": "POST_OK"}}})
                 send({"method": "turn/completed", "params": {"threadId": "thr-post", "turn": {"id": "turn-post", "status": "completed"}}})
+            elif m == "thread/archive":
+                send({"id": msg["id"], "result": {}})
 
         server = FakeAppServer(handler)
         self.addCleanup(server.close)
@@ -319,6 +325,7 @@ class CodexAppServerTests(unittest.TestCase):
             "--endpoint", server.endpoint, "--result-file", result_file, "--timeout", "10",
         )
         self.assertEqual(code, 0)
+        self.assertEqual(receipt["archived"], True)
         self.assertEqual(receipt["last_message"], "POST_OK")
         self.assertEqual(json.loads(result_file.read_text(encoding="utf-8"))["last_message"], "POST_OK")
 
@@ -326,6 +333,9 @@ class CodexAppServerTests(unittest.TestCase):
             ("list", "--limit", "0"),
             ("send", "--thread", "thr-1", "--cwd", self.work, "--prompt-file", self.prompt),
             ("send", "--thread", "thr-1", "--model", "gpt-6.2-sol", "--prompt-file", self.prompt),
+            ("send", "--cwd", self.work, "--prompt-file", self.prompt, "--archive", "--no-archive"),
+            ("archive", "--thread", "../bad"),
+            ("unarchive", "--thread", "../bad"),
         ):
             with self.assertRaises(SystemExit) as ctx:
                 self.invoke(*bad_args)
@@ -443,8 +453,110 @@ class CodexAppServerTests(unittest.TestCase):
         code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint, "--timeout", "0.2")
         self.assertEqual(code, 2)
         self.assertEqual(receipt["turn_state"], "timeout")
+        self.assertEqual(receipt["archived"], False)
         self.assertEqual(receipt["interrupted"], False)
         self.assertFalse(any(m.get("method") == "turn/interrupt" for m in server.received))
+        self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
+
+    def test_archive_lifecycle_no_archive_resumed_failure_and_manual_commands(self):
+        behavior = {"archive_error": False, "turn_status": "completed"}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/list":
+                archived = bool(msg["params"].get("archived"))
+                tid = "thr-archived" if archived else "thr-active"
+                send({"id": msg["id"], "result": {"data": [{"id": tid, "title": tid, "cwd": str(self.work), "status": {"type": "idle"}}]}})
+            elif m == "thread/start":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-new"}}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-resumed", "status": {"type": "idle"}, "turns": []}}})
+            elif m == "thread/resume":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-resumed"}}})
+            elif m == "turn/start":
+                tid = msg["params"]["threadId"]
+                cid = msg["params"].get("clientUserMessageId")
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-1"}}})
+                send({"method": "turn/started", "params": {"threadId": tid, "turn": {"id": "turn-1"}}})
+                send({"method": "item/completed", "params": {"threadId": tid, "turnId": "turn-1", "item": {"type": "userMessage", "id": "u-1", "clientId": cid}}})
+                send({"method": "item/completed", "params": {"threadId": tid, "turnId": "turn-1", "item": {"type": "agentMessage", "text": "DONE"}}})
+                turn_payload = {"id": "turn-1", "status": behavior["turn_status"]}
+                if behavior["turn_status"] != "completed":
+                    turn_payload["error"] = {"message": "turn failed"}
+                send({"method": "turn/completed", "params": {"threadId": tid, "turn": turn_payload}})
+            elif m == "thread/archive":
+                if behavior["archive_error"]:
+                    send({"id": msg["id"], "error": {"message": "archive refused"}})
+                else:
+                    send({"id": msg["id"], "result": {}})
+            elif m == "thread/unarchive":
+                send({"id": msg["id"], "result": {"thread": {"id": msg["params"]["threadId"], "cwd": str(self.work)}}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        # 1. --no-archive keeps newly created thread active.
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--no-archive", "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["archived"], False)
+        self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
+
+        # 2. Failed turn is NOT auto-archived.
+        server.received.clear()
+        behavior["turn_status"] = "failed"
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["turn_state"], "failed")
+        self.assertEqual(receipt["archived"], False)
+        self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
+        behavior["turn_status"] = "completed"
+
+        # 3. Archive RPC error after completed turn preserves completed result and records warning.
+        server.received.clear()
+        behavior["archive_error"] = True
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["turn_state"], "completed")
+        self.assertEqual(receipt["last_message"], "DONE")
+        self.assertEqual(receipt["archived"], False)
+        self.assertTrue(any("archive refused" in w for w in receipt["warnings"]))
+        behavior["archive_error"] = False
+
+        # 4. Resumed existing thread defaults to not archiving, and --archive opts in.
+        server.received.clear()
+        code, receipt, _ = self.invoke("send", "--thread", "thr-resumed", "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["archived"], False)
+        self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
+
+        server.received.clear()
+        code, receipt, _ = self.invoke("send", "--thread", "thr-resumed", "--prompt-file", self.prompt, "--archive", "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["archived"], True)
+        self.assertTrue(any(m.get("method") == "thread/archive" and m["params"] == {"threadId": "thr-resumed"} for m in server.received))
+
+        # 5. list --archived, archive, and unarchive subcommands.
+        code, receipt, _ = self.invoke("list", "--archived", "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["archived"], True)
+        self.assertEqual(receipt["threads"][0]["id"], "thr-archived")
+
+        code, receipt, _ = self.invoke("archive", "--thread", "thr-active", "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "ok")
+        self.assertEqual(receipt["thread_id"], "thr-active")
+        self.assertEqual(receipt["archived"], True)
+
+        code, receipt, _ = self.invoke("unarchive", "--thread", "thr-archived", "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "ok")
+        self.assertEqual(receipt["thread_id"], "thr-archived")
+        self.assertEqual(receipt["archived"], False)
+        self.assertEqual(receipt["cwd"], str(self.work))
 
 
 if __name__ == "__main__":

@@ -126,6 +126,63 @@ class SetupAgentsTests(unittest.TestCase):
             self.assertEqual(saved, json.loads(path.read_text(encoding="utf-8")))
             self.assertEqual([False, True], saved_on_probe)
 
+    def test_legacy_agy_api_key_connection_can_migrate_to_cached_login_or_clear(self):
+        path = self.root / ".gemini" / "config" / "sacha-acp.json"
+        path.parent.mkdir(parents=True)
+        roles = setup_agents.AGY_DEFINITIONS
+        executable = str(Path(sys.executable).resolve())
+        legacy = {
+            "managed_by": setup_agents.AGY_OWNER,
+            "executable": executable,
+            "auth": "gemini-api-key",
+        }
+        helper = ROOT / "plugins" / "sacha-orchestra" / "adapters" / "codex" / "scripts" / "agy_acp.py"
+
+        def launch(command, **kwargs):
+            if command == [executable, "agents"]:
+                return subprocess.CompletedProcess(command, 0, "\n".join(role.name for role in roles), "")
+            self.assertEqual([sys.executable, "-B", str(helper), "--agy", executable,
+                              "--cwd", str(path.parent), "--probe"], command)
+            hello = {"protocolVersion": 1, "agentInfo": {"version": "test"},
+                     "authMethods": [{"id": "oauth-personal"}]}
+            return subprocess.CompletedProcess(command, 0, json.dumps({"initialize": hello}), "")
+
+        with mock.patch.object(setup_agents.subprocess, "run", side_effect=launch):
+            # Case 1: explicit migration to cached-login
+            path.write_text(json.dumps(legacy, indent=2) + "\n", encoding="utf-8")
+            preview = setup_agents.run_setup(target="agy", user_home=self.root, agy_auth="cached-login")
+            self.assertEqual("dry_run", preview["transaction"])
+            self.assertEqual("update", self.agent(preview, "sacha-acp")["action"])
+            migrated = self.apply(target="agy", user_home=self.root, agy_auth="cached-login")
+            self.assertEqual("written", migrated["transaction"], migrated.get("errors"))
+            self.assertEqual("cached-login", json.loads(path.read_text(encoding="utf-8"))["auth"])
+
+            # Case 2: omitting --agy-auth clears legacy gemini-api-key to null instead of failing or keeping it
+            path.write_text(json.dumps(legacy, indent=2) + "\n", encoding="utf-8")
+            cleared = self.apply(target="agy", user_home=self.root)
+            self.assertEqual("written", cleared["transaction"], cleared.get("errors"))
+            self.assertIsNone(json.loads(path.read_text(encoding="utf-8"))["auth"])
+
+            # Case 3: concurrent update to cached-login after first read must not be clobbered to null
+            path.write_text(json.dumps(legacy, indent=2) + "\n", encoding="utf-8")
+            concurrent_cached = json.dumps({**legacy, "auth": "cached-login"}, indent=2) + "\n"
+            original_read_bytes = Path.read_bytes
+            raced = False
+
+            def racing_read_bytes(target_path: Path) -> bytes:
+                nonlocal raced
+                data = original_read_bytes(target_path)
+                if not raced and target_path.resolve() == path.resolve():
+                    raced = True
+                    path.write_text(concurrent_cached, encoding="utf-8")
+                return data
+
+            with mock.patch.object(Path, "read_bytes", autospec=True, side_effect=racing_read_bytes):
+                conflict = self.apply(target="agy", user_home=self.root)
+            self.assertTrue(raced)
+            self.assertNotEqual("written", conflict["transaction"])
+            self.assertEqual("cached-login", json.loads(path.read_text(encoding="utf-8"))["auth"])
+
     def test_unmanaged_agy_connection_is_visible_in_dry_run(self):
         path = self.root / ".gemini" / "config" / "sacha-acp.json"
         path.parent.mkdir(parents=True)

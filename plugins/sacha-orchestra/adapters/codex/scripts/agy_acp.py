@@ -23,7 +23,6 @@ finally:
 
 
 RUNTIME = "agy-acp"
-API_KEY_AUTH = "gemini-api-key"
 CACHED_LOGIN = "cached-login"
 CONNECTION_OWNER = "sacha-orchestra/setup-agents"
 
@@ -70,12 +69,8 @@ def run(args, report: dict, env: dict[str, str]):
         prompt = args.prompt_file.read_text(encoding="utf-8-sig")
         if not prompt.strip():
             raise AcpError("Prompt file is empty")
-    if args.probe or auth_method == CACHED_LOGIN:
-        env.pop("GEMINI_API_KEY", None)
-    elif auth_method == API_KEY_AUTH:
-        if not env.get("GEMINI_API_KEY"):
-            raise AcpError("The saved API key method requires GEMINI_API_KEY in the local environment")
-    else:
+    env.pop("GEMINI_API_KEY", None)
+    if not args.probe and auth_method != CACHED_LOGIN:
         raise AcpError("Unsupported saved Antigravity authentication method")
 
     identity = {"runtime": RUNTIME, "cwd": str(cwd), "agent": args.agent, "auth": auth_method}
@@ -96,11 +91,6 @@ def run(args, report: dict, env: dict[str, str]):
         if args.probe:
             report["status"] = "initialized"
             return
-        if auth_method == API_KEY_AUTH:
-            if not any(method.get("id") == API_KEY_AUTH and method.get("type", "agent") == "agent"
-                       for method in (hello.get("authMethods") or ())):
-                raise AcpError("ACP server did not advertise the approved API key method")
-            client.request("authenticate", methodId=API_KEY_AUTH)
         open_session(client, identity, capabilities, previous_session=previous)
         configure(client, args.set_config)
         if prompt is None:
@@ -150,14 +140,10 @@ def main() -> int:
             result["error_code"] = exc.code
     except KeyboardInterrupt:
         result.update(status="incomplete", error="Interrupted")
-    # Redact an echo only for a session launched with the API key method.
-    redact_key = ""
-    if result.get("invocation", {}).get("auth") == API_KEY_AUTH:
-        redact_key = os.environ.get("GEMINI_API_KEY", "")
     exit_code = 3 if result["status"] == "not_configured" else (
         0 if result["status"] in {"initialized", "session_ready", "completed"} else 2
     )
-    return emit_result(result, args.result_file, exit_code, redact_key=redact_key)
+    return emit_result(result, args.result_file, exit_code)
 
 
 if __name__ == "__main__":

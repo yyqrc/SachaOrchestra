@@ -35,7 +35,8 @@ LEGACY_CODEX_AGENTS = (
 )
 CORE_REQUIRED_FIELDS = ("name", "description", "developer_instructions")
 MODEL_FIELDS = ("model", "model_reasoning_effort")
-AGY_AUTH_METHODS = ("cached-login", "gemini-api-key")
+AGY_AUTH_METHODS = ("cached-login",)
+LEGACY_AGY_AUTH_METHODS = ("gemini-api-key",)
 AGY_OWNER = "sacha-orchestra/setup-agents"
 
 
@@ -220,14 +221,20 @@ def expected_identity(definition: AgentDefinition) -> dict[str, object]:
     return {"name": definition.name}
 
 
-def validate_definition(data: bytes, definition: AgentDefinition) -> dict[str, object]:
+def validate_definition(
+    data: bytes,
+    definition: AgentDefinition,
+    *,
+    allow_legacy_auth: bool = False,
+) -> dict[str, object]:
     if definition == AGY_CONNECTION:
+        allowed_auth = (None, *AGY_AUTH_METHODS, *LEGACY_AGY_AUTH_METHODS) if allow_legacy_auth else (None, *AGY_AUTH_METHODS)
         try:
             saved = json.loads(data)
             if (isinstance(saved, dict) and set(saved) == {"managed_by", "executable", "auth"}
                     and saved["managed_by"] == AGY_OWNER
                     and Path(saved["executable"]).is_absolute()
-                    and saved["auth"] in (None, *AGY_AUTH_METHODS)):
+                    and saved["auth"] in allowed_auth):
                 return saved
         except (ValueError, TypeError):
             pass
@@ -297,12 +304,16 @@ def render_removal_delta(target: Path, current: bytes) -> str:
     )
 
 
+_UNSET = object()
+
+
 def build_agent_plan(
     home: Path,
     definition: AgentDefinition,
     *,
     _template_path: Path | None = None,
     generated: bytes | None = None,
+    current_bytes: object = _UNSET,
 ) -> AgentPlan:
     target = resolve_agent_target(home, definition)
     template = (generated if generated is not None else
@@ -312,14 +323,14 @@ def build_agent_plan(
         raise SetupAgentsError("template owner marker is missing")
     validate_definition(template, definition)
 
-    current = target.read_bytes() if target.is_file() else None
+    current = (target.read_bytes() if target.is_file() else None) if current_bytes is _UNSET else current_bytes
     current_parse_error: str | None = None
     if current is None:
         action = "create"
     else:
         try:
             if definition == AGY_CONNECTION:
-                owned = bool(validate_definition(current, definition))
+                owned = bool(validate_definition(current, definition, allow_legacy_auth=True))
             elif agy:
                 names = [line for line in agy_frontmatter(current) if line.startswith("name:")]
                 owned = names == [f"name: {definition.name}"]
@@ -432,10 +443,11 @@ def build_plan(
         if agy_config is None:
             connection_path = resolve_agent_target(config, AGY_CONNECTION)
             current = {}
+            saved_bytes: bytes | None = None
             if connection_path.is_file():
                 saved_bytes = connection_path.read_bytes()
                 try:
-                    current = validate_definition(saved_bytes, AGY_CONNECTION)
+                    current = validate_definition(saved_bytes, AGY_CONNECTION, allow_legacy_auth=True)
                 except SetupAgentsError as exc:
                     agents.append(AgentPlan(
                         AGY_CONNECTION, config, connection_path, b"", saved_bytes, "conflict", "", str(exc),
@@ -458,10 +470,14 @@ def build_plan(
             if not executable.is_file() or (os.name == "nt" and executable.suffix.lower() != ".exe"):
                 raise SetupAgentsError("Specify the official Antigravity CLI executable")
             if agy_auth is None:
-                agy_auth = current.get("auth")
+                saved_auth = current.get("auth")
+                agy_auth = saved_auth if saved_auth in (None, *AGY_AUTH_METHODS) else None
             saved = {"managed_by": AGY_OWNER, "executable": str(executable), "auth": agy_auth}
             agents.append(build_agent_plan(
-                config, AGY_CONNECTION, generated=(json.dumps(saved, indent=2) + "\n").encode("utf-8"),
+                config,
+                AGY_CONNECTION,
+                generated=(json.dumps(saved, indent=2) + "\n").encode("utf-8"),
+                current_bytes=saved_bytes,
             ))
     if not agents:
         raise SetupAgentsError(f"unknown setup target: {target}")

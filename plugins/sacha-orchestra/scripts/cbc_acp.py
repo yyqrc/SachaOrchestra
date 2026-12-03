@@ -145,8 +145,8 @@ def run(args, report):
     prepare_role(cwd, args.agent)
     env = dict(os.environ, DISABLE_AUTOUPDATER="1", CODEBUDDY_DISABLE_PARENT_MEMORY="1",
                CODEBUDDY_DISABLE_AUTO_MEMORY="1", CODEBUDDY_CODE_DISABLE_AUTO_MEMORY="1")
-    for key in ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN", "SACHA_CBC_MODEL", "SACHA_CBC_ENTRY",
-                "SACHA_CBC_CONFIG"):
+    for key in ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN", "GEMINI_API_KEY", "SACHA_CBC_MODEL",
+                "SACHA_CBC_ENTRY", "SACHA_CBC_CONFIG"):
         env.pop(key, None)
     report["invocation"] = {**identity, "launcher": argv, "model": model, "read_dirs": read_dirs}
     if read_dirs:

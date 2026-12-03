@@ -54,12 +54,11 @@ def fake_agent():
         assert receive()["error"]["code"] == -32601
 
     if os.environ.get("SACHA_TEST_FAIL_START"):
-        warning = "noise" * 5000 + "启动失败 " + os.environ["GEMINI_API_KEY"]
+        warning = "noise" * 5000 + "启动失败 detail"
         sys.stderr.buffer.write(warning.encode("utf-8"))
         raise SystemExit(7)
     if os.environ.get("SACHA_TEST_INVALID_STDOUT"):
-        key = os.environ["GEMINI_API_KEY"]
-        print("  Authentication\t banner " + "x" * 165 + " " + key + " " + "y" * 300, flush=True)
+        print("  Authentication\t banner " + "x" * 165 + " middle " + "y" * 300, flush=True)
         return
 
     codebuddy = "--acp" in sys.argv
@@ -70,19 +69,17 @@ def fake_agent():
         assert "--no-session-persistence" not in sys.argv
         assert "CODEBUDDY_API_KEY" not in os.environ
         assert "CODEBUDDY_AUTH_TOKEN" not in os.environ
+        assert "GEMINI_API_KEY" not in os.environ
         assert "SACHA_CBC_MODEL" not in os.environ
         assert "SACHA_CBC_ENTRY" not in os.environ
         assert "SACHA_CBC_CONFIG" not in os.environ
     else:
         assert sys.argv[2:4] == ["acp", "--disable-telemetry"]
+        assert "GEMINI_API_KEY" not in os.environ
     if "--agent" in sys.argv and not codebuddy:
         assert "--sandbox" in sys.argv
-    elif not codebuddy:
-        assert "GEMINI_API_KEY" not in os.environ
     assert "--dangerously-skip-permissions" not in sys.argv
     cached_login = os.environ.get("SACHA_TEST_CACHED_LOGIN")
-    if cached_login:
-        assert "GEMINI_API_KEY" not in os.environ
     auth = codebuddy
     selected_model = sys.argv[sys.argv.index("--model") + 1] if codebuddy else "gemini-default"
     model = {
@@ -105,12 +102,8 @@ def fake_agent():
                 capabilities["mainAgentSupport"] = True
             result = {
                 "protocolVersion": 1, "agentCapabilities": capabilities,
-                "authMethods": [{"id": "gemini-api-key"}, {"id": "oauth-personal"}],
+                "authMethods": [{"id": "oauth-personal"}],
             }
-        elif method == "authenticate":
-            assert cached_login is None
-            assert params == {"methodId": "gemini-api-key"}
-            auth = True
         elif method == "_codebuddy.ai/getAgents":
             result = {"agents": [{"name": "sacha-reviewer"}]}
         elif method in {"session/new", "session/resume", "session/load"}:
@@ -147,10 +140,9 @@ def fake_agent():
             assert params["sessionId"] == session
             text = params["prompt"][0]["text"]
             if os.environ.get("SACHA_TEST_PROMPT_STDERR"):
-                key = os.environ["GEMINI_API_KEY"].encode("utf-8")
-                ending = "启动诊断 ".encode("utf-8") + key
-                padding = common.STDERR_LIMIT + 8 - len(key) - len(ending)
-                sys.stderr.buffer.write(key + b"x" * padding + ending)
+                ending = "启动诊断 tail".encode("utf-8")
+                padding = common.STDERR_LIMIT + 8 - len(ending)
+                sys.stderr.buffer.write(b"x" * padding + ending)
                 sys.stderr.buffer.flush()
             if text.startswith("usage"):
                 send(method="session/update", params={
@@ -217,7 +209,7 @@ class AcpClientTests(unittest.TestCase):
         self.saved = {
             "managed_by": "sacha-orchestra/setup-agents",
             "executable": str(Path(sys.executable).resolve()),
-            "auth": "gemini-api-key",
+            "auth": "cached-login",
         }
         self.connection.write_text(json.dumps(self.saved), encoding="utf-8")
 
@@ -244,7 +236,11 @@ class AcpClientTests(unittest.TestCase):
             return self.popen([sys.executable, "-B", __file__, "--fake-agent", *argv[1:]], **kwargs)
 
         key = "fixture-key-only-no-service"
-        env = {"GEMINI_API_KEY": key, "SACHA_TEST_LOAD": "1" if load else ""}
+        env = {
+            "GEMINI_API_KEY": key,
+            "SACHA_TEST_LOAD": "1" if load else "",
+            "SACHA_TEST_CACHED_LOGIN": os.environ.get("SACHA_TEST_CACHED_LOGIN", "active"),
+        }
         out = io.StringIO()
         with patch.dict(os.environ, env), patch.object(sys, "argv", args), \
                 patch.object(acp, "connection_path", return_value=self.connection), \
@@ -423,11 +419,11 @@ class AcpClientTests(unittest.TestCase):
             code, failed = self.invoke("fixture prompt", extra=("--result-file", str(target)))
         self.assertEqual((2, "not_sent", 7), (code, failed["turn_state"], failed["process_exit_code"]))
         self.assertLessEqual(len(failed["stderr"].encode("utf-8")), common.STDERR_LIMIT)
-        self.assertTrue(failed["stderr"].endswith("启动失败 [REDACTED]"))
+        self.assertTrue(failed["stderr"].endswith("启动失败 detail"))
         self.assertIn("启动失败", self.raw_result)
         self.assertEqual(self.raw_result, target.read_text(encoding="utf-8"))
 
-    def test_clean_exit_keeps_bounded_redacted_stderr_for_incomplete_turns(self):
+    def test_clean_exit_keeps_bounded_stderr_for_incomplete_turns(self):
         for prompt, stop_reason in (("wait", "cancelled"), ("empty-reply", "end_turn"), ("complete", "end_turn")):
             with self.subTest(prompt=prompt), patch.dict(os.environ, {"SACHA_TEST_PROMPT_STDERR": "1"}):
                 code, report = self.invoke(prompt, extra=("--timeout", "0.25"))
@@ -439,10 +435,9 @@ class AcpClientTests(unittest.TestCase):
                     self.assertEqual((2, "incomplete"), (code, report["status"]))
                     diagnostic = report["stderr"]
                     self.assertLessEqual(len(diagnostic.encode("utf-8")), common.STDERR_LIMIT)
-                    self.assertTrue(diagnostic.endswith("启动诊断 [REDACTED]"))
-                    self.assertNotIn("key-only-no-service", diagnostic)
+                    self.assertTrue(diagnostic.endswith("启动诊断 tail"))
 
-    def test_invalid_stdout_keeps_a_short_sample_with_the_key_redacted_before_truncation(self):
+    def test_invalid_stdout_keeps_a_short_sample(self):
         with patch.dict(os.environ, {"SACHA_TEST_INVALID_STDOUT": "1"}):
             code, report = self.invoke("fixture prompt")
         self.assertEqual((2, "not_sent", 0), (code, report["turn_state"], report["process_exit_code"]))
@@ -450,8 +445,6 @@ class AcpClientTests(unittest.TestCase):
         self.assertEqual("Invalid ACP stdout", label)
         self.assertTrue(separator)
         self.assertTrue(sample.startswith("Authentication banner "))
-        self.assertNotIn("fixture-key", sample)
-        self.assertIn("[REDACTED]", sample)
         self.assertEqual(200, len(sample))
 
     def test_timeout_when_the_prompt_cannot_be_written_to_the_pipe(self):
@@ -497,9 +490,7 @@ class AcpClientTests(unittest.TestCase):
             self.invoke("fixture prompt", extra=("--agy", sys.executable))
         self.assertEqual(2, raised.exception.code)
 
-    def test_cached_login_opens_session_and_returns_expiration_without_switching_auth(self):
-        self.saved["auth"] = "cached-login"
-        self.connection.write_text(json.dumps(self.saved), encoding="utf-8")
+    def test_cached_login_opens_session_and_rejects_removed_api_key_auth(self):
         with patch.dict(os.environ, {"SACHA_TEST_CACHED_LOGIN": "active"}):
             code, result = self.invoke("fixture prompt")
         self.assertEqual((0, "completed", "cached-login", 1), (
@@ -510,6 +501,12 @@ class AcpClientTests(unittest.TestCase):
         self.assertEqual((2, -32000, "not_sent", 1), (
             code, result["error_code"], result["turn_state"], self.process_starts,
         ))
+        self.connection.write_text(json.dumps({**self.saved, "auth": "gemini-api-key"}), encoding="utf-8")
+        code, rejected = self.invoke("fixture prompt")
+        self.assertEqual((2, "error", "not_sent", 0), (
+            code, rejected["status"], rejected["turn_state"], self.process_starts,
+        ))
+        self.assertIn("Unsupported saved Antigravity authentication method", rejected["error"])
 
     def test_saved_setup_does_not_follow_redirects(self):
         resolve = Path.resolve
