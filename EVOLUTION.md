@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.6`。发布身份以 annotated tag `v2.1.6` 及远端核对结果为准。
-- 当前源码版本：`2.1.6`。
+- 当前发布版本：`2.1.7`。发布身份以 annotated tag `v2.1.7` 及远端核对结果为准。
+- 当前源码版本：`2.1.7`。
+- `2.1.7` 新增 5 个独立一句话技能：`pick`（结合当前上下文从发布 `README.md` 清单挑出最适用的 2–3 个其他一句话技能供选，解决技能记忆负担）、`reframe`（质疑问题定义本身，防把症状当原因或把手段当目标）、`ripple`（推演二阶与三阶连锁影响及长期维护隐患）、`fresh`（陌生工程师接手视角查认知成本与简化建议）与 `borrow`（跨领域借鉴成熟机制寻找更优解），并同步更新发布入口、顶层设计、`validate_release_coherence.py` 公开技能清单与 `test_release.py` 技能数断言（公开技能总数更新为 26）。该版经 5 项新增技能元数据校验、发布一致性检查及 31 项 `tests.test_release` 单测核实。
 - `2.1.6` 精简润色跨宿主核心规则、内部流程、双宿主适配器、角色技能卡、代理模板及开发文档正文，统一更自然直接的中文表达；将一句话技能 `mirror` 更名为 `restate`，并新增 `roast`（提前挑刺）、`trim`（精简减法）、`sharpen`（打磨指令）、`ggo`（显式委派本机 Codex/GPT 执行并由主会话复审）、`unslop`（去 AI 腔）、`prove`（实证核验）、`why`（设计溯源）与 `repro`（最小复现）共 8 个独立一句话技能，同步更新发布入口、顶层设计及 `validate_release_coherence.py` 公开技能清单。该版经隔离快照发布一致性检查、受影响技能元数据校验及受影响单测核实。
 - `2.1.5` 明确 Gemini、GPT 与 OMP/CBC（Opus）三方模型特性互补与严格选路优先级（日常主力在 Gemini 与 GPT 之间优先互配，OMP 严格仅用于 L2 双模型评审或用户明确指定，CBC 仅用于显式指定）；将 Antigravity 侧已获授权且共享底座在线时的 Codex 桌面协同（`codex_app_server.py`）提为优先通道并拆分探测/新建/发送三类授权，同时补齐新建共享线程并发归属校验；在角色技能卡与运行时 Agent 模板同步反过度防御（实现层无依据复杂化判 `Needs Fix`）、最小实现（无论有无 Spec）、2.1.3 严格不跳读复审与前端设计品味把关（方案初评审草稿、结果评审须结合实拍画面否则 `Needs Evidence`）；在 `external-agents.md` 固化 OMP 窄化 `--read-dir`、先读完整 patch 再定点补读与按需 `--thinking medium` 提速策略；修复 `omp_readonly_guard.mjs` 对合法方括号路径、无变体路径行范围（含开放区间 `path:50-`）的误拦与裸 `[]` 拦截，修复 `acp_common.py` 对无后缀 Node shebang `.cmd` shim 的解析及 `cbc_acp.py` 对不含元字符字面 `--read-dir` 的 `Read` 白名单（并记录 CodeBuddy `2.188.x` 上游权限边界），清理 `docs/CONTEXT.md` 旧称谓与失效 `.temp` 链接。该版经 146 项受影响单测、发布一致性与技能校验、45 份文档 0 断链扫描、CBC 实机权限验证及多模型 L2 独立复审（Codex 桌面、OMP Opus 5.5、CBC Opus 5.5）核实。
 - `2.1.4` 为 Antigravity 适配器新增零第三方依赖的 Codex 桌面共享 `app-server` 回环客户端（`adapters/antigravity/scripts/codex_app_server.py`），支持从 `~/.codex-desktop-host/state.json` 自动发现端点，提供 `probe` / `list` / `status` / `send` / `interrupt` 能力并保留 `codex_queue.py` 作为未启用共享底座时的回退通道；客户端严格按 `thread_id`/`turn_id` 隔离事件、不代答其他客户端审批或动态工具请求、续接共享线程超时不自动中断、未观察到本轮 `turn/started` 时标记 `merged_concurrent` 避免并发合入误报完成、`turn/start` 响应丢失时标记 `unknown`，并同步补齐单测与 `scripts/release.py` 发布映射。该版经源码单测、发布一致性校验、本机 `CodexDesktopHost` 真实共享桌面会话联调（含只读 `cua_repl` 验证）及只读 Codex CLI 独立复审核实。
@@ -16,7 +17,7 @@
 
 ## 关键基线
 
-- 发布包保留 21 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
+- 发布包保留 26 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
 - 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 

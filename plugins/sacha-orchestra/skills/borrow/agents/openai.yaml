@@ -1,0 +1,3 @@
+interface:
+  display_name: "Borrow"
+  short_description: "跳出当前领域，借鉴其他行业或技术栈的成熟机制给出更优解法"

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Ripple"
+  short_description: "推演改动的二阶与三阶连锁影响，指出对其他模块、使用习惯和长期维护成本的隐患"

@@ -23,8 +23,9 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 
 ## 一句话技能
 
-以下十二个独立技能正文各一句，不依赖工作流或角色切换：
+以下十七个独立技能正文各一句，不依赖工作流或角色切换（记不住具体名字时直接调用 `pick`）：
 
+- [pick](skills/pick/SKILL.md)：结合当前上下文从下面清单中挑出此刻最适用的 2–3 个技能供选，选定后再执行。
 - [crazy](skills/crazy/SKILL.md)：提供大胆、突破常规的方向和方案（只提建议，不执行）。
 - [restate](skills/restate/SKILL.md)：用自己的话复述对目标和问题的理解。
 - [talking](skills/talking/SKILL.md)：帮用户补齐准确表达想法所需的词汇。
@@ -37,6 +38,10 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [prove](skills/prove/SKILL.md)：要求拿出真实运行输出或前后对比证据，直接证明改动按预期生效。
 - [why](skills/why/SKILL.md)：不改代码，结合上下文和提交历史查清某段代码或设计当初的来由、取舍与历史包袱。
 - [repro](skills/repro/SKILL.md)：暂不动手修复，先用最小步骤稳定复现问题并给出复现路径与直接现象。
+- [reframe](skills/reframe/SKILL.md)：先质疑当前问题定义本身，判断是否把症状当原因、把手段当目标，指出更值得解决的真问题（只提建议，不执行）。
+- [ripple](skills/ripple/SKILL.md)：推演改动的二阶与三阶连锁影响，指出对其他模块、使用习惯和长期维护成本的隐患（只提建议，不执行）。
+- [fresh](skills/fresh/SKILL.md)：按陌生工程师明天接手的视角，挑出最难懂、命名混乱、职责不清或依赖隐性上下文的地方并给简化建议（只提建议，不修改）。
+- [borrow](skills/borrow/SKILL.md)：跳出当前领域，借鉴其他行业或技术栈的成熟机制给出更优解法（只提建议，不执行）。
 
 ## 运行规则导航
 

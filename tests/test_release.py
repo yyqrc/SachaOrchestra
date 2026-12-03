@@ -253,7 +253,7 @@ class ReleaseScriptTests(unittest.TestCase):
                 finally:
                     script.write_bytes(original)
             skill_roots = sorted(path for path in (plugin / "skills").iterdir() if (path / "SKILL.md").is_file())
-            self.assertEqual(21, len(skill_roots))
+            self.assertEqual(26, len(skill_roots))
             assets = (
                 "README.md",
                 "adapters/antigravity/runtime-adapter.md",

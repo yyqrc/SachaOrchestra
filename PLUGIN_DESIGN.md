@@ -194,6 +194,11 @@ flowchart TD
 | 实证核验 | [prove](plugins/sacha-orchestra/skills/prove/SKILL.md) | 要求拿出真实运行输出或前后对比证据 | 验证改动按预期生效，不凭口头或构建通过替代 | 独立一句话技能 |
 | 设计溯源 | [why](plugins/sacha-orchestra/skills/why/SKILL.md) | 查清现有代码或设计当初的来由与取舍 | 结合上下文与提交历史还原背景和包袱 | 独立一句话技能，只查不改代码 |
 | 最小复现 | [repro](plugins/sacha-orchestra/skills/repro/SKILL.md) | 先稳定复现问题并展示现象 | 给出最小复现步骤与直接现象 | 独立一句话技能，暂不修复 |
+| 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从一句话技能清单中挑出最适用的 2–3 个供选 | 对照发布 README 清单推荐并说明适用原因 | 独立一句话技能，选定前不执行 |
+| 重构问题 | [reframe](plugins/sacha-orchestra/skills/reframe/SKILL.md) | 质疑当前问题定义本身并识别真问题 | 判断是否把症状当原因或把手段当目标 | 独立一句话技能，只提建议不执行 |
+| 连锁推演 | [ripple](plugins/sacha-orchestra/skills/ripple/SKILL.md) | 推演改动的二阶与三阶连锁影响 | 分析对其他模块、使用习惯与长期维护成本的隐患 | 独立一句话技能，只提建议不执行 |
+| 接手视角 | [fresh](plugins/sacha-orchestra/skills/fresh/SKILL.md) | 用陌生工程师接手视角评估认知成本 | 挑出难懂、命名混乱、职责不清或隐性上下文处并提简化建议 | 独立一句话技能，只提建议不修改 |
+| 跨界借鉴 | [borrow](plugins/sacha-orchestra/skills/borrow/SKILL.md) | 跨领域借鉴成熟机制寻找更优解 | 调研其他行业或技术栈对同类问题的成熟方案 | 独立一句话技能，只提建议不执行 |
 
 技能只实现本表声明的能力；新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
 

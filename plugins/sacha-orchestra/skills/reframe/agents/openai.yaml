@@ -1,0 +1,3 @@
+interface:
+  display_name: "Reframe"
+  short_description: "质疑当前问题定义本身，判断是否把症状当原因或把手段当目标，指出更值得解决的真问题"
