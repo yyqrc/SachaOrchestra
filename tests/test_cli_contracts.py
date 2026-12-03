@@ -17,6 +17,7 @@ PLUGIN = ROOT / "plugins/sacha-orchestra"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 try:
     from acp_common import find_program, npm_shim_entry
+    from omp_acp import launcher as omp_launcher
 finally:
     del sys.path[0]
 
@@ -275,14 +276,15 @@ class IsolatedWrapperContracts(unittest.TestCase):
 
 
 class InstalledHelpContracts(unittest.TestCase):
-    def check_help(self, program, arguments, required, *, ignore_cleanup_errors=False):
+    def resolve_installed_argv(self, program):
+        if program == "omp":
+            try:
+                return omp_launcher()
+            except FileNotFoundError:
+                self.skipTest("omp was not found in PATH or its supported installation location")
         command = find_program(program + ".exe", program + ".cmd", program) if os.name == "nt" else find_program(program)
         if command is None and program == "agy" and os.name == "nt" and os.environ.get("LOCALAPPDATA"):
             candidate = Path(os.environ["LOCALAPPDATA"]) / "agy/bin/agy.exe"
-            if candidate.is_file():
-                command = find_program(str(candidate))
-        if command is None and program == "omp" and os.name == "nt" and os.environ.get("LOCALAPPDATA"):
-            candidate = Path(os.environ["LOCALAPPDATA"]) / "omp/omp.exe"
             if candidate.is_file():
                 command = find_program(str(candidate))
         if command is None:
@@ -296,6 +298,10 @@ class InstalledHelpContracts(unittest.TestCase):
                 node = str(node) if node.is_file() else find_program("node.exe", "node")
                 self.assertIsNotNone(node, "Node.js is required for the installed npm CLI")
                 argv = [node, str(entry)]
+        return argv
+
+    def check_help(self, program, arguments, required, *, ignore_cleanup_errors=False):
+        argv = self.resolve_installed_argv(program)
         with tempfile.TemporaryDirectory(prefix="sacha-cli-help-",
                                          ignore_cleanup_errors=ignore_cleanup_errors) as temp:
             env = safe_environment(Path(temp))
@@ -328,6 +334,22 @@ class InstalledHelpContracts(unittest.TestCase):
                          "--no-context-files", "--no-lsp", "--no-pty", "--offline", "--no-title",
                          "--approval-mode", "--append-system-prompt", "--add-dir", "--model", "--thinking"],
                         ignore_cleanup_errors=(os.name == "nt"))
+
+    def test_omp_trusted_extension_fails_closed_on_missing_module(self):
+        argv = self.resolve_installed_argv("omp")
+        with tempfile.TemporaryDirectory(prefix="sacha-omp-trusted-ext-",
+                                         ignore_cleanup_errors=(os.name == "nt")) as temp:
+            env = safe_environment(Path(temp))
+            env["PATH"] = os.environ.get("PATH", "")
+            missing_guard = Path(temp) / "missing_guard.mjs"
+            process = subprocess.run(
+                [*argv, "--mode=acp", "--no-extensions", "--trusted-extension", str(missing_guard),
+                 "--offline", "--no-pty", "--no-lsp"],
+                cwd=temp, env=env, input="", capture_output=True, text=True, encoding="utf-8", timeout=30,
+            )
+        output = process.stdout + process.stderr
+        self.assertNotEqual(0, process.returncode, f"omp ignored missing --trusted-extension: {output}")
+        self.assertIn("trusted extension", output.lower())
 
     def test_codebuddy_help(self):
         self.check_help("codebuddy", ["--help"],

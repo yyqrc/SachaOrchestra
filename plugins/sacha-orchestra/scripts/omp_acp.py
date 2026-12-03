@@ -136,7 +136,8 @@ def bun_shim_entry(path: Path) -> Path | None:
 def launcher(entry=None):
     if entry and not Path(entry).expanduser().is_absolute():
         raise AcpError("OMP entry must be an absolute executable or Bun script entry path")
-    command = entry or find_program("omp", "omp.exe", "omp.cmd") or default_windows_omp()
+    candidates = ("omp.exe", "omp.cmd", "omp") if os.name == "nt" else ("omp",)
+    command = entry or find_program(*candidates) or default_windows_omp()
     if not command:
         raise FileNotFoundError("Oh My Pi (omp) CLI was not found on PATH or in %LOCALAPPDATA%\\omp\\omp.exe")
     path = Path(command).expanduser().resolve(strict=True)

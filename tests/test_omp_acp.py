@@ -361,8 +361,56 @@ class OmpDispatchTests(unittest.TestCase):
                 bad_shim.write_text("@echo nope\n", encoding="utf-8")
                 with self.assertRaisesRegex(omp.AcpError, "SACHA_OMP_ENTRY"):
                     omp.launcher(str(bad_shim))
+                # Even if an extensionless POSIX omp shim sits beside omp.cmd, Windows lookup prefers omp.exe then omp.cmd.
+                cmd_dir = root / "cmd-only"
+                cmd_dir.mkdir()
+                cmd_script = cmd_dir / "cli.ts"
+                cmd_script.touch()
+                (cmd_dir / "omp").write_text("#!/bin/sh\necho bad\n", encoding="utf-8")
+                (cmd_dir / "omp.cmd").write_text('@bun "%~dp0\\cli.ts" %*\n', encoding="utf-8")
+                with patch.dict(os.environ, {"PATH": f"{cmd_dir};{trusted}", "LOCALAPPDATA": str(root / "empty")}):
+                    argv = omp.launcher()
+                    self.assertTrue(Path(argv[0]).samefile(trusted / "bun.exe"))
+                    self.assertEqual([str(cmd_script)], argv[1:])
             finally:
                 os.chdir(previous)
+
+    def test_windows_launcher_passes_exe_cmd_order_to_find_program(self):
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp).resolve() / "omp.exe"
+            exe.touch()
+            with patch.object(omp, "os", SimpleNamespace(name="nt")), \
+                    patch.object(omp, "find_program", return_value=str(exe)) as lookup:
+                self.assertEqual([str(exe)], omp.launcher())
+                lookup.assert_called_once_with("omp.exe", "omp.cmd", "omp")
+
+    def test_thinking_fallback_id_without_category_is_permitted_by_configure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            args = SimpleNamespace(cwd=cwd, agent="sacha-reviewer", prompt_file=None, resume_result=None,
+                                   model=None, thinking="medium", timeout=30, read_dir=[])
+            model_opt = {"id": "model", "category": "model", "type": "select", "currentValue": DEFAULT_MODEL,
+                         "options": [{"value": DEFAULT_MODEL}]}
+            thinking_before = {"id": "thinking", "type": "select", "currentValue": "high",
+                               "options": [{"value": "high"}, {"value": "medium"}]}
+            thinking_after = {**thinking_before, "currentValue": "medium"}
+            client = Mock()
+            client.request.side_effect = [
+                {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}},
+                {"sessionId": "test-session", "configOptions": [model_opt, thinking_before]},
+                {"configOptions": [model_opt, thinking_after]},
+            ]
+            report = {"status": "error", "turn_state": "not_sent"}
+            client.report = report
+            with patch.object(omp, "launcher", return_value=["omp"]), \
+                    patch.object(omp, "AcpClient", return_value=client):
+                omp.run(args, report)
+            self.assertEqual("session_ready", report["status"])
+            self.assertEqual("medium", report["session"]["confirmed_thinking"])
+            client.request.assert_any_call(
+                "session/set_config_option", sessionId="test-session", configId="thinking", value="medium",
+            )
+            client.close.assert_called_once_with()
 
     def test_source_directories_usage_and_continuation_preserve_model_thinking_and_allow_expansion(self):
         with tempfile.TemporaryDirectory() as temp:

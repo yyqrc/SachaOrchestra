@@ -291,7 +291,7 @@ def configure(client: AcpClient, requested: list[str]):
         if option is None or value not in available_values(option):
             raise AcpError(f"Unavailable ACP config selection: {selection}")
         category = option.get("category") or config_id
-        if category not in {"model", "thought_level"} and (category, value) != ("mode", "plan"):
+        if category not in {"model", "thought_level", "thinking"} and (category, value) != ("mode", "plan"):
             raise AcpError(f"Read-only ACP does not permit config selection: {selection}")
         selections[config_id] = value
         if option.get("currentValue") == value:

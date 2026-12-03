@@ -63,7 +63,7 @@ stdout 同时返回完整回执。
 
 使用 [omp_acp.py](../scripts/omp_acp.py) 和本机已配置好模型的 Oh My Pi（`omp`）CLI。每个角色会话的工作目录必须在仓库外，用于隔离进程工作目录与获准输入，不在工作目录中写入角色配置文件。
 
-客户端以 `omp --mode=acp` 启动，只开放 `read,grep,glob`，禁用自动扩展、技能、规则、上下文文件、LSP、PTY 与在线辅助服务，并通过 `--trusted-extension` 强制加载随插件分发的 [omp_readonly_guard.mjs](../scripts/omp_readonly_guard.mjs)（扩展加载失败时在建会话阶段直接中止，`turn_state` 保持 `not_sent`）。守卫在 `tool_call` 阶段按 `cwd` 与 `--read-dir`（映射为重复的 `--add-dir`）使用原生规范真实路径硬拦截越界路径、不存在目标的模糊解析、复合/多目标路径语法、符号链接逃逸、UNC/设备路径、URL/URI 和非只读工具。角色正文从插件内置的 `sacha-explorer` / `sacha-reviewer` 模板提取并经 `--append-system-prompt` 注入；提示文件发送前附加固定非斜杠前缀，避免正文触发 OMP 内置斜杠管理命令；不传 `--session-dir`，沿用 OMP 默认会话存储以保证跨进程 `session/resume` 正常恢复。
+客户端以 `omp --mode=acp` 启动，只开放 `read,grep,glob`，禁用自动扩展、技能、规则、上下文文件、LSP、PTY 与在线辅助服务，并通过 `--trusted-extension` 强制加载随插件分发的 [omp_readonly_guard.mjs](../scripts/omp_readonly_guard.mjs)（该参数未列于 `omp --help`，已在 `omp 19.4.1` 实测并由 CLI 契约测试核验其缺文件即硬失败；守卫缺失或加载失败时创建会话失败，且不发送回合，`turn_state` 保持 `not_sent`）。守卫在 `tool_call` 阶段按 `cwd` 与 `--read-dir`（映射为重复的 `--add-dir`）使用原生规范真实路径硬拦截越界路径、不存在目标的模糊解析、复合/多目标路径语法、符号链接逃逸、UNC/设备路径、URL/URI 和非只读工具。角色正文从插件内置的 `sacha-explorer` / `sacha-reviewer` 模板提取并经 `--append-system-prompt` 注入；提示文件发送前附加固定非斜杠前缀，避免正文触发 OMP 内置斜杠管理命令；不传 `--session-dir`，沿用 OMP 默认会话存储以保证跨进程 `session/resume` 正常恢复。省略 `--prompt-file` 可零模型消耗执行一次 `session_ready` 握手，核对当前生效的 `confirmed_model`、`confirmed_thinking` 与只读守卫加载。
 
 子进程仅接收运行所需的最小白名单环境变量与 OMP 配置位置（不继承父进程中的模型提供方 API Key），使 `auth: "local-config"` 严格复用 OMP 本机配置（`~/.omp`）。
 
