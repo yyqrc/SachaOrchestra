@@ -49,7 +49,7 @@ Antigravity **不读取** `agents/openai.yaml`，显式入口用 `SKILL.md` 的 
 Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子代理派发：
 
 - **禁止调用的编排工具**：不调用 `define_subagent`、`invoke_subagent`、`manage_subagents`、`swarm` 或 `run_workflow`，也不得用第 5 节的 `ConversationService` 代替子代理派发。
-- **主任务直接推进**：Antigravity 主会话以 Gemini 视角完成普通调查、规划、已授权实施与自检。多个工作单元按依赖在当前会话串行推进。跨模型探索按第 4 节取得只读外部意见。
+- **主任务直接推进**：Antigravity 主会话以 Gemini 视角发挥规划收敛、前端设计与审美品味优势，完成普通调查、规划、已授权实施与自检。多个工作单元按依赖在当前会话串行推进。跨模型探索与评审按第 4 节办理；用户已授权通过本机 Codex 桌面协同把实施、测试或验收交给 GPT 执行时，收回交付后由主会话（Gemini）重点复审过度防御、前端品味与需求完整落地。
 - **独立评审**：参与当前方案或实现的会话只能自检。
   方案评审和分级结果评审按第 4 节选路并核对实际覆盖。
   没有可用路线时报告缺口、已有自检结果和恢复条件，保留原独立评审要求。
@@ -63,23 +63,58 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
 
 ### 4.1 选路
 
-按[选路共用原则](../external-agents.md#选路共用原则)核对授权、分工和所需覆盖。
-使用本机已登录的 Codex CLI、已配置模型的 Oh My Pi（OMP）CLI 或显式指定的 CodeBuddy Code CLI，复用各自账号登录或本机配置，无需另配 API Key。
-自动选择时，本机 Codex（GPT）优先，其次本机 OMP ACP。
-向既有活跃会话发送消息会改变该线程状态，须有向该会话发送消息的单独授权。
+按[选路共用原则](../external-agents.md#选路共用原则)核对授权、模型特性互补和所需覆盖。
+使用本机已登录的 Codex（优先桌面共享协同，其次无头 CLI）、仅在 L2 或用户明确指定时使用的 Oh My Pi（OMP）CLI，或用户显式指定的 CodeBuddy Code CLI，复用各自账号登录或本机配置，无需另配 API Key。
+日常外部探索、方案评审与 L1 结果评审**优先使用本机 Codex（GPT）**，重点排查 Gemini 执行时可能不够谨慎的边界、失败路径、契约或测试疏漏（并约束 GPT 仅凭真实可达风险提意见，不借评审要求新增无依据防御）。
+**OMP（Opus）严格仅用于 L2 双模型评审或用户明确指定**；本机 Codex 未获授权或不可达时，不自动降级到 OMP。
+向既有活跃桌面会话发送消息会改变该线程状态，须有向该会话发送消息的单独授权。
 禁止使用 `agy-powertools_external` MCP 或其 Direct-API 路线。
 安装、全局配置或认证方式变化须有独立授权。
 
-- 方案评审与 L1 的本机候选均未获授权或不可达时，已有创建授权才按第 5 节用 `CreateConversation` 创建未参与当前方案或实现的独立顶层会话。
-- L2 优先用本机 Codex（GPT）加本机 OMP `sacha-reviewer`（用户明确指定 CBC 时可用本机 CBC）。OMP 一路不可用或无法满足模型、独立性要求时，另有创建授权才可改用未参与当前方案或实现的独立顶层 Antigravity 会话。
+- 方案评审与 L1 的本机 Codex 不可用或未获授权时，已有创建授权才按第 5 节用 `CreateConversation` 创建未参与当前方案或实现的独立顶层会话；无此授权时暂停并报告缺口，不自动改派 OMP。
+- L2 双模型评审使用本机 Codex（GPT）加本机 OMP `sacha-reviewer`（Opus；用户明确指定 CBC 时可用本机 CBC），形成「GPT 排查不谨慎硬漏洞与测试实证 + Opus 把关设计精简、反过度防御、前端设计品味与需求语义完整」的互补覆盖。OMP 一路不可用或无法满足模型、独立性要求时，另有创建授权才可改用未参与当前方案或实现的独立顶层 Antigravity 会话。
 
 准备外部调用与处理不可用、超时或结果未知时，按[共用调用约定](../external-agents.md#1-调用和续接)和[失败与恢复规则](../external-agents.md#2-失败和恢复)核对。
 
-### 4.2 本机 Codex CLI
+### 4.2 本机 Codex（优先桌面协同，回退无头只读）
 
-先用 `--version` 和对应命令的 `--help` 核对能力。以下参数已对照 `codex-cli 0.172.0`。
+调用本机 Codex 时，**在已获 Codex 桌面协同授权且共享底座在线的前提下优先使用 Codex 桌面共享协同**，方便用户随时在 Codex 桌面端直接查看、追踪和复核 GPT 的思考、改动与评审内容；未授权桌面协同、共享底座离线或要求 CLI `--sandbox read-only` 强制只读沙箱时，走下文无头只读通道。
 
-- **无头只读调用。** 用 [codex_exec.py](scripts/codex_exec.py) 新开会话。
+- **优先通道：Codex 桌面共享 `app-server` 协同。** 使用 [codex_app_server.py](scripts/codex_app_server.py) 连接本机回环共享 `app-server`（自动从 `CODEX_DESKTOP_HOST_STATE_FILE` / `~/.codex-desktop-host/state.json` 发现端点，也可用 `--endpoint` 或 `--state-file` 显式指定），支持 `probe`、`list`、`status`、`send` 与 `interrupt`（沿用共享底座及桌面侧已下发的工具与 Computer Use 配置，实际可用工具以目标会话暴露结果为准）。按动作分别核对授权：
+  - **只读探测（`probe` / `list` / `status`）**：已获本机 Codex 调用或桌面协同授权即可执行，用于核实底座在线及线程状态。
+  - **新建共享桌面会话（`send --cwd`）**：须已获 Codex 桌面协同（新建桌面会话）授权；仅获准无头只读 CLI 调用时不走此通道。
+  - **向既有桌面线程发送消息（`send --thread`）**：无论目标线程当前忙闲，均须有针对该唯一线程的明确发送授权。
+  - **只读与写入复审边界**：共享桌面会话沿用桌面底座权限而非 CLI 强制只读沙箱，用于只读探索或评审须在提示词写清只读边界并在收回后核对工作区无越界写入；用于委派 GPT 执行写入或测试验证时，按主任务既有实施授权与[单写入者边界](../../core/invariants.md#职责与写入边界)办理（不属 `external-agents.md` 的只读外部调用范围），收回后由主会话（Gemini）重点复审过度防御、前端品味与需求完整落地。
+  - **并发与中断安全**：脚本严格按自身 `thread_id` 与 `turn_id` 过滤事件，拒绝向已查明忙碌的线程叠发，绝不替桌面或其他客户端回答审批或动态工具请求；无论新建还是续接线程，只要观察到外来并发输入均标记 `merged_concurrent` 避免误报完成且超时绝不自动中断（未观察到外来输入时，仅对新建独占线程在超时时尝试中断）；续接线程未观察到本轮 `turn/started` 或命中既有轮次时同样标为 `merged_concurrent`，若 `turn/start` 响应丢失则标记 `turn_state="unknown"` 避免盲目重发。该客户端只作纯消费者，不启停或替换桌面底座。
+
+  ```text
+  python -B <codex_app_server.py 的路径> probe
+  python -B <codex_app_server.py 的路径> send --cwd <已核对的目录> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
+  python -B <codex_app_server.py 的路径> send --thread <threadId> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
+  ```
+
+  新开桌面会话时传 `--cwd <已核对的目录>`（可按需加 `--model`、`--reasoning-effort`、`--timeout <秒>`）；续接既有线程时传 `--thread <threadId>`。
+- **既有桌面线程回退通道（未启用共享底座、仅普通打开桌面时）。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话使用 [codex_queue.py](scripts/codex_queue.py)。
+  沿用该线程的模型、权限和负责范围，避免同时以 `exec resume` 驱动。
+  脚本先核对目标的唯一 rollout 并记下完整行基线，再发一次 `codex queue`。
+  默认传 `--resume`，唤醒失败以警告记录，是否收到回复以 rollout 为准。
+  需要仅入队并等待现有会话处理时加 `--no-resume`。
+
+  ```text
+  python -B <codex_queue.py 的路径> --thread <threadId> --cwd <已核对的目录> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
+  ```
+
+  Python 进程只增量读取目标 rollout 已换行的记录，先确认该消息已被消费，再核对回合完成或中断。
+  等待只用本地文件 IO，模型只在目标会话实际处理消息时参与。
+  默认等待 600 秒，每 1 秒读一次，可用 `--timeout`、`--poll-interval` 调整。
+  用 `--codex-home` 指定已有会话的目录，缺省取 `CODEX_HOME` 或 `~/.codex`。
+
+  超时或结果未知时保留原回执，使用相同 `--thread` 和 `--codex-home` 加 `--wait-only --after-line <N>` 继续只读等待。
+  按 rollout 确认 `N` 在目标回合内，已有 `message_line` 时优先用它。
+  仅在已确认 `baseline_line` 后的首个终止事件属于目标回合时才直接从基线续等。
+  等待模式会返回书签后的首个完成或中断，可结合 `turn_id` 核对归属。
+  结果未知时沿用原标识及已排队事实，避免盲目重发。
+- **无头只读回退通道（共享桌面底座离线、未授权桌面协同，或要求强制只读沙箱时）。** 先用 `--version` 和对应命令的 `--help` 核对能力（以下参数已对照 `codex-cli 0.172.0`）。用 [codex_exec.py](scripts/codex_exec.py) 新开无头只读会话。
   在 UTF-8 提示文件中指定 Explore 或 Reviewer 角色、获准材料和需返回的证据。
   脚本使用 `codex exec --sandbox read-only`、`--json` 和标准输入，按实际工具和权限核实只读边界。
   通过 `SACHA_CODEX_EXECUTABLE` 可提供 CLI 的绝对路径，缺省从 PATH 查找。
@@ -90,42 +125,13 @@ Sacha 在 Antigravity 中采用主任务单会话执行，暂不启用原生子�
   ```
 
   按需传 `--model`、`--reasoning-effort`、`--skip-git-repo-check` 或 `--timeout <秒>`。
-反向质询或同对象连续复评满足[续接条件](../../internal/manager/WORKFLOW.md#工作单元与就绪)时，用 `--resume-result <上一次成功回执>` 续接原会话，只传新增材料。
-脚本以回执的 `session_id` 调用 `codex exec --sandbox read-only resume`，沿用回执的工作目录和已记录的模型与强度，显式传参可覆盖。
-回执缺少模型或强度时由 CLI 使用本机设置。
-- **已有活跃会话通信与桌面共享协同。** 仅在用户明确授权与本机 Codex 桌面协同时使用：
-  - **优先通道（共享 `app-server` 底座在线时）。** 使用 [codex_app_server.py](scripts/codex_app_server.py) 连接本机回环共享 `app-server`（自动从 `CODEX_DESKTOP_HOST_STATE_FILE` / `~/.codex-desktop-host/state.json` 发现端点，也可用 `--endpoint` 或 `--state-file` 显式指定）。支持 `probe` 探测连通、`list` / `status` 查会话、`send` 续接已有线程或新建共享桌面会话（沿用共享底座及桌面侧已下发的工具与 Computer Use 配置，实际可用工具以目标会话暴露结果为准）、`interrupt` 显式中断指定轮次。脚本严格按自身 `thread_id` 与 `turn_id` 过滤事件，拒绝向已查明忙碌的线程叠发，绝不替桌面或其他客户端回答审批或动态工具请求；对续接的已有桌面线程超时绝不自动中断，未观察到本轮 `turn/started` 或命中既有轮次时标为 `merged_concurrent` 避免误报完成，若 `turn/start` 响应丢失则标记 `turn_state="unknown"` 避免盲目重发。
+  反向质询或同对象连续复评满足[续接条件](../../internal/manager/WORKFLOW.md#工作单元与就绪)时，用 `--resume-result <上一次成功回执>` 续接原会话，只传新增材料。
+  脚本以回执的 `session_id` 调用 `codex exec --sandbox read-only resume`，沿用回执的工作目录和已记录的模型与强度，显式传参可覆盖。
+  回执缺少模型或强度时由 CLI 使用本机设置。
 
-    ```text
-    python -B <codex_app_server.py 的路径> probe
-    python -B <codex_app_server.py 的路径> send --thread <threadId> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
-    ```
+### 4.3 本机 OMP ACP（仅限 L2 或显式指定）与 CBC ACP（显式指定保留）
 
-    新开桌面会话时改传 `--cwd <已核对的目录>`（可按需加 `--model`、`--reasoning-effort`、`--timeout <秒>`）。该客户端只作纯消费者，不启停或替换桌面底座。
-  - **回退通道（未启用共享底座、仅普通打开桌面时）。** 仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面会话使用 [codex_queue.py](scripts/codex_queue.py)。
-    沿用该线程的模型、权限和负责范围，避免同时以 `exec resume` 驱动。
-    脚本先核对目标的唯一 rollout 并记下完整行基线，再发一次 `codex queue`。
-    默认传 `--resume`，唤醒失败以警告记录，是否收到回复以 rollout 为准。
-    需要仅入队并等待现有会话处理时加 `--no-resume`。
-
-    ```text
-    python -B <codex_queue.py 的路径> --thread <threadId> --cwd <已核对的目录> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
-    ```
-
-    Python 进程只增量读取目标 rollout 已换行的记录，先确认该消息已被消费，再核对回合完成或中断。
-    等待只用本地文件 IO，模型只在目标会话实际处理消息时参与。
-    默认等待 600 秒，每 1 秒读一次，可用 `--timeout`、`--poll-interval` 调整。
-    用 `--codex-home` 指定已有会话的目录，缺省取 `CODEX_HOME` 或 `~/.codex`。
-
-    超时或结果未知时保留原回执，使用相同 `--thread` 和 `--codex-home` 加 `--wait-only --after-line <N>` 继续只读等待。
-    按 rollout 确认 `N` 在目标回合内，已有 `message_line` 时优先用它。
-    仅在已确认 `baseline_line` 后的首个终止事件属于目标回合时才直接从基线续等。
-    等待模式会返回书签后的首个完成或中断，可结合 `turn_id` 核对归属。
-    结果未知时沿用原标识及已排队事实，避免盲目重发。
-
-### 4.3 本机 OMP ACP（及显式指定 CBC ACP）
-
-默认次选使用 [omp_acp.py](../../scripts/omp_acp.py)，按 [OMP 本机配置](../external-agents.md#3-ompoh-my-pi-acp)准备仓库外的隔离工作目录与获准源目录，默认沿用本机 OMP 已配置的模型和思考强度。
+仅在 L2 双模型评审或用户明确指定 OMP 时使用 [omp_acp.py](../../scripts/omp_acp.py)，按 [OMP 本机配置](../external-agents.md#3-ompoh-my-pi-acp)准备仓库外的隔离工作目录与获准源目录，默认沿用本机 OMP 已配置的模型和思考强度。
 仅当用户明确指定 CBC 时使用 [cbc_acp.py](../../scripts/cbc_acp.py)，按 [CBC 本机配置](../external-agents.md#4-cbccodebuddy-code-acp显式指定保留)准备隔离目录、CLI 登录和模型。
 脑暴或 Grill 用 `--agent sacha-explorer`，评审用 `--agent sacha-reviewer`。
 获准材料、续接和回执按[共用调用约定](../external-agents.md#1-调用和续接)处理。

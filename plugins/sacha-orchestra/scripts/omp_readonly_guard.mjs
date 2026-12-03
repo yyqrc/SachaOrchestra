@@ -136,17 +136,78 @@ export function checkBasePathSyntax(rawValue, label, isWin = IS_WIN) {
   return null;
 }
 
-function checkExistingLocalPath(rawValue, cwd) {
+function literalPathExists(rawValue, cwd) {
+  try {
+    fs.lstatSync(path.resolve(cwd, rawValue));
+    return true;
+  } catch (err) {
+    // Only ENOENT/ENOTDIR proves no literal file, symlink, or NTFS stream shadows the path.
+    return err?.code !== "ENOENT" && err?.code !== "ENOTDIR";
+  }
+}
+
+export function stripReadLineRange(
+  rawValue,
+  cwd,
+  existsCheck = (value) => literalPathExists(value, cwd),
+  isWin = IS_WIN,
+) {
+  if (typeof rawValue !== "string") {
+    return rawValue;
+  }
+  // OMP's read tool accepts a trailing numeric line selector like path:300, path:300-536, or path:500-.
+  // Strip at most one trailing numeric range so checkBasePathSyntax still rejects
+  // non-numeric archive/ADS selectors (file:inner.txt) and extra colons (file:1-2:3).
+  const match = /^(.+?):([1-9]\d*(?:-(?:[1-9]\d*)?)?)$/.exec(rawValue);
+  if (!match || /^[a-zA-Z]$/.test(match[1])) {
+    return rawValue;
+  }
+  const base = match[1];
+  // Validate base syntax before probing the filesystem so UNC/device/traversal paths never hit lstat.
+  if (checkBasePathSyntax(base, "Path", isWin)) {
+    return rawValue;
+  }
+  // OMP 19.4.1 readPathCandidates() resolves relative paths against cwd first, then tries
+  // alternate spellings (Unicode NFD, curly apostrophe, narrow NBSP before AM/PM, and
+  // shell-unescaped mixed separators) before parsing ":line". Instead of mirroring OMP's
+  // fuzzy candidate generator, only allow ":line" stripping when both raw input and the
+  // cwd-resolved base have zero variant ambiguity and the literal path itself is absent.
+  const resolvedBase = path.resolve(cwd, base);
+  if (
+    /\s/.test(base)
+    || /\s/.test(resolvedBase)
+    || base.includes("'")
+    || resolvedBase.includes("'")
+    || base !== base.normalize("NFD")
+    || resolvedBase !== resolvedBase.normalize("NFD")
+    || (base.includes("/") && base.includes("\\"))
+  ) {
+    return rawValue;
+  }
+  if (existsCheck(rawValue)) {
+    return rawValue;
+  }
+  return base;
+}
+
+function checkExistingLocalPath(rawValue, cwd, { allowLineRange = false } = {}) {
   if (typeof rawValue !== "string" || !rawValue) {
     return { error: "Path must be a non-empty string inside approved Sacha directories" };
   }
-  const syntaxErr = checkBasePathSyntax(rawValue, "Path");
+  const candidate = allowLineRange ? stripReadLineRange(rawValue, cwd) : rawValue;
+  const syntaxErr = checkBasePathSyntax(candidate, "Path");
   if (syntaxErr) {
     return { error: syntaxErr };
   }
-  const trimmed = rawValue;
+  const trimmed = candidate;
+  // Reject bare "[]" which OMP 19.4.1 grep parses as an empty JSON list (falling back to cwd).
+  if (trimmed === "[]") {
+    return { error: `Ambiguous empty bracket path is not allowed in Sacha read-only mode: ${trimmed}` };
+  }
   // Reject multi-target separators, brace/wildcard expansion, and query selectors.
-  if (/[?,{}*\[\]]/.test(trimmed)) {
+  // Literal '[' / ']' are permitted for existing paths (e.g. Next.js app/[id]/page.tsx);
+  // non-existent character-class globs still fail canonicalExisting() below.
+  if (/[?,{}*]/.test(trimmed)) {
     return { error: `Ambiguous or multi-target path syntax is not allowed in Sacha read-only mode: ${trimmed}` };
   }
   const abs = path.resolve(cwd, trimmed);
@@ -322,6 +383,7 @@ export default function sachaReadOnlyGuard(pi) {
     }
 
     const pathKeys = ["path", "file", "filePath", "dir", "directory", "target", "paths"];
+    const allowLineRange = tool === "read";
     let sawPath = false;
     for (const key of pathKeys) {
       const value = input[key];
@@ -330,7 +392,7 @@ export default function sachaReadOnlyGuard(pi) {
       }
       if (typeof value === "string") {
         sawPath = true;
-        const res = checkExistingLocalPath(value, cwdCheck.real);
+        const res = checkExistingLocalPath(value, cwdCheck.real, { allowLineRange });
         if (res.error) {
           return { block: true, reason: res.error };
         }
@@ -340,7 +402,7 @@ export default function sachaReadOnlyGuard(pi) {
         }
         for (const item of value) {
           sawPath = true;
-          const res = checkExistingLocalPath(item, cwdCheck.real);
+          const res = checkExistingLocalPath(item, cwdCheck.real, { allowLineRange });
           if (res.error) {
             return { block: true, reason: res.error };
           }

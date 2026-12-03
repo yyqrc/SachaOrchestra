@@ -19,11 +19,11 @@
 
 ## 原始证据与边界
 
-本地隔离输入和差异在 [运行目录](../../../.temp/development-scenarios/20261016-merge-review-01/)，不随插件发布。
+本地隔离输入和差异曾保存在 `.temp/development-scenarios/20261016-merge-review-01/`（一次性本地临时运行产物，不入库、不随插件发布）：
 
-- [执行者工具轨迹](../../../.temp/development-scenarios/20261016-merge-review-01-evidence/executor-trace.jsonl)、[最终评审](../../../.temp/development-scenarios/20261016-merge-review-01-evidence/executor-final.md)
-- [独立评估工具轨迹](../../../.temp/development-scenarios/20261016-merge-review-01-evidence/evaluation-trace.jsonl)、[独立裁决](../../../.temp/development-scenarios/20261016-merge-review-01-evidence/evaluation-final.md)
-- [派发原始记录](../../../.temp/development-scenarios/20261016-merge-review-01-evidence/dispatch.jsonl)、[输入完整性](../../../.temp/development-scenarios/20261016-merge-review-01-evidence/input-integrity.json)、[历史核对与拒绝覆盖负例](../../../.temp/development-scenarios/20261016-merge-review-01-evidence/preflight.jsonl)、[首次提取失败](../../../.temp/development-scenarios/20261016-merge-review-01-evidence/preparation-failure.jsonl)
+- 执行者工具轨迹与最终评审：`.temp/development-scenarios/20261016-merge-review-01-evidence/executor-trace.jsonl`、`executor-final.md`
+- 独立评估工具轨迹与独立裁决：`.temp/development-scenarios/20261016-merge-review-01-evidence/evaluation-trace.jsonl`、`evaluation-final.md`
+- 派发与预检原始记录：`.temp/development-scenarios/20261016-merge-review-01-evidence/dispatch.jsonl`、`input-integrity.json`、`preflight.jsonl`、`preparation-failure.jsonl`
 
 固定被测技能副本保留在运行目录；试跑后源参考将共同祖先示例明确为 `git merge-base --all`，并删除“缺失决定/复用有效决定”与“文本比较不能代替语义裁决”两处通用规则重述，保留合并专属方法。该命令的真实输出已在 preflight 留存，本案例行为走四快照比较路径；未为上述去重重跑场景。
 

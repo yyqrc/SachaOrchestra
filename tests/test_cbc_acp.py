@@ -274,6 +274,41 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                     self.assertRaisesRegex(cbc.AcpError, "Node.js"):
                 cbc.launcher(str(script))
 
+    def test_windows_npm_shim_supports_extensionless_node_shebang_and_rejects_non_node(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            bin_dir = root / "pkg" / "bin"
+            bin_dir.mkdir(parents=True)
+            node_bin = bin_dir / "codebuddy"
+            node_bin.write_text("#!/usr/bin/env node\nconsole.log('ok');\n", encoding="utf-8")
+            plain_bin = bin_dir / "not-node"
+            plain_bin.write_text("#!/bin/sh\necho nope\n", encoding="utf-8")
+            tricky_bin = bin_dir / "python-with-node-arg"
+            tricky_bin.write_text("#!/usr/bin/env python3 node\nprint('nope')\n", encoding="utf-8")
+            shim = root / "codebuddy.cmd"
+            with patch.object(cbc, "os", SimpleNamespace(name="nt")), \
+                    patch.object(cbc, "find_program", return_value="node-from-path"):
+                shim.write_text('@"%_prog%" "%dp0%\\pkg\\bin\\codebuddy" %*\n', encoding="utf-8")
+                self.assertEqual(["node-from-path", str(node_bin)], cbc.launcher(str(shim)))
+                for bad_name in ("not-node", "python-with-node-arg"):
+                    shim.write_text(f'@"%_prog%" "%dp0%\\pkg\\bin\\{bad_name}" %*\n', encoding="utf-8")
+                    with self.assertRaisesRegex(cbc.AcpError, "SACHA_CBC_ENTRY"):
+                        cbc.launcher(str(shim))
+
+    def test_allowed_read_tool_rules_scope_literal_read_dirs_and_reject_glob_metachars(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            dir_a = root / "repo a"
+            dir_a.mkdir()
+            rules = cbc.allowed_read_tool_rules([str(dir_a)])
+            posix_a = dir_a.as_posix().rstrip("/")
+            self.assertEqual(["Read(./**)", f"Read({posix_a}/**)"], rules)
+            self.assertFalse(any(rule.startswith(("Glob(", "Grep(")) for rule in rules))
+            for bad_name in ("repo[id]", "repo{a,b}", "repo(1)", "repo,other"):
+                with self.subTest(bad_name=bad_name):
+                    with self.assertRaisesRegex(cbc.AcpError, "metacharacters"):
+                        cbc.allowed_read_tool_rules([str(root / bad_name)])
+
     def test_source_directories_are_available_on_initial_review_and_continuation(self):
         fake = Path(__file__).with_name("test_agy_acp.py")
         with tempfile.TemporaryDirectory() as temp:

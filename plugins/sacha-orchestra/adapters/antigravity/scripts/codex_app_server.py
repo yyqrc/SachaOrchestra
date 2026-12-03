@@ -462,7 +462,7 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
             f"turn/start returned no turn id; check thread status via 'status --thread {thread_id}' before retrying"
         )
         return
-    merged_into_existing = (not created_new_thread) and (turn_id in existing_turn_ids)
+    merged_into_existing = turn_id in existing_turn_ids
     if merged_into_existing:
         receipt["warnings"].append(
             f"turn/start returned pre-existing turn {turn_id}; another client may have started a turn concurrently"
@@ -510,15 +510,16 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                 finished = params.get("turn") if isinstance(params.get("turn"), dict) else {}
                 turn_status = finished.get("status") or "completed"
                 receipt["last_message"] = last_message
-                if (not created_new_thread) and (
-                    merged_into_existing or not saw_turn_started or foreign_user_message_seen or not own_user_message_seen
+                if foreign_user_message_seen or merged_into_existing or (
+                    (not created_new_thread)
+                    and (not saw_turn_started or not own_user_message_seen)
                 ):
                     receipt["turn_state"] = "merged_concurrent"
                     receipt["warnings"].append(
                         f"Turn {turn_id} did not exclusively match our prompt after turn/start; another client likely started or shared it concurrently"
                     )
                     receipt["errors"].append(
-                        f"Resumed turn {turn_id} could not be confirmed as exclusively ours; inspect desktop thread {thread_id} rather than trusting last_message"
+                        f"Turn {turn_id} could not be confirmed as exclusively ours; inspect desktop thread {thread_id} rather than trusting last_message"
                     )
                     return
                 if turn_status == "completed":
@@ -533,8 +534,9 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
         receipt["turn_state"] = "timeout" if isinstance(exc, TimeoutError) else "interrupted"
         receipt["last_message"] = last_message
         receipt["errors"].append(str(exc) or "Turn wait stopped before completion")
-        # Only auto-interrupt a newly created thread exclusively owned by this invocation; never auto-interrupt a resumed shared thread.
-        if created_new_thread:
+        # Only auto-interrupt a newly created thread exclusively owned by this invocation;
+        # never auto-interrupt a resumed thread or a newly created thread with pre-existing/foreign input.
+        if created_new_thread and not foreign_user_message_seen and not merged_into_existing:
             try:
                 client.request("turn/interrupt", {"threadId": thread_id, "turnId": turn_id}, timeout=5.0)
                 receipt["interrupted"] = True
@@ -543,8 +545,9 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                 receipt["warnings"].append(f"Could not confirm turn/interrupt: {interrupt_exc}")
         else:
             receipt["interrupted"] = False
+            reason = "newly created desktop turn with concurrent input" if created_new_thread else "resumed shared desktop turn"
             receipt["warnings"].append(
-                f"Did not auto-interrupt resumed shared desktop turn {turn_id}; check desktop or run 'interrupt --thread {thread_id} --turn {turn_id}' explicitly"
+                f"Did not auto-interrupt {reason} {turn_id}; check desktop or run 'interrupt --thread {thread_id} --turn {turn_id}' explicitly"
             )
 
 

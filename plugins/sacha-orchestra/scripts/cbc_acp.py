@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -110,6 +111,26 @@ def prepare_role(cwd: Path, role: str):
             raise AcpError("Staging directory contains a different CodeBuddy role definition") from None
 
 
+_CBC_RULE_METACHARS = re.compile(r"[*?\[\]{}()!+,]")
+
+
+def allowed_read_tool_rules(read_dirs: list[str]) -> list[str]:
+    """Scope dontAsk Read rules to staging cwd and each literal approved --read-dir.
+
+    Glob/Grep are intentionally omitted for --read-dir because CodeBuddy's Windows
+    search tools follow symlinks/junctions once a search root is pre-approved.
+    """
+    rules = ["Read(./**)"]
+    for directory in read_dirs:
+        root = Path(directory).as_posix().rstrip("/")
+        if _CBC_RULE_METACHARS.search(root):
+            raise AcpError(
+                f"CBC --read-dir contains glob or rule metacharacters that cannot be safely scoped: {directory}"
+            )
+        rules.append(f"Read({root}/**)")
+    return rules
+
+
 def run(args, report):
     cwd = args.cwd.resolve(strict=True)
     read_dirs = resolve_read_dirs(args.read_dir)
@@ -130,8 +151,9 @@ def run(args, report):
     report["invocation"] = {**identity, "launcher": argv, "model": model, "read_dirs": read_dirs}
     if read_dirs:
         argv = [*argv, "--add-dir", *read_dirs]
+    allowed_rules = allowed_read_tool_rules(read_dirs)
     client = AcpClient([*argv, "--acp", "--setting-sources", "project", "--strict-mcp-config",
-                        "--permission-mode", "dontAsk", "--tools", TOOLS, "--allowedTools", "Read(./**)",
+                        "--permission-mode", "dontAsk", "--tools", TOOLS, "--allowedTools", *allowed_rules,
                         "--agent", args.agent, "--model", model], cwd, env, report)
     try:
         hello = client.request("initialize", protocolVersion=1,

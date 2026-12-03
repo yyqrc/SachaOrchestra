@@ -34,6 +34,15 @@ def find_program(*names):
     return None
 
 
+def _is_node_shebang(path: Path) -> bool:
+    try:
+        with path.open("rb") as stream:
+            first_line = stream.readline(128).strip()
+    except OSError:
+        return False
+    return re.fullmatch(rb"#!\s*(?:/usr/bin/env\s+node|/\S+/node)(?:\s.*)?", first_line) is not None
+
+
 def npm_shim_entry(path: Path) -> Path | None:
     """Read npm's script argument as data; never execute the batch wrapper."""
     targets = {
@@ -44,7 +53,10 @@ def npm_shim_entry(path: Path) -> Path | None:
     if len(targets) == 1:
         target = targets.pop()
         entry = (path.parent / target).resolve()
-        if "%" not in target and entry.suffix.lower() in {".js", ".cjs", ".mjs"} and entry.is_file():
+        if "%" not in target and entry.is_file() and (
+            entry.suffix.lower() in {".js", ".cjs", ".mjs"}
+            or (not entry.suffix and _is_node_shebang(entry))
+        ):
             return entry
     return None
 

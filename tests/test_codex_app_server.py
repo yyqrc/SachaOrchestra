@@ -378,6 +378,74 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(receipt["turn_state"], "completed")
         self.assertEqual(receipt["last_message"], "SHARED_REPLY")
 
+    def test_new_thread_detects_concurrent_foreign_input_and_skips_timeout_interrupt(self):
+        mode = {"kind": "complete"}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/start":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-new-shared"}}})
+            elif m == "turn/start":
+                cid = msg["params"].get("clientUserMessageId")
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-new-race"}}})
+                send({"method": "turn/started", "params": {"threadId": "thr-new-shared", "turn": {"id": "turn-new-race"}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-new-shared", "turnId": "turn-new-race", "item": {"type": "userMessage", "id": "u-own", "clientId": cid, "content": [{"type": "text", "text": self.prompt.read_text(encoding="utf-8")}]}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-new-shared", "turnId": "turn-new-race", "item": {"type": "userMessage", "id": "u-steer", "clientId": "desktop-ui", "content": [{"type": "text", "text": "desktop steer"}]}}})
+                if mode["kind"] == "complete":
+                    send({"method": "item/completed", "params": {"threadId": "thr-new-shared", "turnId": "turn-new-race", "item": {"type": "agentMessage", "text": "MIXED_REPLY"}}})
+                    send({"method": "turn/completed", "params": {"threadId": "thr-new-shared", "turn": {"id": "turn-new-race", "status": "completed"}}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["status"], "error")
+        self.assertEqual(receipt["turn_state"], "merged_concurrent")
+
+        mode["kind"] = "timeout"
+        server.received.clear()
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint, "--timeout", "0.2")
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["turn_state"], "timeout")
+        self.assertEqual(receipt["interrupted"], False)
+        self.assertFalse(any(m.get("method") == "turn/interrupt" for m in server.received))
+
+    def test_new_thread_detects_prebuffered_turn_merge_and_skips_timeout_interrupt(self):
+        mode = {"kind": "complete"}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/start":
+                # Another client starts turn-prebuf on the newly created thread before our turn/start is sent.
+                send({"method": "turn/started", "params": {"threadId": "thr-new-prebuf", "turn": {"id": "turn-prebuf"}}})
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-new-prebuf"}}})
+            elif m == "turn/start":
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-prebuf"}}})
+                if mode["kind"] == "complete":
+                    send({"method": "item/completed", "params": {"threadId": "thr-new-prebuf", "turnId": "turn-prebuf", "item": {"type": "agentMessage", "text": "PREBUF_REPLY"}}})
+                    send({"method": "turn/completed", "params": {"threadId": "thr-new-prebuf", "turn": {"id": "turn-prebuf", "status": "completed"}}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["status"], "error")
+        self.assertEqual(receipt["turn_state"], "merged_concurrent")
+
+        mode["kind"] = "timeout"
+        server.received.clear()
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint, "--timeout", "0.2")
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["turn_state"], "timeout")
+        self.assertEqual(receipt["interrupted"], False)
+        self.assertFalse(any(m.get("method") == "turn/interrupt" for m in server.received))
+
 
 if __name__ == "__main__":
     unittest.main()

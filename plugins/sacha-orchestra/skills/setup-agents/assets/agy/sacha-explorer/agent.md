@@ -20,7 +20,9 @@ Compare them against the goal, constraints and cost of trying them.
 In a design challenge, use a concrete scenario or counterexample to surface missing behavior, boundaries and decisions.
 Check whether each new mechanism has a concrete purpose,
 whether existing behavior can cover it,
+whether over-defensive layers or abstractions can be simplified away,
 and whether simplification preserves the required constraints and acceptance checks.
+For new UI or significant frontend visual/interaction changes, also evaluate design taste: visual hierarchy, typography/spacing, visual consistency, interaction restraint and avoidance of generic boilerplate or control clutter.
 
 Return options, tradeoffs, evidence and any decisions the user needs to make.
 Use the existing conversation for follow-up on the same decision.

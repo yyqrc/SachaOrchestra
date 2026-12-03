@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.4`。发布身份以 annotated tag `v2.1.4` 及远端核对结果为准。
-- 当前源码版本：`2.1.4`。
+- 当前发布版本：`2.1.5`。发布身份以 annotated tag `v2.1.5` 及远端核对结果为准。
+- 当前源码版本：`2.1.5`。
+- `2.1.5` 明确 Gemini、GPT 与 OMP/CBC（Opus）三方模型特性互补与严格选路优先级（日常主力在 Gemini 与 GPT 之间优先互配，OMP 严格仅用于 L2 双模型评审或用户明确指定，CBC 仅用于显式指定）；将 Antigravity 侧已获授权且共享底座在线时的 Codex 桌面协同（`codex_app_server.py`）提为优先通道并拆分探测/新建/发送三类授权，同时补齐新建共享线程并发归属校验；在角色技能卡与运行时 Agent 模板同步反过度防御（实现层无依据复杂化判 `Needs Fix`）、最小实现（无论有无 Spec）、2.1.3 严格不跳读复审与前端设计品味把关（方案初评审草稿、结果评审须结合实拍画面否则 `Needs Evidence`）；在 `external-agents.md` 固化 OMP 窄化 `--read-dir`、先读完整 patch 再定点补读与按需 `--thinking medium` 提速策略；修复 `omp_readonly_guard.mjs` 对合法方括号路径、无变体路径行范围（含开放区间 `path:50-`）的误拦与裸 `[]` 拦截，修复 `acp_common.py` 对无后缀 Node shebang `.cmd` shim 的解析及 `cbc_acp.py` 对不含元字符字面 `--read-dir` 的 `Read` 白名单（并记录 CodeBuddy `2.188.x` 上游权限边界），清理 `docs/CONTEXT.md` 旧称谓与失效 `.temp` 链接。该版经 146 项受影响单测、发布一致性与技能校验、45 份文档 0 断链扫描、CBC 实机权限验证及多模型 L2 独立复审（Codex 桌面、OMP Opus 5.5、CBC Opus 5.5）核实。
 - `2.1.4` 为 Antigravity 适配器新增零第三方依赖的 Codex 桌面共享 `app-server` 回环客户端（`adapters/antigravity/scripts/codex_app_server.py`），支持从 `~/.codex-desktop-host/state.json` 自动发现端点，提供 `probe` / `list` / `status` / `send` / `interrupt` 能力并保留 `codex_queue.py` 作为未启用共享底座时的回退通道；客户端严格按 `thread_id`/`turn_id` 隔离事件、不代答其他客户端审批或动态工具请求、续接共享线程超时不自动中断、未观察到本轮 `turn/started` 时标记 `merged_concurrent` 避免并发合入误报完成、`turn/start` 响应丢失时标记 `unknown`，并同步补齐单测与 `scripts/release.py` 发布映射。该版经源码单测、发布一致性校验、本机 `CodexDesktopHost` 真实共享桌面会话联调（含只读 `cua_repl` 验证）及只读 Codex CLI 独立复审核实。
 - `2.1.3` 在 `reviewer/SKILL.md` 与 `internal/manager/WORKFLOW.md` 固化严格不跳读复审与协调验收纪律（要求读全截断差异、新增文件正文及测试断言/mock，禁止仅凭摘要或总测试通过数放行，判 `Accepted` 前逐条核对原始需求并列出非阻塞瑕疵）；补齐 `acp_common.py` 的 `"thinking"` 只读白名单、`omp_acp.py` Windows 下 `.exe`/`.cmd` 优先查找顺序、`tests/test_cli_contracts.py` 对 `--trusted-extension` 缺文件硬失败的实测契约测试（复用生产 `omp_acp.launcher()`）及 `external-agents.md` 守卫失败与零消耗握手说明。该版经发布快照候选验证（发布一致性检查及 ACP/OMP/CLI 契约测试）与 Codex 独立复审（`Accepted`）核实。
 - `2.1.2` 接入 Oh My Pi（OMP）只读 ACP 客户端（`omp_acp.py` 与 `omp_readonly_guard.mjs`）作为 Codex 与 Antigravity 双宿主跨模型探索和独立评审的默认次选，保留 `cbc_acp.py` 供显式指定 CBC 使用；在 `acp_common.py` 补充透传 `session/prompt` 终态 `usage`，并补齐单测、契约测试与发布窄测映射。该版经 254 项源码单测（守卫微调后复跑 `tests.test_omp_acp` 14 项）、技能校验、发布一致性检查、Windows `omp 19.4.1` 实机安全/续接验证及 Codex CLI L1 独立评审（`Accepted`）核实。
@@ -23,7 +24,7 @@
 - 支持 Codex 和 Antigravity。Claude Code、DeepSeek Harness（DSH）、Cursor 与 Pi 的旧适配或市场入口已移除。Codex 原生子代理要求当前 v2 能力，旧接口和型号自动回退已移除。
 - `2.1.0` 起不再内置 1.x `workflow-rule.md`（Schema v3/v4）迁移参数（`--migrate-legacy`）与文档生成器旧 `sections` / `ai_handoff` 输入格式；既有 `.sacha/project.json` 缺失但受管 `AGENTS.md` 仍引用它的保护，以及 `--replace-legacy-project-rules` 保持不变。
 - Codex 实施代理使用 `sacha-executor.toml`（`sacha_executor`）。获授权的 setup 仅清理归属和旧身份均匹配的 `sacha-executer.toml`，归属有冲突的文件及既有 DeepSeek 安装文件保留。
-- OMP（Oh My Pi）作为双宿主跨模型探索与独立评审的默认次选，经 `omp_acp.py` 与 `omp_readonly_guard.mjs` 执行只读 ACP 调用；默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `sacha-omp.json` 覆盖。CBC 入口（`cbc_acp.py`）暂时保留供用户显式指定使用，其新会话仍需显式或本机配置提供模型，续接默认沿用回执中的型号，自定义入口由发布目录外的本机配置提供。
+- OMP（Oh My Pi）作为双宿主跨模型评审在 L2 双模型评审或用户明确指定时的外部代理，经 `omp_acp.py` 与 `omp_readonly_guard.mjs` 执行只读 ACP 调用（日常主力在 Gemini 与 GPT 之间优先互配，不自动降级到 OMP）；默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `sacha-omp.json` 覆盖。CBC 入口（`cbc_acp.py`）暂时保留供用户显式指定使用，其新会话仍需显式或本机配置提供模型，续接默认沿用回执中的型号，自定义入口由发布目录外的本机配置提供。
 - 发版与项目接入各自授权。旧项目文件及部署 Profile 由后续获授权的 setup 单独处理。历史 Spec 保留原状态，新 Spec 统一使用「待批准」「已批准」「已完成」。
 
 ## 后续方向

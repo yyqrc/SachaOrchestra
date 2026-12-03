@@ -569,12 +569,36 @@ console.log(JSON.stringify(results));
             spaced_dir = approved / "sub dir"
             spaced_dir.mkdir()
             (spaced_dir / "item.txt").write_text("item", encoding="utf-8")
+            bracket_dir = approved / "app" / "[id]"
+            bracket_dir.mkdir(parents=True)
+            bracket_file = bracket_dir / "page.tsx"
+            bracket_file.write_text("export default function Page() { return null; }", encoding="utf-8")
+            outside_bracket_dir = outside / "[id]"
+            outside_bracket_dir.mkdir()
+            outside_bracket_file = outside_bracket_dir / "secret.txt"
+            outside_bracket_file.write_text("secret", encoding="utf-8")
+            empty_bracket_dir = stage / "[]"
+            empty_bracket_dir.mkdir()
+            (empty_bracket_dir / "inside.txt").write_text("inside", encoding="utf-8")
             stage_note.write_text("note", encoding="utf-8")
             ok_file.write_text("ok", encoding="utf-8")
             sec_file.write_text("secret", encoding="utf-8")
 
             cases = [
                 ("ok-read", "read", {"path": str(ok_file)}, False),
+                ("ok-read-line-range", "read", {"path": f"{ok_file}:1-10"}, False),
+                ("ok-read-single-line", "read", {"path": f"{ok_file}:1"}, False),
+                ("ok-read-open-ended-line-range", "read", {"path": f"{ok_file}:1-"}, False),
+                ("ok-read-relative-line-range", "read", {"path": "notes.txt:1-5"}, False),
+                ("block-read-outside-line-range", "read", {"path": f"{sec_file}:1-10"}, True),
+                ("block-read-double-colon-range", "read", {"path": f"{ok_file}:1-10:2"}, True),
+                ("block-grep-line-range", "grep", {"pattern": "ok", "path": f"{ok_file}:1-10"}, True),
+                ("ok-read-bracket-route", "read", {"path": str(bracket_file)}, False),
+                ("ok-grep-bracket-dir", "grep", {"pattern": "Page", "path": str(bracket_dir)}, False),
+                ("block-grep-bare-empty-brackets", "grep", {"pattern": "inside", "path": "[]"}, True),
+                ("block-read-bare-empty-brackets", "read", {"path": "[]"}, True),
+                ("block-read-nonexistent-bracket-glob", "read", {"path": str(approved / "app" / "[0-9]" / "page.tsx")}, True),
+                ("block-read-outside-bracket-route", "read", {"path": str(outside_bracket_file)}, True),
                 ("ok-relative-stage-existing", "read", {"path": "notes.txt"}, False),
                 ("ok-grep-regex-dotdot", "grep", {"pattern": "a..b", "path": str(approved)}, False),
                 ("ok-grep-glob-filter", "grep", {"pattern": "ok", "path": str(approved), "glob": "**/*.{txt,md}"}, False),
@@ -645,6 +669,19 @@ console.log(JSON.stringify(results));
             if created_link:
                 cases.append(("block-glob-symlink-prefix-pattern", "glob", {"pattern": "escape_link/*.txt"}, True))
                 cases.append(("block-glob-symlink-prefix-path", "glob", {"path": str(escape_link / "*.txt")}, True))
+                bracket_escape = bracket_dir / "escape_link"
+                bracket_linked = False
+                try:
+                    os.symlink(outside, bracket_escape, target_is_directory=True)
+                    bracket_linked = True
+                except OSError:
+                    if os.name == "nt":
+                        mk_b = subprocess.run(["cmd", "/c", "mklink", "/J", str(bracket_escape), str(outside)],
+                                              capture_output=True, text=True)
+                        bracket_linked = mk_b.returncode == 0
+                if bracket_linked:
+                    cases.append(("block-read-bracket-dir-symlink-escape", "read", {"path": str(bracket_escape / "secret.txt")}, True))
+                    cases.append(("block-read-bracket-dir-symlink-line-range", "read", {"path": f"{bracket_escape / 'secret.txt'}:1-5"}, True))
                 # Regression for symlink path + parent '..' in pattern (lexical-first vs realpath-first divergence).
                 approved_sub = approved / "nested"
                 approved_sibling = approved / "sibling"
@@ -680,6 +717,14 @@ console.log(JSON.stringify(results));
                         True,
                     ))
 
+            # On Windows NTFS, an existing numeric alternate data stream (ok.txt:123) must stay blocked.
+            if os.name == "nt":
+                ads_path = f"{ok_file}:123"
+                with open(ads_path, "w", encoding="utf-8") as ads_stream:
+                    ads_stream.write("hidden stream")
+                self.assertTrue(os.path.exists(ads_path), "NTFS ADS fixture was not created")
+                cases.append(("block-read-existing-numeric-ntfs-ads", "read", {"path": ads_path}, True))
+
             results = self.run_guard_cases(
                 [str(stage), str(approved)], stage,
                 [{"tool": tool, "input": inp} for _, tool, inp, _ in cases],
@@ -697,7 +742,7 @@ console.log(JSON.stringify(results));
             if node:
                 check_js = r"""
 import { pathToFileURL } from "node:url";
-const { isInsideRoot, checkBasePathSyntax } = await import(pathToFileURL(process.argv[1]).href);
+const { isInsideRoot, checkBasePathSyntax, stripReadLineRange } = await import(pathToFileURL(process.argv[1]).href);
 const out = {
   same_exact: isInsideRoot("C:\\Vol\\Approved\\ok.txt", "C:\\Vol\\Approved", true),
   drive_case: isInsideRoot("c:\\Vol\\Approved\\ok.txt", "C:\\Vol\\Approved", true),
@@ -707,6 +752,15 @@ const out = {
   posix_double_quote_blocked: Boolean(checkBasePathSyntax('"/outside/secret"', "glob target", false)),
   posix_single_quote_blocked: Boolean(checkBasePathSyntax("'/outside/secret'", "glob target", false)),
   posix_read_dotdot_blocked: Boolean(checkBasePathSyntax("/approved/link/../secret.txt", "Path", false)),
+  range_stripped_when_absent: stripReadLineRange("/approved/ok.txt:1-10", "/approved", () => false, false) === "/approved/ok.txt",
+  range_kept_when_literal_exists: stripReadLineRange("/approved/ok.txt:1-10", "/approved", () => true, false) === "/approved/ok.txt:1-10",
+  range_rejected_after_literal_exists: Boolean(checkBasePathSyntax(stripReadLineRange("/approved/ok.txt:1-10", "/approved", () => true, false), "Path", false)),
+  range_kept_when_non_nfd_base: stripReadLineRange("/approved/caf\u00e9.txt:1-10", "/approved", () => false, false) === "/approved/caf\u00e9.txt:1-10",
+  range_kept_when_apostrophe_base: stripReadLineRange("/approved/a'b.txt:1-10", "/approved", () => false, false) === "/approved/a'b.txt:1-10",
+  range_kept_when_space_ampm_base: stripReadLineRange("/approved/Screenshot 10.00 AM.png:1-10", "/approved", () => false, false) === "/approved/Screenshot 10.00 AM.png:1-10",
+  range_kept_when_mixed_separators_base: stripReadLineRange("C:\\approved/ok.txt:1-10", "C:\\approved", () => false, true) === "C:\\approved/ok.txt:1-10",
+  range_kept_when_cwd_has_non_nfd: stripReadLineRange("notes.txt:1-10", "/approved/caf\u00e9", () => false, false) === "notes.txt:1-10",
+  range_kept_when_cwd_has_space: stripReadLineRange("notes.txt:1-10", "/approved/my dir", () => false, false) === "notes.txt:1-10",
 };
 console.log(JSON.stringify(out));
 """
@@ -722,6 +776,15 @@ console.log(JSON.stringify(out));
                 self.assertTrue(verdict["posix_double_quote_blocked"])
                 self.assertTrue(verdict["posix_single_quote_blocked"])
                 self.assertTrue(verdict["posix_read_dotdot_blocked"])
+                self.assertTrue(verdict["range_stripped_when_absent"])
+                self.assertTrue(verdict["range_kept_when_literal_exists"])
+                self.assertTrue(verdict["range_rejected_after_literal_exists"])
+                self.assertTrue(verdict["range_kept_when_non_nfd_base"])
+                self.assertTrue(verdict["range_kept_when_apostrophe_base"])
+                self.assertTrue(verdict["range_kept_when_space_ampm_base"])
+                self.assertTrue(verdict["range_kept_when_mixed_separators_base"])
+                self.assertTrue(verdict["range_kept_when_cwd_has_non_nfd"])
+                self.assertTrue(verdict["range_kept_when_cwd_has_space"])
 
 
 if __name__ == "__main__":
