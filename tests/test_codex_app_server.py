@@ -212,6 +212,8 @@ class CodexAppServerTests(unittest.TestCase):
                 send({"method": "turn/completed", "params": {"threadId": "thr-new", "turn": {"id": "turn-old", "status": "completed"}}})
                 send({"method": "item/completed", "params": {"threadId": "thr-new", "turnId": "turn-1", "item": {"type": "agentMessage", "text": large_reply}}})
                 send({"method": "turn/completed", "params": {"threadId": "thr-new", "turn": {"id": "turn-1", "status": "completed"}}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-new", "status": {"type": "idle"}, "turns": [{"id": "turn-1", "status": "completed"}]}}})
             elif m == "thread/archive":
                 send({"id": msg["id"], "result": {}})
 
@@ -223,6 +225,7 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "completed")
         self.assertEqual(receipt["thread_id"], "thr-new")
         self.assertEqual(receipt["turn_id"], "turn-1")
+        self.assertEqual(receipt["archive_status"], "succeeded")
         self.assertEqual(receipt["archived"], True)
         self.assertEqual(receipt["last_message"], large_reply)
         self.assertTrue(any(m.get("method") == "thread/archive" and m["params"] == {"threadId": "thr-new"} for m in server.received))
@@ -314,6 +317,8 @@ class CodexAppServerTests(unittest.TestCase):
                 send({"id": msg["id"], "result": {"turn": {"id": "turn-post"}}})
                 send({"method": "item/completed", "params": {"threadId": "thr-post", "turnId": "turn-post", "item": {"type": "agentMessage", "text": "POST_OK"}}})
                 send({"method": "turn/completed", "params": {"threadId": "thr-post", "turn": {"id": "turn-post", "status": "completed"}}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-post", "status": {"type": "idle"}, "turns": [{"id": "turn-post", "status": "completed"}]}}})
             elif m == "thread/archive":
                 send({"id": msg["id"], "result": {}})
 
@@ -325,6 +330,7 @@ class CodexAppServerTests(unittest.TestCase):
             "--endpoint", server.endpoint, "--result-file", result_file, "--timeout", "10",
         )
         self.assertEqual(code, 0)
+        self.assertEqual(receipt["archive_status"], "succeeded")
         self.assertEqual(receipt["archived"], True)
         self.assertEqual(receipt["last_message"], "POST_OK")
         self.assertEqual(json.loads(result_file.read_text(encoding="utf-8"))["last_message"], "POST_OK")
@@ -447,19 +453,23 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(receipt["status"], "error")
         self.assertEqual(receipt["turn_state"], "merged_concurrent")
+        self.assertEqual(receipt["archive_status"], "skipped")
+        self.assertIsNone(receipt["archived"])
 
         mode["kind"] = "timeout"
         server.received.clear()
         code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint, "--timeout", "0.2")
         self.assertEqual(code, 2)
         self.assertEqual(receipt["turn_state"], "timeout")
-        self.assertEqual(receipt["archived"], False)
+        self.assertEqual(receipt["archive_status"], "skipped")
+        self.assertIsNone(receipt["archived"])
         self.assertEqual(receipt["interrupted"], False)
         self.assertFalse(any(m.get("method") == "turn/interrupt" for m in server.received))
         self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
 
     def test_archive_lifecycle_no_archive_resumed_failure_and_manual_commands(self):
         behavior = {"archive_error": False, "turn_status": "completed"}
+        thread_turns: dict[str, list[dict]] = {"thr-resumed": []}
 
         def handler(msg, send):
             m = msg.get("method")
@@ -470,9 +480,11 @@ class CodexAppServerTests(unittest.TestCase):
                 tid = "thr-archived" if archived else "thr-active"
                 send({"id": msg["id"], "result": {"data": [{"id": tid, "title": tid, "cwd": str(self.work), "status": {"type": "idle"}}]}})
             elif m == "thread/start":
+                thread_turns["thr-new"] = []
                 send({"id": msg["id"], "result": {"thread": {"id": "thr-new"}}})
             elif m == "thread/read":
-                send({"id": msg["id"], "result": {"thread": {"id": "thr-resumed", "status": {"type": "idle"}, "turns": []}}})
+                tid = msg["params"]["threadId"]
+                send({"id": msg["id"], "result": {"thread": {"id": tid, "status": {"type": "idle"}, "turns": list(thread_turns.get(tid, []))}}})
             elif m == "thread/resume":
                 send({"id": msg["id"], "result": {"thread": {"id": "thr-resumed"}}})
             elif m == "turn/start":
@@ -485,6 +497,7 @@ class CodexAppServerTests(unittest.TestCase):
                 turn_payload = {"id": "turn-1", "status": behavior["turn_status"]}
                 if behavior["turn_status"] != "completed":
                     turn_payload["error"] = {"message": "turn failed"}
+                thread_turns[tid] = [{"id": "turn-1", "status": behavior["turn_status"]}]
                 send({"method": "turn/completed", "params": {"threadId": tid, "turn": turn_payload}})
             elif m == "thread/archive":
                 if behavior["archive_error"]:
@@ -497,24 +510,26 @@ class CodexAppServerTests(unittest.TestCase):
         server = FakeAppServer(handler)
         self.addCleanup(server.close)
 
-        # 1. --no-archive keeps newly created thread active.
+        # 1. --no-archive keeps newly created thread active and reports not_requested / None.
         code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--no-archive", "--endpoint", server.endpoint)
         self.assertEqual(code, 0)
         self.assertEqual(receipt["status"], "completed")
-        self.assertEqual(receipt["archived"], False)
+        self.assertEqual(receipt["archive_status"], "not_requested")
+        self.assertIsNone(receipt["archived"])
         self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
 
-        # 2. Failed turn is NOT auto-archived.
+        # 2. Failed turn is NOT auto-archived and reports skipped / None.
         server.received.clear()
         behavior["turn_status"] = "failed"
         code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
         self.assertEqual(code, 2)
         self.assertEqual(receipt["turn_state"], "failed")
-        self.assertEqual(receipt["archived"], False)
+        self.assertEqual(receipt["archive_status"], "skipped")
+        self.assertIsNone(receipt["archived"])
         self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
         behavior["turn_status"] = "completed"
 
-        # 3. Archive RPC error after completed turn preserves completed result and records warning.
+        # 3. Archive RPC error after completed turn preserves completed result and reports rejected / None.
         server.received.clear()
         behavior["archive_error"] = True
         code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
@@ -522,20 +537,25 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "completed")
         self.assertEqual(receipt["turn_state"], "completed")
         self.assertEqual(receipt["last_message"], "DONE")
-        self.assertEqual(receipt["archived"], False)
+        self.assertEqual(receipt["archive_status"], "rejected")
+        self.assertIsNone(receipt["archived"])
         self.assertTrue(any("archive refused" in w for w in receipt["warnings"]))
         behavior["archive_error"] = False
 
-        # 4. Resumed existing thread defaults to not archiving, and --archive opts in.
+        # 4. Resumed existing thread defaults to not_requested / None, and --archive opts in.
         server.received.clear()
+        thread_turns["thr-resumed"] = []
         code, receipt, _ = self.invoke("send", "--thread", "thr-resumed", "--prompt-file", self.prompt, "--endpoint", server.endpoint)
         self.assertEqual(code, 0)
-        self.assertEqual(receipt["archived"], False)
+        self.assertEqual(receipt["archive_status"], "not_requested")
+        self.assertIsNone(receipt["archived"])
         self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
 
         server.received.clear()
+        thread_turns["thr-resumed"] = []
         code, receipt, _ = self.invoke("send", "--thread", "thr-resumed", "--prompt-file", self.prompt, "--archive", "--endpoint", server.endpoint)
         self.assertEqual(code, 0)
+        self.assertEqual(receipt["archive_status"], "succeeded")
         self.assertEqual(receipt["archived"], True)
         self.assertTrue(any(m.get("method") == "thread/archive" and m["params"] == {"threadId": "thr-resumed"} for m in server.received))
 
@@ -557,6 +577,336 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(receipt["thread_id"], "thr-archived")
         self.assertEqual(receipt["archived"], False)
         self.assertEqual(receipt["cwd"], str(self.work))
+
+    def test_auto_archive_skips_when_other_turn_starts_or_completes_before_archive(self):
+        scenario = {"kind": "other_running"}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/start":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-race"}}})
+            elif m == "turn/start":
+                cid = msg["params"].get("clientUserMessageId")
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-A"}}})
+                send({"method": "turn/started", "params": {"threadId": "thr-race", "turn": {"id": "turn-A"}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-race", "turnId": "turn-A", "item": {"type": "userMessage", "id": "u-A", "clientId": cid}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-race", "turnId": "turn-A", "item": {"type": "agentMessage", "text": "DONE_A"}}})
+                send({"method": "turn/completed", "params": {"threadId": "thr-race", "turn": {"id": "turn-A", "status": "completed"}}})
+            elif m == "thread/read":
+                kind = scenario["kind"]
+                if kind == "other_running":
+                    send({"id": msg["id"], "result": {"thread": {"id": "thr-race", "status": {"type": "active"}, "turns": [{"id": "turn-A", "status": "completed"}, {"id": "turn-B", "status": "inProgress"}]}}})
+                elif kind == "other_completed":
+                    send({"id": msg["id"], "result": {"thread": {"id": "thr-race", "status": {"type": "idle"}, "turns": [{"id": "turn-A", "status": "completed"}, {"id": "turn-B", "status": "completed"}]}}})
+                elif kind == "buffered_new_turn":
+                    send({"method": "turn/started", "params": {"threadId": "thr-race", "turn": {"id": "turn-B"}}})
+                    send({"id": msg["id"], "result": {"thread": {"id": "thr-race", "status": {"type": "idle"}, "turns": [{"id": "turn-A", "status": "completed"}]}}})
+                elif kind == "buffered_active_status":
+                    send({"method": "thread/status/changed", "params": {"threadId": "thr-race", "status": {"type": "active"}}})
+                    send({"id": msg["id"], "result": {"thread": {"id": "thr-race", "status": {"type": "idle"}, "turns": [{"id": "turn-A", "status": "completed"}]}}})
+                elif kind == "read_error":
+                    send({"id": msg["id"], "error": {"message": "read unavailable"}})
+            elif m == "thread/archive":
+                send({"id": msg["id"], "result": {}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        for kind in ("other_running", "other_completed", "buffered_new_turn", "buffered_active_status", "read_error"):
+            scenario["kind"] = kind
+            server.received.clear()
+            code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+            self.assertEqual(code, 0, kind)
+            self.assertEqual(receipt["status"], "completed", kind)
+            self.assertEqual(receipt["turn_state"], "completed", kind)
+            self.assertEqual(receipt["last_message"], "DONE_A", kind)
+            self.assertEqual(receipt["archive_status"], "skipped", kind)
+            self.assertIsNone(receipt["archived"], kind)
+            self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received), kind)
+
+    def test_auto_archive_response_lost_reports_unknown_and_respects_archived_notification(self):
+        scenario = {"notify": False}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/start":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-lost-arc"}}})
+            elif m == "turn/start":
+                cid = msg["params"].get("clientUserMessageId")
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-1"}}})
+                send({"method": "turn/started", "params": {"threadId": "thr-lost-arc", "turn": {"id": "turn-1"}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-lost-arc", "turnId": "turn-1", "item": {"type": "userMessage", "id": "u-1", "clientId": cid}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-lost-arc", "turnId": "turn-1", "item": {"type": "agentMessage", "text": "DONE"}}})
+                send({"method": "turn/completed", "params": {"threadId": "thr-lost-arc", "turn": {"id": "turn-1", "status": "completed"}}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-lost-arc", "status": {"type": "idle"}, "turns": [{"id": "turn-1", "status": "completed"}]}}})
+            elif m == "thread/archive":
+                if scenario["notify"]:
+                    send({"method": "thread/archived", "params": {"threadId": "thr-lost-arc"}})
+                # Deliberately omit RPC response so thread/archive times out.
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        # Without thread/archived notification: unknown + archived=None.
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint, "--timeout", "0.2")
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["turn_state"], "completed")
+        self.assertEqual(receipt["last_message"], "DONE")
+        self.assertEqual(receipt["archive_status"], "unknown")
+        self.assertIsNone(receipt["archived"])
+        self.assertEqual(receipt["errors"], [])
+
+        # With thread/archived notification observed before timeout: unknown + archived=True.
+        scenario["notify"] = True
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint, "--timeout", "0.2")
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["turn_state"], "completed")
+        self.assertEqual(receipt["archive_status"], "unknown")
+        self.assertEqual(receipt["archived"], True)
+        self.assertEqual(receipt["errors"], [])
+
+        # WebSocketError (subclass of RuntimeError) during thread/archive must map to unknown, not rejected.
+        client_cls = self.cli["AppServerRpcClient"]
+        ws_error_cls = self.cli["WebSocketError"]
+        original_request = client_cls.request
+        for with_notification, expected_archived in ((False, None), (True, True)):
+            def ws_error_request(self_client, method, params=None, timeout=None, _notify=with_notification):
+                if method == "thread/archive":
+                    if _notify:
+                        self_client.inbox.append({"method": "thread/archived", "params": {"threadId": "thr-lost-arc"}})
+                    raise ws_error_cls("corrupted frame during archive")
+                return original_request(self_client, method, params, timeout)
+
+            with patch.object(client_cls, "request", ws_error_request):
+                code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+            self.assertEqual(code, 0, with_notification)
+            self.assertEqual(receipt["status"], "completed", with_notification)
+            self.assertEqual(receipt["turn_state"], "completed", with_notification)
+            self.assertEqual(receipt["archive_status"], "unknown", with_notification)
+            self.assertEqual(receipt["archived"], expected_archived, with_notification)
+            self.assertEqual(receipt["errors"], [], with_notification)
+
+    def test_auto_archive_keyboard_interrupt_does_not_corrupt_completed_turn(self):
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/start":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-ctrlc"}}})
+            elif m == "turn/start":
+                cid = msg["params"].get("clientUserMessageId")
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-1"}}})
+                send({"method": "turn/started", "params": {"threadId": "thr-ctrlc", "turn": {"id": "turn-1"}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-ctrlc", "turnId": "turn-1", "item": {"type": "userMessage", "id": "u-1", "clientId": cid}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-ctrlc", "turnId": "turn-1", "item": {"type": "agentMessage", "text": "DONE_CTRLC"}}})
+                send({"method": "turn/completed", "params": {"threadId": "thr-ctrlc", "turn": {"id": "turn-1", "status": "completed"}}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-ctrlc", "status": {"type": "idle"}, "turns": [{"id": "turn-1", "status": "completed"}]}}})
+            elif m == "thread/archive":
+                send({"id": msg["id"], "result": {}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        client_cls = self.cli["AppServerRpcClient"]
+        original_request = client_cls.request
+
+        for interrupt_method, expected_archive_status in (("thread/read", "skipped"), ("thread/archive", "unknown")):
+            server.received.clear()
+
+            def interrupting_request(self_client, method, params=None, timeout=None, _target=interrupt_method):
+                if method == _target:
+                    raise KeyboardInterrupt()
+                return original_request(self_client, method, params, timeout)
+
+            with patch.object(client_cls, "request", interrupting_request):
+                code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+            self.assertEqual(code, 0, interrupt_method)
+            self.assertEqual(receipt["status"], "completed", interrupt_method)
+            self.assertEqual(receipt["turn_state"], "completed", interrupt_method)
+            self.assertEqual(receipt["last_message"], "DONE_CTRLC", interrupt_method)
+            self.assertEqual(receipt["archive_status"], expected_archive_status, interrupt_method)
+            self.assertIsNone(receipt["archived"], interrupt_method)
+            self.assertEqual(receipt["errors"], [], interrupt_method)
+            self.assertFalse(any(m.get("method") == "turn/interrupt" for m in server.received), interrupt_method)
+
+        # Interrupt after thread/read returns (inside _archive_after_turn body) must not escape CLI.
+        server.received.clear()
+        archive_globals = self.cli["_archive_after_turn"].__globals__
+        orig_has_other = archive_globals["_has_other_turn_event"]
+        calls = {"n": 0}
+
+        def interrupt_after_read(inbox, thread_id, turn_id, existing_turn_ids):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise KeyboardInterrupt()
+            return orig_has_other(inbox, thread_id, turn_id, existing_turn_ids)
+
+        with patch.dict(archive_globals, {"_has_other_turn_event": interrupt_after_read}):
+            code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["turn_state"], "completed")
+        self.assertEqual(receipt["last_message"], "DONE_CTRLC")
+        self.assertEqual(receipt["archive_status"], "skipped")
+        self.assertIsNone(receipt["archived"])
+        self.assertEqual(receipt["errors"], [])
+        self.assertFalse(any(m.get("method") == "turn/interrupt" for m in server.received))
+        self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
+
+        # Interrupt right when handing off turn/completed before exiting the turn wait try block
+        # must keep status/turn_state="completed" and never emit turn/interrupt.
+        server.received.clear()
+        client = client_cls("127.0.0.1", server.port, timeout=5.0)
+        self.addCleanup(client.close)
+        client.initialize()
+
+        class InterruptOnCompletedReceipt(dict):
+            def __init__(self, *a, **kw):
+                super().__init__(*a, **kw)
+                self.injected = False
+
+            def update(self, *a, **kw):
+                super().update(*a, **kw)
+                if not self.injected and kw.get("status") == "completed":
+                    self.injected = True
+                    raise KeyboardInterrupt()
+
+        direct_receipt = InterruptOnCompletedReceipt(
+            status="error",
+            turn_state="not_sent",
+            archive_status="skipped",
+            archived=None,
+            last_message=None,
+            errors=[],
+            warnings=[],
+        )
+        args = self.cli["build_parser"]().parse_args(
+            ["send", "--cwd", str(self.work), "--prompt-file", str(self.prompt)]
+        )
+        self.cli["handle_send"](client, args, direct_receipt)
+        self.assertTrue(direct_receipt.injected)
+        self.assertEqual(direct_receipt["status"], "completed")
+        self.assertEqual(direct_receipt["turn_state"], "completed")
+        self.assertEqual(direct_receipt["last_message"], "DONE_CTRLC")
+        self.assertEqual(direct_receipt["archive_status"], "skipped")
+        self.assertIsNone(direct_receipt["archived"])
+        self.assertEqual(direct_receipt["errors"], [])
+        self.assertFalse(any(m.get("method") == "turn/interrupt" for m in server.received))
+        self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
+
+        # Interrupt right before entering _archive_after_turn must still emit completed receipt from main().
+        server.received.clear()
+
+        def interrupt_at_archive_entry(*_a, **_kw):
+            raise KeyboardInterrupt()
+
+        with patch.dict(archive_globals, {"_archive_after_turn": interrupt_at_archive_entry}):
+            code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["turn_state"], "completed")
+        self.assertEqual(receipt["last_message"], "DONE_CTRLC")
+        self.assertEqual(receipt["archive_status"], "skipped")
+        self.assertIsNone(receipt["archived"])
+        self.assertEqual(receipt["errors"], [])
+
+        # Interrupt after thread/archive already returned succeeded or rejected must preserve that outcome.
+        for outcome_mode, expected_status, expected_archived in (
+            ("succeeded", "succeeded", True),
+            ("rejected", "rejected", None),
+        ):
+            server.received.clear()
+            direct_client = client_cls("127.0.0.1", server.port, timeout=5.0)
+            self.addCleanup(direct_client.close)
+            direct_client.initialize()
+
+            class InterruptOnArchiveWrite(dict):
+                def __init__(self, *a, **kw):
+                    super().__init__(*a, **kw)
+                    self.injected = False
+
+                def update(self, *a, **kw):
+                    if not self.injected and kw.get("archive_status") == expected_status:
+                        self.injected = True
+                        raise KeyboardInterrupt()
+                    super().update(*a, **kw)
+
+            outcome_receipt = InterruptOnArchiveWrite(
+                status="completed",
+                turn_state="completed",
+                archive_status="skipped",
+                archived=None,
+                last_message="DONE_CTRLC",
+                errors=[],
+                warnings=[],
+            )
+            if outcome_mode == "rejected":
+                def reject_archive(self_client, method, params=None, timeout=None):
+                    if method == "thread/archive":
+                        raise RuntimeError("thread/archive: refused")
+                    return original_request(self_client, method, params, timeout)
+
+                with patch.object(client_cls, "request", reject_archive):
+                    self.cli["_archive_after_turn"](direct_client, "thr-ctrlc", "turn-1", set(), False, 5.0, outcome_receipt)
+            else:
+                self.cli["_archive_after_turn"](direct_client, "thr-ctrlc", "turn-1", set(), False, 5.0, outcome_receipt)
+            self.assertTrue(outcome_receipt.injected, outcome_mode)
+            self.assertEqual(outcome_receipt["status"], "completed", outcome_mode)
+            self.assertEqual(outcome_receipt["turn_state"], "completed", outcome_mode)
+            self.assertEqual(outcome_receipt["archive_status"], expected_status, outcome_mode)
+            self.assertEqual(outcome_receipt["archived"], expected_archived, outcome_mode)
+            self.assertEqual(outcome_receipt["errors"], [], outcome_mode)
+
+    def test_early_exit_send_branches_report_consistent_archive_status(self):
+        mode = {"kind": "busy"}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-busy", "status": {"type": "active"}, "turns": [{"id": "t-1", "status": "inProgress"}]}}})
+            elif m == "thread/start":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-early"}}})
+            elif m == "turn/start":
+                if mode["kind"] == "rejected":
+                    send({"id": msg["id"], "error": {"message": "turn rejected"}})
+                elif mode["kind"] == "no_turn_id":
+                    send({"id": msg["id"], "result": {"turn": {}}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        # Busy resumed thread with --archive -> skipped; without --archive -> not_requested.
+        code, receipt, _ = self.invoke("send", "--thread", "thr-busy", "--archive", "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["turn_state"], "busy")
+        self.assertEqual(receipt["archive_status"], "skipped")
+        self.assertIsNone(receipt["archived"])
+
+        code, receipt, _ = self.invoke("send", "--thread", "thr-busy", "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["turn_state"], "busy")
+        self.assertEqual(receipt["archive_status"], "not_requested")
+        self.assertIsNone(receipt["archived"])
+
+        # New thread (default auto-archive) early exits on turn/start error or missing turn id -> skipped.
+        for kind, expected_turn_state in (("rejected", "not_sent"), ("no_turn_id", "unknown")):
+            mode["kind"] = kind
+            code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+            self.assertEqual(code, 2, kind)
+            self.assertEqual(receipt["turn_state"], expected_turn_state, kind)
+            self.assertEqual(receipt["archive_status"], "skipped", kind)
+            self.assertIsNone(receipt["archived"], kind)
 
 
 if __name__ == "__main__":

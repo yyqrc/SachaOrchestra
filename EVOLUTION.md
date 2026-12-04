@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.8`。发布身份以 annotated tag `v2.1.8` 及远端核对结果为准。
-- 当前源码版本：`2.1.8`。
+- 当前发布版本：`2.1.9`。发布身份以 annotated tag `v2.1.9` 及远端核对结果为准。
+- 当前源码版本：`2.1.9`。
+- `2.1.9` 加固 Antigravity 侧 Codex 桌面协同（`codex_app_server.py`）自动归档生命周期与回执语义：将归档阶段移出轮次等待异常处理并在 `main()` 兜底已完成回合的 `KeyboardInterrupt`，避免归档期中断污染已完成的 `turn_state`、误发 `turn/interrupt` 或丢失回执，同时保留已确认的归档成功/拒绝结果；发 `thread/archive` 前增加缓冲事件（含新轮次事件与 `thread/status/changed` 变为 `active`）与 `thread/read(includeTurns=True)` 轻量只读检查，仅在线程仍为 `idle` 且最新轮次为本轮已完成时归档；为 `send` 统一提供 `archive_status`（`not_requested` / `skipped` / `succeeded` / `rejected` / `unknown`）与 `archived`（仅确认已归档时为 `true`，其余为 `null`），修正 `WebSocketError` 捕获顺序并支持超时/断线时利用已收到的 `thread/archived` 通知确认状态；在 `runtime-adapter.md` 同步上述尽力而为边界、回执字段语义与续接已归档线程前须先 `unarchive` 的上游约束。该版经隔离快照发布一致性检查、15 项 `tests.test_codex_app_server` 单测及本机 Codex CLI 只读独立评审（3 轮复核达成 `Accepted with follow-up`）核实。
 - `2.1.8` 为 Antigravity 侧 Codex 桌面共享 `app-server` 协同（`codex_app_server.py`）新增新建任务完成后默认自动归档（执行期间保持桌面活跃可见，独占正常完成后调用 `thread/archive`，加 `--no-archive` 可保留，失败/超时/中断/并发合入时不归档，归档失败只记警告不丢弃回复；续接既有线程默认不改变归档状态，可显式加 `--archive`），并新增 `archive`、`unarchive` 子命令与 `list --archived` 查询；同时移除 `agy_acp.py` 与 `setup_agents.py` 已废弃的 `gemini-api-key` 认证分支与对应脱敏逻辑（仅保留 `cached-login`，`setup_agents.py` 支持旧 API Key 配置平滑迁移或清空，`cbc_acp.py` 子进程同步清理 `GEMINI_API_KEY`），并精简对齐 `runtime-adapter.md` 第 4.3 节、`setup-agents/SKILL.md` 及 `document-project/WORKFLOW.md` 表述。该版经隔离快照发布一致性检查及受影响全部单测模块核实。
 - `2.1.7` 新增 5 个独立一句话技能：`pick`（结合当前上下文从发布 `README.md` 清单挑出最适用的 2–3 个其他一句话技能供选，解决技能记忆负担）、`reframe`（质疑问题定义本身，防把症状当原因或把手段当目标）、`ripple`（推演二阶与三阶连锁影响及长期维护隐患）、`fresh`（陌生工程师接手视角查认知成本与简化建议）与 `borrow`（跨领域借鉴成熟机制寻找更优解），并同步更新发布入口、顶层设计、`validate_release_coherence.py` 公开技能清单与 `test_release.py` 技能数断言（公开技能总数更新为 26）。该版经 5 项新增技能元数据校验、发布一致性检查及 31 项 `tests.test_release` 单测核实。
 - `2.1.6` 精简润色跨宿主核心规则、内部流程、双宿主适配器、角色技能卡、代理模板及开发文档正文，统一更自然直接的中文表达；将一句话技能 `mirror` 更名为 `restate`，并新增 `roast`（提前挑刺）、`trim`（精简减法）、`sharpen`（打磨指令）、`ggo`（显式委派本机 Codex/GPT 执行并由主会话复审）、`unslop`（去 AI 腔）、`prove`（实证核验）、`why`（设计溯源）与 `repro`（最小复现）共 8 个独立一句话技能，同步更新发布入口、顶层设计及 `validate_release_coherence.py` 公开技能清单。该版经隔离快照发布一致性检查、受影响技能元数据校验及受影响单测核实。

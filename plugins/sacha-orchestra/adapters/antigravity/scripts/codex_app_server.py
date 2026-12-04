@@ -400,6 +400,158 @@ def handle_interrupt(client: AppServerRpcClient, args: argparse.Namespace, recei
     receipt.update(status="ok", reachable=True, thread_id=args.thread, turn_id=turn_id, interrupted=True)
 
 
+def _is_active_status_event(event: dict, thread_id: str) -> bool:
+    if event.get("method") != "thread/status/changed":
+        return False
+    params = event.get("params") if isinstance(event.get("params"), dict) else {}
+    if params.get("threadId") != thread_id:
+        return False
+    status = params.get("status")
+    status_type = status.get("type") if isinstance(status, dict) else status
+    return status_type == "active"
+
+
+def _has_other_turn_event(inbox: list[dict], thread_id: str, turn_id: str, existing_turn_ids: set[str]) -> bool:
+    for event in inbox:
+        if _is_active_status_event(event, thread_id):
+            return True
+        method = event.get("method")
+        if method not in ("turn/started", "item/started", "item/completed"):
+            continue
+        params = event.get("params") if isinstance(event.get("params"), dict) else {}
+        if params.get("threadId") != thread_id:
+            continue
+        event_turn = params.get("turnId") or (params.get("turn") or {}).get("id")
+        if event_turn:
+            if event_turn != turn_id and event_turn not in existing_turn_ids:
+                return True
+        elif method == "turn/started":
+            return True
+    return False
+
+
+def _has_archived_notification(inbox: list[dict], thread_id: str) -> bool:
+    for event in inbox:
+        if event.get("method") != "thread/archived":
+            continue
+        params = event.get("params") if isinstance(event.get("params"), dict) else {}
+        if params.get("threadId") == thread_id:
+            return True
+    return False
+
+
+def _archive_after_turn(
+    client: AppServerRpcClient,
+    thread_id: str,
+    turn_id: str,
+    existing_turn_ids: set[str],
+    saw_other_turn_event: bool,
+    timeout: float,
+    receipt: dict,
+) -> None:
+    """Best-effort archive after a clean completed turn without altering turn completion state."""
+    archive_request_sent = False
+    archive_outcome: str | None = None
+    try:
+        if saw_other_turn_event or _has_other_turn_event(client.inbox, thread_id, turn_id, existing_turn_ids):
+            receipt["archive_status"] = "skipped"
+            receipt["archived"] = None
+            receipt["warnings"].append(
+                f"Skipped auto-archive for thread {thread_id}: observed another turn or active status on this thread"
+            )
+            return
+
+        try:
+            read_res = client.request("thread/read", {"threadId": thread_id, "includeTurns": True}, timeout=timeout)
+        except (TimeoutError, EOFError, OSError, WebSocketError, RuntimeError) as read_exc:
+            receipt["archive_status"] = "skipped"
+            receipt["archived"] = None
+            receipt["warnings"].append(
+                f"Skipped auto-archive for thread {thread_id}: pre-archive thread/read failed ({read_exc or type(read_exc).__name__})"
+            )
+            return
+
+        if _has_other_turn_event(client.inbox, thread_id, turn_id, existing_turn_ids):
+            receipt["archive_status"] = "skipped"
+            receipt["archived"] = None
+            receipt["warnings"].append(
+                f"Skipped auto-archive for thread {thread_id}: another turn or active status arrived during pre-archive check"
+            )
+            return
+
+        thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else None
+        if not thread_info:
+            receipt["archive_status"] = "skipped"
+            receipt["archived"] = None
+            receipt["warnings"].append(f"Skipped auto-archive for thread {thread_id}: thread/read returned no thread info")
+            return
+
+        status = thread_info.get("status")
+        status_type = status.get("type") if isinstance(status, dict) else status
+        turns = thread_info.get("turns")
+        has_in_progress = isinstance(turns, list) and any(
+            isinstance(entry, dict) and entry.get("status") == "inProgress" for entry in turns
+        )
+        latest_turn = turns[-1] if isinstance(turns, list) and turns and isinstance(turns[-1], dict) else None
+        latest_matches = (
+            latest_turn is not None
+            and latest_turn.get("id") == turn_id
+            and latest_turn.get("status") == "completed"
+        )
+        if status_type != "idle" or has_in_progress or not latest_matches:
+            receipt["archive_status"] = "skipped"
+            receipt["archived"] = None
+            receipt["warnings"].append(
+                f"Skipped auto-archive for thread {thread_id}: thread is no longer idle at completed turn {turn_id}"
+            )
+            return
+
+        client.inbox.clear()
+        archive_request_sent = True
+        try:
+            client.request("thread/archive", {"threadId": thread_id}, timeout=timeout)
+            archive_outcome = "succeeded"
+            receipt.update(archive_status="succeeded", archived=True)
+        except (TimeoutError, EOFError, OSError, WebSocketError) as archive_exc:
+            receipt.update(archive_status="unknown", archived=None)
+            if _has_archived_notification(client.inbox, thread_id):
+                receipt["archived"] = True
+                receipt["warnings"].append(
+                    f"Turn completed, but thread/archive response was lost for {thread_id} ({archive_exc or type(archive_exc).__name__}); thread/archived notification observed"
+                )
+            else:
+                receipt["warnings"].append(
+                    f"Turn completed, but thread/archive outcome is unknown for {thread_id}: {archive_exc or type(archive_exc).__name__}"
+                )
+        except RuntimeError as archive_exc:
+            archive_outcome = "rejected"
+            receipt.update(archive_status="rejected", archived=None)
+            receipt["warnings"].append(
+                f"Turn completed, but thread/archive was rejected for {thread_id}: {archive_exc}"
+            )
+    except KeyboardInterrupt:
+        if archive_outcome == "succeeded":
+            receipt.update(archive_status="succeeded", archived=True)
+        elif archive_outcome == "rejected":
+            receipt.update(archive_status="rejected", archived=None)
+        elif archive_request_sent:
+            receipt.update(archive_status="unknown", archived=None)
+            if _has_archived_notification(client.inbox, thread_id):
+                receipt["archived"] = True
+                receipt["warnings"].append(
+                    f"Turn completed, but waiting for thread/archive on {thread_id} was interrupted; thread/archived notification observed"
+                )
+            else:
+                receipt["warnings"].append(
+                    f"Turn completed, but thread/archive outcome is unknown for {thread_id}: KeyboardInterrupt"
+                )
+        else:
+            receipt.update(archive_status="skipped", archived=None)
+            receipt["warnings"].append(
+                f"Skipped auto-archive for thread {thread_id}: interrupted before thread/archive"
+            )
+
+
 def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
     prompt = args.prompt_file.read_text(encoding="utf-8-sig")
     if not prompt.strip() or "\0" in prompt:
@@ -487,11 +639,14 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
         )
     receipt.update(turn_id=turn_id, turn_state="running")
 
+    auto_archive = bool(args.archive) or (created_new_thread and not bool(args.no_archive))
     last_message = None
     saw_turn_started = False
     seen_user_messages: set[str] = set()
     own_user_message_seen = False
     foreign_user_message_seen = False
+    saw_other_turn_event = False
+    turn_cleanly_completed = False
     try:
         while True:
             event = client.next_event(deadline)
@@ -501,6 +656,8 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                 continue
             event_turn = params.get("turnId") or (params.get("turn") or {}).get("id")
             if event_turn and event_turn != turn_id:
+                if event_turn not in existing_turn_ids and method in ("turn/started", "item/started", "item/completed"):
+                    saw_other_turn_event = True
                 continue
 
             # Never answer server requests (approvals / desktop dynamic tools) on behalf of other clients or desktop UI.
@@ -533,7 +690,8 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                     and (not saw_turn_started or not own_user_message_seen)
                 ):
                     receipt["turn_state"] = "merged_concurrent"
-                    receipt["archived"] = False
+                    receipt["archive_status"] = "skipped" if auto_archive else "not_requested"
+                    receipt["archived"] = None
                     receipt["warnings"].append(
                         f"Turn {turn_id} did not exclusively match our prompt after turn/start; another client likely started or shared it concurrently"
                     )
@@ -542,29 +700,29 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                     )
                     return
                 if turn_status == "completed":
+                    turn_cleanly_completed = True
                     receipt.update(status="completed", turn_state="completed")
-                    auto_archive = bool(args.archive) or (created_new_thread and not bool(args.no_archive))
-                    if auto_archive:
-                        try:
-                            client.request("thread/archive", {"threadId": thread_id}, timeout=min(args.timeout, 15.0))
-                            receipt["archived"] = True
-                        except (TimeoutError, EOFError, OSError, WebSocketError, RuntimeError) as archive_exc:
-                            receipt["archived"] = False
-                            receipt["warnings"].append(
-                                f"Turn completed, but failed to archive thread {thread_id}: {archive_exc}"
-                            )
-                    else:
-                        receipt["archived"] = False
-                else:
-                    receipt["turn_state"] = turn_status
-                    receipt["archived"] = False
-                    err = finished.get("error")
-                    detail = err.get("message") if isinstance(err, dict) else None
-                    receipt["errors"].append(detail or f"Turn finished with status: {turn_status}")
+                    break
+                receipt["turn_state"] = turn_status
+                receipt["archive_status"] = "skipped" if auto_archive else "not_requested"
+                receipt["archived"] = None
+                err = finished.get("error")
+                detail = err.get("message") if isinstance(err, dict) else None
+                receipt["errors"].append(detail or f"Turn finished with status: {turn_status}")
                 return
     except (TimeoutError, KeyboardInterrupt) as exc:
+        if turn_cleanly_completed:
+            receipt.update(status="completed", turn_state="completed")
+            if auto_archive:
+                receipt["archive_status"] = "skipped"
+                receipt["archived"] = None
+                receipt["warnings"].append(
+                    f"Skipped auto-archive for thread {thread_id}: interrupted right after turn completion"
+                )
+            return
         receipt["turn_state"] = "timeout" if isinstance(exc, TimeoutError) else "interrupted"
-        receipt["archived"] = False
+        receipt["archive_status"] = "skipped" if auto_archive else "not_requested"
+        receipt["archived"] = None
         receipt["last_message"] = last_message
         receipt["errors"].append(str(exc) or "Turn wait stopped before completion")
         # Only auto-interrupt a newly created thread exclusively owned by this invocation;
@@ -582,6 +740,18 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
             receipt["warnings"].append(
                 f"Did not auto-interrupt {reason} {turn_id}; check desktop or run 'interrupt --thread {thread_id} --turn {turn_id}' explicitly"
             )
+        return
+
+    if turn_cleanly_completed and auto_archive:
+        _archive_after_turn(
+            client,
+            thread_id,
+            turn_id,
+            existing_turn_ids,
+            saw_other_turn_event,
+            min(args.timeout, 15.0),
+            receipt,
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -661,6 +831,10 @@ def main() -> int:
         "errors": [],
         "warnings": [],
     }
+    if args.command == "send":
+        auto_archive_requested = bool(args.archive) or (args.cwd is not None and not bool(args.no_archive))
+        receipt["archive_status"] = "skipped" if auto_archive_requested else "not_requested"
+        receipt["archived"] = None
 
     try:
         check_result_file(args.result_file)
@@ -696,6 +870,13 @@ def main() -> int:
             handle_send(client, args, receipt)
     except (ValueError, OSError, EOFError, WebSocketError, RuntimeError, TimeoutError) as exc:
         receipt["errors"].append(str(exc))
+    except KeyboardInterrupt:
+        if receipt["status"] == "completed":
+            if args.command == "send" and receipt.get("archive_status") not in ("succeeded", "rejected", "unknown", "not_requested"):
+                receipt.update(archive_status="skipped", archived=None)
+                receipt["warnings"].append("Skipped auto-archive after turn completion due to KeyboardInterrupt")
+        else:
+            raise
     finally:
         if client is not None:
             client.close()
