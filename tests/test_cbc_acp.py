@@ -35,7 +35,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
         self.enterContext(patch.object(Path, "home", return_value=self.user_home))
         self.enterContext(patch.dict(cbc.os.environ, {
             "CODEX_HOME": str(self.codex_home), "SACHA_CBC_CONFIG": "",
-            "SACHA_CBC_MODEL": DEFAULT_MODEL, "SACHA_CBC_ENTRY": "",
+            "SACHA_CBC_MODEL": DEFAULT_MODEL, "SACHA_CBC_THINKING": "", "SACHA_CBC_ENTRY": "",
             "GEMINI_API_KEY": "synthetic-parent-gemini-key",
         }))
 
@@ -314,7 +314,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             dir_a.mkdir()
             rules = cbc.allowed_read_tool_rules([str(dir_a)])
             posix_a = dir_a.as_posix().rstrip("/")
-            self.assertEqual(["Read(./**)", f"Read({posix_a}/**)"], rules)
+            self.assertEqual(["Read(.)", "Read(./**)", f"Read({posix_a})", f"Read({posix_a}/**)"], rules)
             self.assertFalse(any(rule.startswith(("Glob(", "Grep(")) for rule in rules))
             for bad_name in ("repo[id]", "repo{a,b}", "repo(1)", "repo,other"):
                 with self.subTest(bad_name=bad_name):
@@ -539,6 +539,55 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                 with self.assertRaisesRegex(cbc.AcpError, "matching settled session"):
                     cbc.run(args, report)
                 start.assert_called_once()
+
+    def test_thinking_precedence_defaults_high_for_explicit_model_and_preserves_on_resume(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            cwd = root / "stage"
+            cwd.mkdir()
+            # Explicit --model without --thinking still defaults to high for a new session.
+            code, explicit_default, _ = self.invoke(cwd, "--model", "explicit-model")
+            self.assertEqual((0, "session_ready", "explicit-model", "high"), (
+                code, explicit_default["status"], explicit_default["session"]["confirmed_model"],
+                explicit_default["session"]["confirmed_thinking"],
+            ))
+
+            # Precedence: CLI --thinking > SACHA_CBC_THINKING > ~/.sacha/cbc.json thinking.
+            self.config.write_text(json.dumps({"model": "file-model", "thinking": "low"}), encoding="utf-8")
+            for index, (cli_t, env_t, expected_t) in enumerate((
+                (None, "", "low"),
+                (None, "medium", "medium"),
+                ("max", "medium", "max"),
+            )):
+                with self.subTest(expected=expected_t):
+                    sub_cwd = root / f"case-{index}"
+                    sub_cwd.mkdir()
+                    extra = ["--thinking", cli_t] if cli_t is not None else []
+                    with patch.dict(cbc.os.environ, {"SACHA_CBC_MODEL": "", "SACHA_CBC_THINKING": env_t}):
+                        code, res, _ = self.invoke(sub_cwd, *extra)
+                    self.assertEqual((0, "session_ready", expected_t), (
+                        code, res["status"], res["session"]["confirmed_thinking"],
+                    ))
+
+            # Continuation reuses confirmed_thinking from prior receipt and allows explicit --thinking override.
+            receipt = root / "first.json"
+            with patch.dict(cbc.os.environ, {"SACHA_CBC_MODEL": "", "SACHA_CBC_THINKING": ""}):
+                code1, first, _ = self.invoke(cwd, "--thinking", "medium", "--result-file", str(receipt))
+                self.assertEqual((0, "medium"), (code1, first["session"]["confirmed_thinking"]))
+                code2, resumed, _ = self.invoke(cwd, "--resume-result", str(receipt))
+                self.assertEqual((0, "session/resume", "medium"), (
+                    code2, resumed["session_method"], resumed["session"]["confirmed_thinking"],
+                ))
+                code3, overridden, _ = self.invoke(cwd, "--resume-result", str(receipt), "--thinking", "low")
+                self.assertEqual((0, "session/resume", "low"), (
+                    code3, overridden["session_method"], overridden["session"]["confirmed_thinking"],
+                ))
+
+            # Blank --thinking fails closed before launching CLI.
+            code_bad, bad, launch = self.invoke(cwd, "--thinking", "   ")
+            self.assertEqual((2, "not_sent"), (code_bad, bad["turn_state"]))
+            self.assertIn("--thinking", bad["error"])
+            launch.assert_not_called()
 
     def test_staging_directory_reuses_only_the_same_role(self):
         with tempfile.TemporaryDirectory() as temp:

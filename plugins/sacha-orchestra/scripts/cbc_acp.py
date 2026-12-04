@@ -13,8 +13,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from acp_common import (
-        ROLES, AcpClient, AcpError, RemoteError, check_result_file, configure, emit_result,
-        find_program, load_resume_session, npm_shim_entry, open_session, resolve_read_dirs,
+        ROLES, AcpClient, AcpError, RemoteError, available_values, check_result_file, configure,
+        emit_result, find_program, load_resume_session, npm_shim_entry, open_session, resolve_read_dirs,
     )
 finally:
     del sys.path[0]
@@ -40,9 +40,9 @@ def local_config():
         return {}
     except (OSError, ValueError):
         raise AcpError("Cannot read local CBC config as UTF-8 JSON") from None
-    if (not isinstance(saved, dict) or set(saved) - {"model", "entry"}
+    if (not isinstance(saved, dict) or set(saved) - {"model", "thinking", "entry"}
             or any(not isinstance(value, str) or not value.strip() for value in saved.values())):
-        raise AcpError("Local CBC config accepts only nonempty model and entry strings; do not store credentials")
+        raise AcpError("Local CBC config accepts only nonempty model, thinking, and entry strings; do not store credentials")
     return saved
 
 
@@ -58,6 +58,29 @@ def select_model(explicit, previous, saved):
     if not isinstance(model, str) or not model.strip():
         raise AcpError("No CBC model selected; pass --model, set SACHA_CBC_MODEL, or set model in ~/.sacha/cbc.json or the file selected by SACHA_CBC_CONFIG")
     return model
+
+
+def select_thinking(explicit, previous, saved):
+    if explicit is not None:
+        if not isinstance(explicit, str) or not explicit.strip():
+            raise AcpError("CBC --thinking must be a non-empty string")
+        return explicit.strip(), True
+    if previous is not None:
+        thinking = previous.get("confirmed_thinking")
+        if isinstance(thinking, str) and thinking.strip():
+            return thinking.strip(), True
+        return None, False
+    thinking = os.environ.get("SACHA_CBC_THINKING") or saved.get("thinking")
+    if isinstance(thinking, str) and thinking.strip():
+        return thinking.strip(), True
+    return "high", False
+
+
+def find_thought_option(config_options: list[dict]) -> dict | None:
+    for item in config_options:
+        if item.get("type") == "select" and (item.get("category") == "thought_level" or item.get("id") == "thought_level"):
+            return item
+    return None
 
 
 def launcher(entry=None):
@@ -115,16 +138,17 @@ _CBC_RULE_METACHARS = re.compile(r"[*?\[\]{}()!+,]")
 def allowed_read_tool_rules(read_dirs: list[str]) -> list[str]:
     """Scope dontAsk Read rules to staging cwd and each literal approved --read-dir.
 
-    Glob/Grep are intentionally omitted for --read-dir because CodeBuddy's Windows
-    search tools follow symlinks/junctions once a search root is pre-approved.
+    Include both the directory root and its descendants so Grep/Glob targeting an
+    approved --read-dir root itself matches alongside descendant file reads.
     """
-    rules = ["Read(./**)"]
+    rules = ["Read(.)", "Read(./**)"]
     for directory in read_dirs:
         root = Path(directory).as_posix().rstrip("/")
         if _CBC_RULE_METACHARS.search(root):
             raise AcpError(
                 f"CBC --read-dir contains glob or rule metacharacters that cannot be safely scoped: {directory}"
             )
+        rules.append(f"Read({root})")
         rules.append(f"Read({root}/**)")
     return rules
 
@@ -139,14 +163,17 @@ def run(args, report):
     previous = load_resume_session(args.resume_result, identity, accept_termination=True)
     saved = local_config()
     model = select_model(args.model, previous, saved)
+    thinking, strict_thinking = select_thinking(getattr(args, "thinking", None), previous, saved)
     argv = launcher(os.environ.get("SACHA_CBC_ENTRY") or saved.get("entry"))
     prepare_role(cwd, args.agent)
     env = dict(os.environ, DISABLE_AUTOUPDATER="1", CODEBUDDY_DISABLE_PARENT_MEMORY="1",
                CODEBUDDY_DISABLE_AUTO_MEMORY="1", CODEBUDDY_CODE_DISABLE_AUTO_MEMORY="1")
     for key in ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN", "GEMINI_API_KEY", "SACHA_CBC_MODEL",
-                "SACHA_CBC_ENTRY", "SACHA_CBC_CONFIG"):
+                "SACHA_CBC_THINKING", "SACHA_CBC_ENTRY", "SACHA_CBC_CONFIG"):
         env.pop(key, None)
-    report["invocation"] = {**identity, "launcher": argv, "model": model, "read_dirs": read_dirs}
+    report["invocation"] = {
+        **identity, "launcher": argv, "model": model, "thinking": thinking, "read_dirs": read_dirs,
+    }
     if read_dirs:
         argv = [*argv, "--add-dir", *read_dirs]
     allowed_rules = allowed_read_tool_rules(read_dirs)
@@ -169,10 +196,19 @@ def run(args, report):
         if report["session"]["confirmed_agent"] != args.agent:
             raise AcpError(f"CodeBuddy did not confirm the selected role: {args.agent}")
         selections = [f"model={model}"]
-        if previous is None and args.model is None:
-            selections.append("thought_level=high")
+        thought_option = find_thought_option(client.report.get("config_options") or [])
+        if thinking is not None:
+            if strict_thinking:
+                thought_id = thought_option.get("id") if thought_option else "thought_level"
+                selections.append(f"{thought_id}={thinking}")
+            elif thought_option is not None and thinking in available_values(thought_option):
+                selections.append(f"{thought_option['id']}={thinking}")
         configure(client, selections)
         report["session"]["confirmed_model"] = model
+        thought_option = find_thought_option(client.report.get("config_options") or [])
+        report["session"]["confirmed_thinking"] = (
+            thought_option.get("currentValue") if thought_option is not None else None
+        )
         if prompt is None:
             report["status"] = "session_ready"
         else:
@@ -193,6 +229,7 @@ def main() -> int:
     parser.add_argument("--result-file", type=Path,
                         help="Save the complete receipt to a new UTF-8 JSON file; parent directory must exist")
     parser.add_argument("--model", help="Exact CBC model ID; otherwise reuse the receipt or local model setting")
+    parser.add_argument("--thinking", help="CBC thinking level (e.g. low, medium, high, xhigh, max, enabled); otherwise reuse receipt, env/config, or default high for new sessions")
     parser.add_argument("--timeout", type=float, default=300, help="Prompt timeout in seconds")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:

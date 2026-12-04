@@ -178,7 +178,8 @@ def role_prompt(role: str) -> str:
         raise AcpError(f"Missing Sacha role template body for: {role}")
     return (
         f"Active Sacha role: {role}.\n"
-        "You are operating in Sacha read-only ACP mode. Only use read, grep, and glob inside the approved directories.\n\n"
+        "You are operating in Sacha read-only ACP mode. Only use read, grep, and glob inside the approved directories.\n"
+        "Tool path syntax: for read/grep pass one existing literal path per call (no ';', ',', or multi-range selectors; only read accepts a single trailing :start-end line range, and only on space-free paths without quotes or mixed separators); put wildcards (*, **, ?, [, basename {a,b}) only in glob's pattern.\n\n"
         f"{body}"
     )
 

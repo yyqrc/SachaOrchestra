@@ -64,13 +64,15 @@ def fake_agent():
     codebuddy = "--acp" in sys.argv
     if codebuddy:
         assert sys.argv[sys.argv.index("--tools") + 1] == "Read,Glob,Grep"
-        assert sys.argv[sys.argv.index("--allowedTools") + 1] == "Read(./**)"
+        allowed_index = sys.argv.index("--allowedTools")
+        assert sys.argv[allowed_index + 1:allowed_index + 3] == ["Read(.)", "Read(./**)"]
         assert sys.argv[sys.argv.index("--permission-mode") + 1] == "dontAsk"
         assert "--no-session-persistence" not in sys.argv
         assert "CODEBUDDY_API_KEY" not in os.environ
         assert "CODEBUDDY_AUTH_TOKEN" not in os.environ
         assert "GEMINI_API_KEY" not in os.environ
         assert "SACHA_CBC_MODEL" not in os.environ
+        assert "SACHA_CBC_THINKING" not in os.environ
         assert "SACHA_CBC_ENTRY" not in os.environ
         assert "SACHA_CBC_CONFIG" not in os.environ
     else:
@@ -86,8 +88,8 @@ def fake_agent():
         "id": "model", "type": "select", "currentValue": selected_model,
         "options": [{"value": selected_model}, {"value": "gemini-test"}],
     }
-    effort = {"id": "thought_level", "type": "select", "currentValue": "high",
-              "options": [{"value": "high"}]}
+    effort = {"id": "thought_level", "type": "select", "currentValue": "enabled" if codebuddy else "high",
+              "options": [{"value": v} for v in ("low", "medium", "high", "xhigh", "max", "enabled")]}
     session = None
     while line := sys.stdin.readline():
         request = json.loads(line)
@@ -134,8 +136,11 @@ def fake_agent():
                 result.update(currentAgentName="sacha-reviewer", configOptions=[model, effort])
         elif method == "session/set_config_option":
             assert params["sessionId"] == session
-            model["currentValue"] = params["value"]
-            result = {"configOptions": [model]}
+            if params["configId"] == "thought_level":
+                effort["currentValue"] = params["value"]
+            else:
+                model["currentValue"] = params["value"]
+            result = {"configOptions": [model, effort] if codebuddy else [model]}
         elif method == "session/prompt":
             assert params["sessionId"] == session
             text = params["prompt"][0]["text"]

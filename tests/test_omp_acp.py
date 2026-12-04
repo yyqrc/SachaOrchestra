@@ -39,7 +39,11 @@ def fake_omp_acp():
     assert sys.argv[sys.argv.index("--tools") + 1] == "read,grep,glob"
     assert Path(sys.argv[sys.argv.index("--trusted-extension") + 1]).name == "omp_readonly_guard.mjs"
     assert "--append-system-prompt" in sys.argv
-    assert "Active Sacha role:" in sys.argv[sys.argv.index("--append-system-prompt") + 1]
+    system_prompt = sys.argv[sys.argv.index("--append-system-prompt") + 1]
+    assert "Active Sacha role:" in system_prompt
+    assert "for read/grep pass one existing literal path" in system_prompt
+    assert "only in glob's pattern" in system_prompt
+    assert "space-free paths" in system_prompt
     for leaked in ("SACHA_OMP_MODEL", "SACHA_OMP_THINKING", "SACHA_OMP_ENTRY", "SACHA_OMP_CONFIG",
                    "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
         assert leaked not in os.environ

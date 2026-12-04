@@ -78,20 +78,22 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 
 仅在用户明确指定 CBC 时使用 [cbc_acp.py](../scripts/cbc_acp.py) 和本机已登录的 CodeBuddy CLI。每个角色会话的工作目录必须放在仓库外，用来保存获准输入和生成的角色配置，确认角色和模型后再发送。
 
-客户端以 `codebuddy --acp` 启动，只开放 `Read/Glob/Grep`，把多个源目录合并到一个 `--add-dir` 参数中，并在 `--permission-mode dontAsk` 下为隔离 `cwd` 和不含 glob/规则元字符的字面 `--read-dir` 生成 `Read(<root>/**)` 白名单。不要用 `cbc --print` 替代 ACP 会话调用。注意：CodeBuddy `2.188.x` 的权限匹配是大小写不敏感的 `minimatch`，且 `Read` 别名会同时放行 `Glob`/`Grep`（Windows 下搜索默认跟随链接）；因此 CBC 仅限用户显式指定且信任目标目录无越界链接时使用，需要强只读路径隔离时应使用自带 `omp_readonly_guard.mjs` 守卫的 OMP。
+客户端以 `codebuddy --acp` 启动，只开放 `Read/Glob/Grep`，把多个源目录合并到一个 `--add-dir` 参数中，并在 `--permission-mode dontAsk` 下为隔离 `cwd` 和不含 glob/规则元字符的字面 `--read-dir` 生成 `Read(<root>)` 与 `Read(<root>/**)` 白名单（同时覆盖目录根搜索与子文件读取）。不要用 `cbc --print` 替代 ACP 会话调用。注意：CodeBuddy `2.188.x` 的权限匹配是大小写不敏感的 `minimatch`，且 `Read` 别名会同时放行 `Glob`/`Grep`（Windows 下搜索默认跟随链接）；因此 CBC 仅限用户显式指定且信任目标目录无越界链接时使用，需要强只读路径隔离时应使用自带 `omp_readonly_guard.mjs` 守卫的 OMP。
 
-模型选择顺序：显式 `--model <CBC 模型 ID>` → 续接回执中的 `confirmed_model` → 环境变量 `SACHA_CBC_MODEL` → 本机私有配置的 `model`。没有可用模型时在启动 CLI 前报错；续接回执缺少 `confirmed_model` 时须显式传 `--model`。新会话使用本机默认模型时选 `high` 推理强度。
+- **模型选择顺序**：显式 `--model <CBC 模型 ID>` → 续接回执中的 `confirmed_model` → 环境变量 `SACHA_CBC_MODEL` → 本机私有配置的 `model`。没有可用模型时在启动 CLI 前报错；续接回执缺少 `confirmed_model` 时须显式传 `--model`。
+- **思考强度选择顺序**：显式 `--thinking <级别>` → 续接回执中的 `confirmed_thinking` → 环境变量 `SACHA_CBC_THINKING` → 本机私有配置的 `thinking`；新会话均未指定且服务支持 `high` 时默认 `high`，实际档位回写 `confirmed_thinking`。
 
-如需省略 `--model`，在宿主中立的用户级 `~/.sacha/cbc.json` 或 `SACHA_CBC_CONFIG` 指定的绝对路径（仓库与插件缓存外）中配置（PATH 已有 `codebuddy` 时可省略 `entry`）：
+如需省略 `--model` 或设置默认思考强度，在宿主中立的用户级 `~/.sacha/cbc.json` 或 `SACHA_CBC_CONFIG` 指定的绝对路径（仓库与插件缓存外）中配置（PATH 已有 `codebuddy` 时可省略 `entry`）：
 
 ```json
 {
   "model": "<本机模型 ID>",
+  "thinking": "high",
   "entry": "C:/Tools/codebuddy/cli.js"
 }
 ```
 
-配置只接受非空的 `model`、`entry` 字符串，认证复用官方 CLI 已有登录。入口查找顺序：`SACHA_CBC_ENTRY` → 私有配置 `entry` → PATH 中的 `codebuddy`。显式入口须为原生可执行文件、Node.js 入口的绝对路径或 npm `.cmd` shim（只解析基于 `%dp0%` / `%~dp0` 的单一 `.js`/`.cjs`/`.mjs` 或 Node shebang 脚本并直接用 Node.js 启动；无法解析时直接配真实入口）。
+配置只接受非空的 `model`、`thinking`、`entry` 字符串，认证复用官方 CLI 已有登录。入口查找顺序：`SACHA_CBC_ENTRY` → 私有配置 `entry` → PATH 中的 `codebuddy`。显式入口须为原生可执行文件、Node.js 入口的绝对路径或 npm `.cmd` shim（只解析基于 `%dp0%` / `%~dp0` 的单一 `.js`/`.cjs`/`.mjs` 或 Node shebang 脚本并直接用 Node.js 启动；无法解析时直接配真实入口）。
 
 回执只保存续接和取证必需的实际模型、启动路径及服务返回内容，保存在仓库外。`forced_shutdown` 表示客户端关闭标准输入后回收了仍在运行的进程；结合 `stop_reason` 和 `process_exit_code` 核对结果。
 
