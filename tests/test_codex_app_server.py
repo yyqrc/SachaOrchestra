@@ -339,6 +339,9 @@ class CodexAppServerTests(unittest.TestCase):
             ("list", "--limit", "0"),
             ("send", "--thread", "thr-1", "--cwd", self.work, "--prompt-file", self.prompt),
             ("send", "--thread", "thr-1", "--model", "gpt-6.2-sol", "--prompt-file", self.prompt),
+            ("send", "--thread", "thr-1", "--title", "不能改既有会话名", "--prompt-file", self.prompt),
+            ("send", "--cwd", self.work, "--title", "   \n\t  ", "--prompt-file", self.prompt),
+            ("send", "--cwd", self.work, "--title", "bad\x00title", "--prompt-file", self.prompt),
             ("send", "--cwd", self.work, "--prompt-file", self.prompt, "--archive", "--no-archive"),
             ("archive", "--thread", "../bad"),
             ("unarchive", "--thread", "../bad"),
@@ -907,6 +910,113 @@ class CodexAppServerTests(unittest.TestCase):
             self.assertEqual(receipt["turn_state"], expected_turn_state, kind)
             self.assertEqual(receipt["archive_status"], "skipped", kind)
             self.assertIsNone(receipt["archived"], kind)
+
+    def test_send_title_sets_name_normalizes_truncates_handles_failure_and_list_reads_name(self):
+        behavior = {"name_mode": "ok"}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/list":
+                send({
+                    "id": msg["id"],
+                    "result": {
+                        "data": [
+                            {"id": "thr-named", "name": "评审渲染改动", "preview": "你现在担任 Sacha Reviewer，负责很长的提示词", "cwd": str(self.work), "status": {"type": "idle"}},
+                            {"id": "thr-fallback", "name": None, "preview": "只有预览文本", "cwd": str(self.work), "status": {"type": "idle"}},
+                        ]
+                    },
+                })
+            elif m == "thread/start":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-titled"}}})
+            elif m == "thread/name/set":
+                mode = behavior["name_mode"]
+                if mode == "ok":
+                    send({"method": "thread/name/updated", "params": {"threadId": "thr-titled", "threadName": msg["params"]["name"]}})
+                    send({"id": msg["id"], "result": {}})
+                elif mode == "error":
+                    send({"id": msg["id"], "error": {"message": "name rejected"}})
+                elif mode == "timeout":
+                    pass
+            elif m == "turn/start":
+                cid = msg["params"].get("clientUserMessageId")
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-1"}}})
+                send({"method": "turn/started", "params": {"threadId": "thr-titled", "turn": {"id": "turn-1"}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-titled", "turnId": "turn-1", "item": {"type": "userMessage", "id": "u-1", "clientId": cid}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-titled", "turnId": "turn-1", "item": {"type": "agentMessage", "text": "TITLED_OK"}}})
+                send({"method": "turn/completed", "params": {"threadId": "thr-titled", "turn": {"id": "turn-1", "status": "completed"}}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-titled", "status": {"type": "idle"}, "turns": [{"id": "turn-1", "status": "completed"}]}}})
+            elif m == "thread/archive":
+                send({"id": msg["id"], "result": {}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        # 1. list prefers Thread.name over preview.
+        code, receipt, _ = self.invoke("list", "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual([t["title"] for t in receipt["threads"]], ["评审渲染改动", "只有预览文本"])
+
+        # 2. --title normalizes whitespace and calls thread/name/set before turn/start.
+        code, receipt, _ = self.invoke(
+            "send", "--cwd", self.work, "--title", "  修复\n  桌面   会话名  ", "--prompt-file", self.prompt, "--endpoint", server.endpoint
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["title"], "修复 桌面 会话名")
+        self.assertEqual(receipt["last_message"], "TITLED_OK")
+        methods = [m.get("method") for m in server.received]
+        self.assertLess(methods.index("thread/start"), methods.index("thread/name/set"))
+        self.assertLess(methods.index("thread/name/set"), methods.index("turn/start"))
+        set_req = next(m for m in server.received if m.get("method") == "thread/name/set")
+        self.assertEqual(set_req["params"], {"threadId": "thr-titled", "name": "修复 桌面 会话名"})
+
+        # 3. Overlong --title is truncated with a warning.
+        server.received.clear()
+        long_title = "测" * 80
+        code, receipt, _ = self.invoke(
+            "send", "--cwd", self.work, "--title", long_title, "--prompt-file", self.prompt, "--endpoint", server.endpoint
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(len(receipt["title"]), self.cli["MAX_TITLE_CHARS"])
+        self.assertTrue(receipt["title"].endswith("…"))
+        self.assertTrue(any("Truncated desktop thread title" in w for w in receipt["warnings"]))
+
+        # 4. RPC rejection or timeout on thread/name/set warns without blocking turn execution.
+        for name_mode, timeout_arg in (("error", "10"), ("timeout", "0.25")):
+            server.received.clear()
+            behavior["name_mode"] = name_mode
+            code, receipt, _ = self.invoke(
+                "send", "--cwd", self.work, "--title", "短标题", "--prompt-file", self.prompt,
+                "--endpoint", server.endpoint, "--timeout", timeout_arg,
+            )
+            self.assertEqual(code, 0, name_mode)
+            self.assertEqual(receipt["status"], "completed", name_mode)
+            self.assertIsNone(receipt["title"], name_mode)
+            self.assertEqual(receipt["last_message"], "TITLED_OK", name_mode)
+            self.assertTrue(any("Could not set desktop thread title" in w for w in receipt["warnings"]), name_mode)
+
+        # 5. WebSocketError during thread/name/set is not swallowed as a warning.
+        behavior["name_mode"] = "ok"
+        client_cls = self.cli["AppServerRpcClient"]
+        ws_error_cls = self.cli["WebSocketError"]
+        original_request = client_cls.request
+
+        def ws_error_on_name_set(self_client, method, params=None, timeout=None):
+            if method == "thread/name/set":
+                raise ws_error_cls("broken frame on name set")
+            return original_request(self_client, method, params, timeout)
+
+        with patch.object(client_cls, "request", ws_error_on_name_set):
+            code, receipt, _ = self.invoke(
+                "send", "--cwd", self.work, "--title", "短标题", "--prompt-file", self.prompt, "--endpoint", server.endpoint
+            )
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["status"], "error")
+        self.assertIsNone(receipt["title"])
+        self.assertTrue(any("broken frame on name set" in e for e in receipt["errors"]))
 
 
 if __name__ == "__main__":

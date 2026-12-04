@@ -29,6 +29,19 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
 DEFAULT_ENDPOINT = "ws://127.0.0.1:45231"
 CLIENT_INFO = {"name": "sacha-antigravity", "title": "Sacha Antigravity Adapter", "version": "1.0.0"}
+MAX_TITLE_CHARS = 60
+
+
+def normalize_thread_title(raw: str) -> tuple[str, bool]:
+    """Normalize a desktop thread title to a concise single line."""
+    if "\0" in raw:
+        raise ValueError("--title must not contain NUL")
+    collapsed = " ".join(raw.split())
+    if not collapsed:
+        raise ValueError("--title must be nonempty text")
+    if len(collapsed) > MAX_TITLE_CHARS:
+        return collapsed[: MAX_TITLE_CHARS - 1].rstrip() + "…", True
+    return collapsed, False
 
 
 def validate_local_endpoint(value: str) -> tuple[str, str, int]:
@@ -346,7 +359,7 @@ def handle_list(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
         status = entry.get("status")
         threads.append({
             "id": entry.get("id"),
-            "title": entry.get("title") or entry.get("preview") or "",
+            "title": entry.get("name") or entry.get("title") or entry.get("preview") or "",
             "cwd": entry.get("cwd"),
             "status": status.get("type") if isinstance(status, dict) else status,
             "updatedAt": entry.get("updatedAt") or entry.get("updated_at"),
@@ -590,6 +603,17 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
             raise RuntimeError("thread/start did not return a thread id")
         created_new_thread = True
         receipt["cwd"] = str(cwd)
+        if args.title is not None:
+            title, was_truncated = normalize_thread_title(args.title)
+            if was_truncated:
+                receipt["warnings"].append(f"Truncated desktop thread title to {MAX_TITLE_CHARS} characters")
+            try:
+                client.request("thread/name/set", {"threadId": thread_id, "name": title}, timeout=min(args.timeout, 10.0))
+                receipt["title"] = title
+            except WebSocketError:
+                raise
+            except (TimeoutError, RuntimeError) as exc:
+                receipt["warnings"].append(f"Could not set desktop thread title: {exc}")
 
     receipt["thread_id"] = thread_id
     # Discard stale buffered events collected prior to our turn/start, while noting any pre-existing turn IDs.
@@ -790,6 +814,7 @@ def build_parser() -> argparse.ArgumentParser:
     send_cmd = sub.add_parser("send", parents=[sub_common], help="Create or resume a shared desktop thread and run one turn")
     send_cmd.add_argument("--thread", help="Existing desktop thread ID to resume")
     send_cmd.add_argument("--cwd", type=Path, help="Working directory when creating a new thread")
+    send_cmd.add_argument("--title", help="Concise display name for a newly created desktop thread")
     send_cmd.add_argument("--prompt-file", type=Path, required=True)
     send_cmd.add_argument("--model")
     send_cmd.add_argument("--reasoning-effort")
@@ -811,6 +836,13 @@ def main() -> int:
             parser.error("send requires exactly one of --thread or --cwd")
         if args.thread and args.model:
             parser.error("--model cannot be combined with --thread when resuming an existing desktop session")
+        if args.thread and args.title is not None:
+            parser.error("--title cannot be combined with --thread when resuming an existing desktop session")
+        if args.title is not None:
+            try:
+                normalize_thread_title(args.title)
+            except ValueError as exc:
+                parser.error(str(exc))
         if args.thread and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.thread):
             parser.error("--thread must be an exact session ID")
     if args.command in ("status", "interrupt", "archive", "unarchive") and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.thread):
@@ -833,6 +865,7 @@ def main() -> int:
     }
     if args.command == "send":
         auto_archive_requested = bool(args.archive) or (args.cwd is not None and not bool(args.no_archive))
+        receipt["title"] = None
         receipt["archive_status"] = "skipped" if auto_archive_requested else "not_requested"
         receipt["archived"] = None
 
