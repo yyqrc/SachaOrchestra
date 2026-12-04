@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.12`。发布身份以 annotated tag `v2.1.12` 及远端核对结果为准。
-- 当前源码版本：`2.1.12`。
+- 当前发布版本：`2.1.13`。发布身份以 annotated tag `v2.1.13` 及远端核对结果为准。
+- 当前源码版本：`2.1.13`。
+- `2.1.13` 优化 OMP 只读 ACP 评审稳定性并统一 Sacha 用户级私有配置目录：将 `omp_acp.py` 默认 `--timeout` 提升至 `600` 秒，支持对干净取消的超时/中断回执（`turn_state="terminal"`、`stop_reason="cancelled"`、`process_exit_code=0` 且无 `forced_shutdown`）通过 `--resume-result` 断点续接（`acp_common.py` 新增可选 `accept_cancelled` 参数，对异常 `incomplete` 仍 fail-closed 拒绝），并在 `AcpClient.prompt()` 回执新增轻量 `timing` 静默诊断字段（`elapsed_seconds`、`first_update_seconds`、`max_silence_seconds`、`last_silence_seconds`）；在 `external-agents.md` 明确 `--read-dir` 应一步到位挂全代码源码根（排除资源/归档/无关大目录），靠内联小 diff、标明重点行号与续接控耗时而非剪碎目录；将双宿主共用的 Sacha 私有用户配置统一归位到宿主中立的 `~/.sacha/`（`omp_acp.py` 读 `~/.sacha/omp.json`、`cbc_acp.py` 读 `~/.sacha/cbc.json`、`setup_agents.py` 与 `agy_acp.py` 读写 `~/.sacha/agy.json`，移除旧 `~/.codex/sacha-{omp,cbc}.json` 与 `~/.gemini/config/sacha-acp.json` 路径且不做兼容回读），同步更新 `setup-agents/SKILL.md` 与对应单测。该版经全量 278 项源码单测、本机 `omp 19.4.1` 真实 `session/cancel` 后续接与 `~/.sacha/omp.json` 握手实测及隔离快照发布一致性与技能校验核实。
 - `2.1.12` 为 Antigravity 侧 Codex 桌面共享 `app-server` 协同（`codex_app_server.py`）新增新建会话简短命名能力：`send` 支持 `--title`（仅用于 `--cwd` 新建会话，禁止与 `--thread` 同用，自动折叠空白、拒绝空值/NUL、超过 60 字符截断并告警），在 `thread/start` 后、`turn/start` 前调用 `thread/name/set` 设置桌面侧边栏标题（服务端拒绝或超时仅记警告不阻断回合，底层 `WebSocketError` 透传失败，回执记录 `title`）；同步修正 `list` 优先读取真实协议字段 `name`；在 `runtime-adapter.md` 明确新建共享桌面会话必传简短直指任务的 `--title` 与回执字段说明，并补齐单测。该版经隔离快照发布一致性检查、16 项 `tests.test_codex_app_server` 单测及隔离临时 `CODEX_HOME` 下本地 `codex app-server`（`codex-cli 0.173.0`）`thread/name/set` 协议实测核实。
 - `2.1.11` 吸收 `@poteto`（`pstack`）方法论新增 4 个纯手动一句话技能：`halt`（连试失败时叫停叠补丁并证伪共同隐含前提）、`pure`（纯结构重构护栏，先锁基线并前后对比证明行为零变化）、`sketch`（写实现前先定数据结构、接口签名与模块边界骨架）与 `no-comments`（不改代码清查废话注释与替 hack 辩护的注释）；为 `cure`、`trim`、`day1` 补齐“先别改代码”及为 `echo` 补齐“先别动手”物理刹车词；在 `executor/SKILL.md` 移除跨项目统一的“最小必要改动”措辞（保留反假想防御、反多余抽象与兼容开关底线，大仓最小保守改动交由目标项目自身 `AGENTS.md` 约束），并同步更新 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py`（公开技能总数 31，一句话技能 22）与 `test_release.py` 断言。该版经全部 31 项技能元数据校验、发布一致性检查及 41 项 `tests.test_skill_validation` / `tests.test_release` 单测核实。
 - `2.1.10` 将全部 18 个独立一句话技能统一关闭隐式调用（双宿主分别设置 `disable-model-invocation: true` 与 `policy.allow_implicit_invocation: false`），使插件仅保留 `using-sacha` 唯一常驻隐式入口；优化 `pick` 推荐规则（排除自身与 `ggo`，改为推荐 1–3 个技能且无合适项时建议直接处理）；将 `restate`、`talking`、`borrow`、`reframe`、`fresh` 分别更名为 `echo`、`decode`、`steal`、`root`、`day1` 并新增第 18 个一句话技能 `map`（不改代码，顺着真实源码为复杂模块画可视化执行链路/状态流转图）；完善 `ggo` 为“小问题自决 + 发现问题打回返修再复审至达标，仅遇方向/范围变更、超授权或僵持时暂停询问”的闭环；在 `PLUGIN_DESIGN.md` 补充三层入口全景图并更新日常主流程图（显式补出 Direct 快车道、`/ggo` 闭环与 Closeout 收尾，收口双宿主统一方案评审路径），同步在 `using-sacha`、`explore`、`planner` 明确探索阶段拍板清楚的中小改动可直接实施而不无谓升级写 `spec.md`，并更新 `README.md`、`validate_release_coherence.py`（公开技能总数 27）与 `test_release.py` 断言。该版经全部 27 项技能元数据校验、发布一致性检查及 41 项 `tests.test_skill_validation` / `tests.test_release` 单测核实。
@@ -31,7 +32,7 @@
 - 支持 Codex 和 Antigravity。Claude Code、DeepSeek Harness（DSH）、Cursor 与 Pi 的旧适配或市场入口已移除。Codex 原生子代理要求当前 v2 能力，旧接口和型号自动回退已移除。
 - `2.1.0` 起不再内置 1.x `workflow-rule.md`（Schema v3/v4）迁移参数（`--migrate-legacy`）与文档生成器旧 `sections` / `ai_handoff` 输入格式；既有 `.sacha/project.json` 缺失但受管 `AGENTS.md` 仍引用它的保护，以及 `--replace-legacy-project-rules` 保持不变。
 - Codex 实施代理使用 `sacha-executor.toml`（`sacha_executor`）。获授权的 setup 仅清理归属和旧身份均匹配的 `sacha-executer.toml`，归属有冲突的文件及既有 DeepSeek 安装文件保留。
-- OMP（Oh My Pi）作为双宿主跨模型评审在 L2 双模型评审或用户明确指定时的外部代理，经 `omp_acp.py` 与 `omp_readonly_guard.mjs` 执行只读 ACP 调用（日常主力在 Gemini 与 GPT 之间优先互配，不自动降级到 OMP）；默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `sacha-omp.json` 覆盖。CBC 入口（`cbc_acp.py`）暂时保留供用户显式指定使用，其新会话仍需显式或本机配置提供模型，续接默认沿用回执中的型号，自定义入口由发布目录外的本机配置提供。
+- OMP（Oh My Pi）作为双宿主跨模型评审在 L2 双模型评审或用户明确指定时的外部代理，经 `omp_acp.py` 与 `omp_readonly_guard.mjs` 执行只读 ACP 调用（日常主力在 Gemini 与 GPT 之间优先互配，不自动降级到 OMP）；默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `~/.sacha/omp.json` 覆盖。CBC 入口（`cbc_acp.py`）暂时保留供用户显式指定使用，其新会话仍需显式或本机配置提供模型，续接默认沿用回执中的型号，自定义入口由发布目录外的本机配置（`~/.sacha/cbc.json`）提供。
 - 发版与项目接入各自授权。旧项目文件及部署 Profile 由后续获授权的 setup 单独处理。历史 Spec 保留原状态，新 Spec 统一使用「待批准」「已批准」「已完成」。
 
 ## 后续方向

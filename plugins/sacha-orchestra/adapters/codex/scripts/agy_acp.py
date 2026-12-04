@@ -28,7 +28,7 @@ CONNECTION_OWNER = "sacha-orchestra/setup-agents"
 
 
 def connection_path() -> Path:
-    return Path.home() / ".gemini" / "config" / "sacha-acp.json"
+    return Path.home() / ".sacha" / "agy.json"
 
 
 def run(args, report: dict, env: dict[str, str]):

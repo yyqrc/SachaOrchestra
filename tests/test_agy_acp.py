@@ -205,7 +205,7 @@ class AcpClientTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.popen = subprocess.Popen
-        self.connection = self.root / "sacha-acp.json"
+        self.connection = self.root / "agy.json"
         self.saved = {
             "managed_by": "sacha-orchestra/setup-agents",
             "executable": str(Path(sys.executable).resolve()),

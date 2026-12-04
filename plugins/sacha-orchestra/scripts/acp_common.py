@@ -87,6 +87,10 @@ class AcpClient:
         self.request_id = 0
         self.session_id = None
         self.prompting = False
+        self.prompt_started_at = None
+        self.last_update_at = None
+        self.first_update_seconds = None
+        self.max_silence_seconds = 0.0
         self.cancel_reason = None
         self.cancel_deadline = math.inf
         self.chunks: list[str] = []
@@ -194,6 +198,14 @@ class AcpClient:
             return
         if method != "session/update" or not same_session or not self.prompting:
             return
+        if self.prompt_started_at is not None:
+            now = time.monotonic()
+            if self.first_update_seconds is None:
+                self.first_update_seconds = now - self.prompt_started_at
+            gap = now - self.last_update_at
+            if gap > self.max_silence_seconds:
+                self.max_silence_seconds = gap
+            self.last_update_at = now
         update = params.get("update") or {}
         kind = update.get("sessionUpdate")
         if kind == "agent_message_chunk":
@@ -217,7 +229,12 @@ class AcpClient:
             self.send(method="session/cancel", params={"sessionId": self.session_id})
 
     def prompt(self, text: str, timeout: float):
+        now = time.monotonic()
         self.prompting = True
+        self.prompt_started_at = now
+        self.last_update_at = now
+        self.first_update_seconds = None
+        self.max_silence_seconds = 0.0
         self.report["turn_state"] = "unknown"
         try:
             request_id = self.send_request("session/prompt", {
@@ -239,7 +256,18 @@ class AcpClient:
             self.report["turn_state"] = "terminal_error"
             raise
         finally:
+            finished_at = time.monotonic()
+            last_silence = finished_at - self.last_update_at
+            self.report["timing"] = {
+                "elapsed_seconds": round(finished_at - self.prompt_started_at, 2),
+                "first_update_seconds": (
+                    round(self.first_update_seconds, 2) if self.first_update_seconds is not None else None
+                ),
+                "max_silence_seconds": round(max(self.max_silence_seconds, last_silence), 2),
+                "last_silence_seconds": round(last_silence, 2),
+            }
             self.prompting = False
+            self.prompt_started_at = None
             self.report["text"] = "".join(self.chunks)
 
         self.report["status"] = (
@@ -306,7 +334,7 @@ def configure(client: AcpClient, requested: list[str]):
         raise AcpError("Dependent ACP options changed an explicit selection")
 
 
-def load_resume_session(path: Path | None, identity: dict, *, accept_termination=False):
+def load_resume_session(path: Path | None, identity: dict, *, accept_termination=False, accept_cancelled=False):
     if path is None:
         return None
     previous = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -314,8 +342,14 @@ def load_resume_session(path: Path | None, identity: dict, *, accept_termination
     forced = previous.get("forced_shutdown")
     exit_code = previous.get("process_exit_code")
     exited = isinstance(exit_code, int) and (accept_termination if forced else exit_code == 0)
+    resumable_status = previous.get("status") in {"session_ready", "completed"} or (
+        accept_cancelled
+        and previous.get("status") == "incomplete"
+        and previous.get("turn_state") == "terminal"
+        and previous.get("stop_reason") == "cancelled"
+    )
     if (
-        previous.get("status") not in {"session_ready", "completed"}
+        not resumable_status
         or not exited
         or any(session.get(key) != value for key, value in identity.items())
         or not isinstance(session.get("sessionId"), str)

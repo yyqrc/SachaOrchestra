@@ -24,9 +24,9 @@ Codex 和 Antigravity 主任务按本文准备外部只读探索、独立评审�
 
 按[派发条件](../internal/manager/WORKFLOW.md#派发等待与停写)准备获准材料。首次调用先核实角色、模型、工具和规则来源，把提示词写入 UTF-8 文件。带副作用的验证由主任务按原授权另行安排。
 
-初评时按[基线与证据](../skills/reviewer/SKILL.md#基线与证据)提供获准读取的目录、源文件绝对路径和相关行号。改动文件少时，直接让 Reviewer 读取完整实现、相邻规则及实际调用方；涉及多文件或大差异时，主任务把完整未截断的差异（必要时按模块拆分）放进隔离工作目录，并通过 `--read-dir` 只挂载受影响的必要源目录（避免暴露历史归档或无关大夹具目录），指导 Reviewer 先完整读全差异、新增文件正文和测试断言，再对核心实现、相邻规则和直接调用方定点补读，避免对整个仓库根目录做无边界 `grep`。涉及新界面或主要前端视觉/交互变化的结果评审时，把实际渲染截图或关键帧连同样式、组件路径一起放入获准目录；缺少画面或无法看图时按[基线与证据](../skills/reviewer/SKILL.md#基线与证据)处理。
+初评时按[基线与证据](../skills/reviewer/SKILL.md#基线与证据)提供获准读取的目录、源文件绝对路径和重点区段行号。`--read-dir` 应一步到位挂全当前任务所属的**代码源码根**（排除美术、Prefab、打包产物、历史归档或无关大夹具目录），不要为了防超时把代码目录剪成零碎叶子子目录，避免 Reviewer 核查底层基类、相邻配置或跨模块调用方时撞守卫留盲区、被迫多轮补挂返工。控制耗时靠材料组织而非剪权限：小体量完整差异（例如几百行以内）优先直接内联进 `--prompt-file` 减少首轮往返，大差异放进隔离工作目录（必要时按模块拆分）；同时在提示词里标明改动文件绝对路径、重点行号及定点符号核查要求，指导 Reviewer 先读全差异、新增文件正文、测试断言与重点区段，再按需对直接调用方和相邻规则定点 `grep`/补读，避免整文件通读无关大段代码或对非代码大目录无边界扫描。涉及新界面或主要前端视觉/交互变化的结果评审时，把实际渲染截图或关键帧连同样式、组件路径一起放入获准目录；缺少画面或无法看图时按[基线与证据](../skills/reviewer/SKILL.md#基线与证据)处理。
 
-对同一对象连续质询或复评且满足[复用条件](../internal/manager/WORKFLOW.md#工作单元与就绪)时，沿用原服务和原会话：通过 `--resume-result <上一次成功返回的 JSON>` 续接，新输入只放新增材料，同时保留仍有效的规则、资料和证据。复评核对当前基线、直接影响和失效证据，按需附上相关 diff。需要全新的独立评审时另开会话，按初评方式准备材料。
+对同一对象连续质询、复评，或对 OMP 超时/主动取消且干净收尾的会话继续评审时，满足[复用条件](../internal/manager/WORKFLOW.md#工作单元与就绪)即沿用原服务和原会话：通过 `--resume-result <上一次可续接回执 JSON>` 续接，新输入只放新增材料或续评指令，同时保留仍有效的规则、资料和证据。复评核对当前基线、直接影响和失效证据，按需附上相关 diff。需要全新的独立评审时另开会话，按初评方式准备材料。
 
 ### ACP 客户端
 
@@ -46,7 +46,7 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 
 - 自动选型时，如果主力外部服务未配置、登录失效、无法确认角色或模型，或确认额度不足，按[选路共用原则](#选路共用原则)不自动改派 OMP 或 CBC，按当前宿主适配器回退到本地路线，或暂停并报告缺口。如果进程已经启动，在停止或改派前先核对直接错误和原进程退出证据。
 - 用户明确指定的服务或型号不可用时，暂停依赖该结果的工作并说明恢复条件；登录失效时请用户通过对应官方 CLI 重新登录。L2 覆盖不足按[选路共用原则](#选路共用原则)处理。改派时保留原标识、错误和替代结果。
-- 用 `--timeout <秒>` 限制单回合等待，外层命令另留出取消和回收进程的时间。主动取消时向原命令会话发送 Ctrl+C。遇到超时、断线或状态不明，保留回执和会话标识，先核对 `turn_state`、`process_exit_code` 和实际输出，再决定续接还是改派；ACP 回合终止原因看 `stop_reason`，权限拒绝和不支持的回调看 `requests`。
+- 用 `--timeout <秒>` 限制单回合等待（OMP 默认 `600` 秒），外层命令另留出取消和回收进程的时间。主动取消时向原命令会话发送 Ctrl+C。遇到超时、断线或状态不明，保留回执和会话标识，先核对 `turn_state`、`process_exit_code`、`stop_reason`、`timing`（`elapsed_seconds`、`max_silence_seconds`、`last_silence_seconds`，用于区分上游长尾等待与多轮工具/思考耗时）和实际输出，再决定续接还是改派；权限拒绝和不支持的回调看 `requests`。OMP 超时或主动取消且干净收尾（`turn_state="terminal"`、`stop_reason="cancelled"`、`process_exit_code=0`）时，优先用 `--resume-result` 续接已读上下文（可按需扩宽 `--read-dir` 或调低 `--thinking`），不必从头重读。
 
 ## 3. OMP：Oh My Pi ACP
 
@@ -57,10 +57,10 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 子进程只接收运行必需的最小白名单环境变量和 OMP 配置位置，不继承父进程的模型 API Key，确保 `auth: "local-config"` 严格复用 OMP 本机配置（`~/.omp`）。
 
 - **模型选择顺序**：显式 `--model <OMP 模型 ID>` → 续接回执中的 `confirmed_model` → 环境变量 `SACHA_OMP_MODEL` → 本机私有配置的 `model`；均未指定时沿用 OMP 默认模型，从 `configOptions` 核实后写入 `confirmed_model`。续接回执缺少 `confirmed_model` 时必须显式传 `--model`。
-- **思考强度选择顺序**：显式 `--thinking <级别>` → 续接回执中的 `confirmed_thinking` → 环境变量 `SACHA_OMP_THINKING` → 本机私有配置的 `thinking`；均未指定时沿用 OMP 默认思考强度并回写 `confirmed_thinking`（服务公布选项时须确认非空值，续接缺少该字段时须显式传 `--thinking`）。多文件评审如果本机默认 `high` 耗时过长，可显式传 `--thinking medium` 并配合窄化 `--read-dir`、先读全量差异再定点补读来降低超时风险。
-- **续接权限检查**：续接同时校验 `session.read_dirs`；如果本轮删减了上一轮已获准的 `--read-dir`，客户端会拒绝恢复旧会话，要求以当前获准材料开新会话。
+- **思考强度选择顺序**：显式 `--thinking <级别>` → 续接回执中的 `confirmed_thinking` → 环境变量 `SACHA_OMP_THINKING` → 本机私有配置的 `thinking`；均未指定时沿用 OMP 默认思考强度并回写 `confirmed_thinking`（服务公布选项时须确认非空值，续接缺少该字段时须显式传 `--thinking`）。默认 `--timeout` 为 `600` 秒；降低耗时应靠挂全代码源码根（排除资源/归档/无关大目录）+ 内联小 diff + 标重点行号 + 按需选用 `--thinking medium` / `low`，而非剪碎 `--read-dir`。
+- **续接与超时恢复**：除 `session_ready` / `completed` 回执外，超时或主动取消且干净收尾的回执（`status="incomplete"`、`turn_state="terminal"`、`stop_reason="cancelled"`、`process_exit_code=0` 且无 `forced_shutdown`）也可通过 `--resume-result` 续接，避免丢弃已读上下文。续接同时校验 `session.read_dirs`：允许保持或扩宽 `--read-dir`，删减上一轮已获准目录时会拒绝恢复旧会话。
 
-如需覆盖默认模型、思考强度或可执行入口，可在用户级 `CODEX_HOME/sacha-omp.json`（未设 `CODEX_HOME` 时为 `~/.codex/sacha-omp.json`）配置，或将 `SACHA_OMP_CONFIG` 设为现有配置文件的绝对路径（放在源码和插件缓存之外）。配置只接受非空的 `model`、`thinking`、`entry` 字符串，不存凭据：
+如需覆盖默认模型、思考强度或可执行入口，可在宿主中立的用户级 `~/.sacha/omp.json` 配置，或将 `SACHA_OMP_CONFIG` 设为现有配置文件的绝对路径（放在源码和插件缓存之外）。配置只接受非空的 `model`、`thinking`、`entry` 字符串，不存凭据：
 
 ```json
 {
@@ -82,7 +82,7 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 
 模型选择顺序：显式 `--model <CBC 模型 ID>` → 续接回执中的 `confirmed_model` → 环境变量 `SACHA_CBC_MODEL` → 本机私有配置的 `model`。没有可用模型时在启动 CLI 前报错；续接回执缺少 `confirmed_model` 时须显式传 `--model`。新会话使用本机默认模型时选 `high` 推理强度。
 
-如需省略 `--model`，在用户级 `CODEX_HOME/sacha-cbc.json`（未设 `CODEX_HOME` 时为 `~/.codex/sacha-cbc.json`）或 `SACHA_CBC_CONFIG` 指定的绝对路径（仓库与插件缓存外）中配置（PATH 已有 `codebuddy` 时可省略 `entry`）：
+如需省略 `--model`，在宿主中立的用户级 `~/.sacha/cbc.json` 或 `SACHA_CBC_CONFIG` 指定的绝对路径（仓库与插件缓存外）中配置（PATH 已有 `codebuddy` 时可省略 `entry`）：
 
 ```json
 {

@@ -27,8 +27,12 @@ class CodeBuddyDispatchTests(unittest.TestCase):
     def setUp(self):
         config_dir = tempfile.TemporaryDirectory()
         self.addCleanup(config_dir.cleanup)
-        self.codex_home = Path(config_dir.name).resolve()
-        self.config = self.codex_home / "sacha-cbc.json"
+        self.user_home = Path(config_dir.name).resolve()
+        self.codex_home = self.user_home / ".codex"
+        self.codex_home.mkdir()
+        self.config = self.user_home / ".sacha" / "cbc.json"
+        self.config.parent.mkdir()
+        self.enterContext(patch.object(Path, "home", return_value=self.user_home))
         self.enterContext(patch.dict(cbc.os.environ, {
             "CODEX_HOME": str(self.codex_home), "SACHA_CBC_CONFIG": "",
             "SACHA_CBC_MODEL": DEFAULT_MODEL, "SACHA_CBC_ENTRY": "",
@@ -74,17 +78,24 @@ class CodeBuddyDispatchTests(unittest.TestCase):
         self.assertEqual(content, self.config.read_bytes())
         self.assertEqual(expected_files, {path.relative_to(cache) for path in cache.rglob("*") if path.is_file()})
 
-    def test_home_fallback_and_absolute_config_override(self):
-        user_home = self.codex_home / "user"
-        fallback = user_home / ".codex" / self.config.name
-        fallback.parent.mkdir(parents=True)
-        fallback.write_text('{"model": "home-model"}', encoding="utf-8")
-        override = self.codex_home / "private config.json"
+    def test_sacha_home_config_ignores_legacy_codex_home_and_supports_override(self):
+        legacy = self.codex_home / "sacha-cbc.json"
+        legacy.write_text('{"model": "home-model"}', encoding="utf-8")
+        override = self.user_home / "private config.json"
         override.write_text('{"model": "override-model"}', encoding="utf-8")
-        cwd = self.codex_home / "session"
+        cwd = self.user_home / "session"
         cwd.mkdir()
-        with patch.object(Path, "home", return_value=user_home), \
-                patch.dict(cbc.os.environ, {"CODEX_HOME": "", "SACHA_CBC_MODEL": ""}):
+
+        # Legacy ~/.codex/sacha-cbc.json must NOT be read.
+        with patch.dict(cbc.os.environ, {"SACHA_CBC_MODEL": ""}):
+            code, result, launch = self.invoke(cwd)
+            self.assertEqual((2, "not_sent"), (code, result["turn_state"]))
+            self.assertIn("~/.sacha/cbc.json", result["error"])
+            launch.assert_not_called()
+
+        # Host-neutral ~/.sacha/cbc.json and SACHA_CBC_CONFIG override work independently of CODEX_HOME.
+        self.config.write_text('{"model": "home-model"}', encoding="utf-8")
+        with patch.dict(cbc.os.environ, {"CODEX_HOME": "", "SACHA_CBC_MODEL": ""}):
             for location, model in (("", "home-model"), (str(override), "override-model")):
                 with patch.dict(cbc.os.environ, {"SACHA_CBC_CONFIG": location}):
                     code, result, _ = self.invoke(cwd)

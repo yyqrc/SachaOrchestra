@@ -193,7 +193,7 @@ class IsolatedWrapperContracts(unittest.TestCase):
         self.assertEqual("offline queue result", report["last_message"])
 
     def test_agy_cached_login_native_wrapper_strips_key_and_passes_read_dirs(self):
-        config = self.home / ".gemini/config/sacha-acp.json"
+        config = self.home / ".sacha/agy.json"
         config.parent.mkdir(parents=True)
         config.write_text(json.dumps({"managed_by": "sacha-orchestra/setup-agents",
                                       "executable": str(self.bin / "agy.exe"), "auth": "cached-login"}), encoding="utf-8")

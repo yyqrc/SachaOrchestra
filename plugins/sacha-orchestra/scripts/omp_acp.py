@@ -45,9 +45,7 @@ def local_config():
         if not path.is_absolute():
             raise AcpError("SACHA_OMP_CONFIG must be an absolute path")
     else:
-        codex_home = os.environ.get("CODEX_HOME")
-        home = Path(codex_home).expanduser() if codex_home else Path.home() / ".codex"
-        path = home / "sacha-omp.json"
+        path = Path.home() / ".sacha" / "omp.json"
     try:
         saved = json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
@@ -216,7 +214,7 @@ def run(args, report):
     if not guard.is_file():
         raise AcpError("Missing OMP read-only guard extension")
     identity = {"runtime": "omp-acp", "cwd": str(cwd), "agent": args.agent, "auth": "local-config"}
-    previous = load_resume_session(args.resume_result, identity)
+    previous = load_resume_session(args.resume_result, identity, accept_cancelled=True)
     check_resume_read_dirs(previous, read_dirs)
     saved = local_config()
     model = select_model(args.model, previous, saved)
@@ -314,7 +312,7 @@ def main() -> int:
                         help="Save the complete receipt to a new UTF-8 JSON file; parent directory must exist")
     parser.add_argument("--model", help="Exact OMP model ID (provider/model); otherwise reuse receipt, env/config, or OMP local default")
     parser.add_argument("--thinking", help="OMP thinking level (e.g. off, low, medium, high, xhigh, max); otherwise reuse receipt, env/config, or OMP default")
-    parser.add_argument("--timeout", type=float, default=300, help="Prompt timeout in seconds")
+    parser.add_argument("--timeout", type=float, default=600, help="Prompt timeout in seconds")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")

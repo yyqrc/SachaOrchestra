@@ -85,7 +85,7 @@ AGY_DEFINITIONS = tuple(
     )
     for name in ("sacha-explorer", "sacha-reviewer")
 )
-AGY_CONNECTION = AgentDefinition("sacha-acp", Path("sacha-acp.json"), None)
+AGY_CONNECTION = AgentDefinition("sacha-acp", Path("agy.json"), None)
 
 
 @dataclass(frozen=True)
@@ -441,7 +441,8 @@ def build_plan(
             for definition in AGY_DEFINITIONS
         )
         if agy_config is None:
-            connection_path = resolve_agent_target(config, AGY_CONNECTION)
+            sacha_home = ((user_home or Path.home()) / ".sacha").resolve()
+            connection_path = resolve_agent_target(sacha_home, AGY_CONNECTION)
             current = {}
             saved_bytes: bytes | None = None
             if connection_path.is_file():
@@ -450,7 +451,7 @@ def build_plan(
                     current = validate_definition(saved_bytes, AGY_CONNECTION, allow_legacy_auth=True)
                 except SetupAgentsError as exc:
                     agents.append(AgentPlan(
-                        AGY_CONNECTION, config, connection_path, b"", saved_bytes, "conflict", "", str(exc),
+                        AGY_CONNECTION, sacha_home, connection_path, b"", saved_bytes, "conflict", "", str(exc),
                     ))
                     return Plan(home, tuple(agents), retired_agents)
             env = os.environ if environ is None else environ
@@ -474,7 +475,7 @@ def build_plan(
                 agy_auth = saved_auth if saved_auth in (None, *AGY_AUTH_METHODS) else None
             saved = {"managed_by": AGY_OWNER, "executable": str(executable), "auth": agy_auth}
             agents.append(build_agent_plan(
-                config,
+                sacha_home,
                 AGY_CONNECTION,
                 generated=(json.dumps(saved, indent=2) + "\n").encode("utf-8"),
                 current_bytes=saved_bytes,

@@ -81,7 +81,8 @@ class SetupAgentsTests(unittest.TestCase):
         self.assertEqual("no_changes", invoke("both", "--write")["transaction"])
 
     def test_agy_setup_verifies_once_before_saving_the_connection(self):
-        path = self.root.resolve() / ".gemini" / "config" / "sacha-acp.json"
+        agy_dir = self.root.resolve() / ".gemini" / "config"
+        path = self.root.resolve() / ".sacha" / "agy.json"
         options = {"target": "agy", "user_home": self.root, "agy_executable": sys.executable}
         roles = setup_agents.AGY_DEFINITIONS
         helper = ROOT / "plugins" / "sacha-orchestra" / "adapters" / "codex" / "scripts" / "agy_acp.py"
@@ -92,7 +93,7 @@ class SetupAgentsTests(unittest.TestCase):
             self.assertNotIn("GEMINI_API_KEY", kwargs["env"])
             for definition in roles:
                 self.assertEqual(definition.template_path.read_bytes(),
-                                 (path.parent / definition.target_relative).read_bytes())
+                                 (agy_dir / definition.target_relative).read_bytes())
             if command == [str(Path(sys.executable).resolve()), "agents"]:
                 return subprocess.CompletedProcess(command, 0, "\n".join(role.name for role in roles), "")
             self.assertEqual([sys.executable, "-B", str(helper), "--agy", str(Path(sys.executable).resolve()),
@@ -119,7 +120,7 @@ class SetupAgentsTests(unittest.TestCase):
             self.assertEqual("no_changes", repeated["transaction"])
             self.assertEqual(saved, json.loads(path.read_text(encoding="utf-8")))
             self.assertEqual(2, check.call_count)
-            role_path = path.parent / roles[0].target_relative
+            role_path = agy_dir / roles[0].target_relative
             role_path.write_bytes(role_path.read_bytes() + b"\nOld managed instructions.\n")
             refreshed = self.apply(target="agy", user_home=self.root)
             self.assertEqual([str(role_path)], refreshed["written_paths"])
@@ -127,7 +128,7 @@ class SetupAgentsTests(unittest.TestCase):
             self.assertEqual([False, True], saved_on_probe)
 
     def test_legacy_agy_api_key_connection_can_migrate_to_cached_login_or_clear(self):
-        path = self.root / ".gemini" / "config" / "sacha-acp.json"
+        path = self.root / ".sacha" / "agy.json"
         path.parent.mkdir(parents=True)
         roles = setup_agents.AGY_DEFINITIONS
         executable = str(Path(sys.executable).resolve())
@@ -184,7 +185,7 @@ class SetupAgentsTests(unittest.TestCase):
             self.assertEqual("cached-login", json.loads(path.read_text(encoding="utf-8"))["auth"])
 
     def test_unmanaged_agy_connection_is_visible_in_dry_run(self):
-        path = self.root / ".gemini" / "config" / "sacha-acp.json"
+        path = self.root / ".sacha" / "agy.json"
         path.parent.mkdir(parents=True)
         content = b'{"unmanaged": "do not disclose in the preview"}'
         path.write_bytes(content)
@@ -218,7 +219,7 @@ class SetupAgentsTests(unittest.TestCase):
         self.assertIn("init failed", result["errors"][0])
         self.assertIn("native diagnosis", result["errors"][0])
         self.assertEqual(b"agy side effect", unrelated.read_bytes())
-        self.assertFalse((config / "sacha-acp.json").exists())
+        self.assertFalse((self.root / ".sacha" / "agy.json").exists())
         self.assertFalse((config / "agents").exists())
 
     def test_failed_agy_discovery_leaves_no_connection_or_new_roles(self):
@@ -228,6 +229,7 @@ class SetupAgentsTests(unittest.TestCase):
                 result = self.apply(target="agy", user_home=self.root, agy_executable=sys.executable)
                 self.assertEqual("rolled_back", result["transaction"])
                 self.assertFalse((self.root / ".gemini").exists())
+                self.assertFalse((self.root / ".sacha").exists())
 
     def test_agy_unmanaged_file_blocks_both_and_flat_collision_is_refused(self):
         config = self.root / "gemini"

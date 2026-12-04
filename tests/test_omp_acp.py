@@ -68,6 +68,7 @@ def fake_omp_acp():
     def send(**payload):
         print(json.dumps({"jsonrpc": "2.0", **payload}), flush=True)
 
+    waiting_id = None
     for line in sys.stdin:
         request = json.loads(line)
         method, params = request["method"], request.get("params", {})
@@ -87,10 +88,17 @@ def fake_omp_acp():
                 if option["id"] == params["configId"]:
                     option["currentValue"] = params["value"]
             send(id=request["id"], result={"configOptions": options})
+        elif method == "session/cancel":
+            if waiting_id is not None:
+                send(id=waiting_id, result={"stopReason": "cancelled"})
+                waiting_id = None
         elif method == "session/prompt":
             text = params["prompt"][0]["text"]
             assert not text.lstrip().startswith("/"), f"Unframed slash command reached ACP prompt: {text!r}"
             _, _, body = text.partition("\n\n")
+            if body == "wait":
+                waiting_id = request["id"]
+                continue
             if body.startswith("read-files "):
                 files = json.loads(body[len("read-files "):])
                 reply = "\n".join(Path(item).read_text(encoding="utf-8") for item in files)
@@ -115,8 +123,12 @@ class OmpDispatchTests(unittest.TestCase):
     def setUp(self):
         config_dir = tempfile.TemporaryDirectory()
         self.addCleanup(config_dir.cleanup)
-        self.codex_home = Path(config_dir.name).resolve()
-        self.config = self.codex_home / "sacha-omp.json"
+        self.user_home = Path(config_dir.name).resolve()
+        self.codex_home = self.user_home / ".codex"
+        self.codex_home.mkdir()
+        self.config = self.user_home / ".sacha" / "omp.json"
+        self.config.parent.mkdir()
+        self.enterContext(patch.object(Path, "home", return_value=self.user_home))
         self.enterContext(patch.dict(omp.os.environ, {
             "CODEX_HOME": str(self.codex_home), "SACHA_OMP_CONFIG": "",
             "SACHA_OMP_MODEL": "", "SACHA_OMP_THINKING": "", "SACHA_OMP_ENTRY": "",
@@ -182,17 +194,21 @@ class OmpDispatchTests(unittest.TestCase):
         self.assertEqual(content, self.config.read_bytes())
         self.assertEqual(expected_files, {path.relative_to(cache) for path in cache.rglob("*") if path.is_file()})
 
-    def test_home_fallback_and_absolute_config_override(self):
-        user_home = self.codex_home / "user"
-        fallback = user_home / ".codex" / self.config.name
-        fallback.parent.mkdir(parents=True)
-        fallback.write_text('{"model": "home-model"}', encoding="utf-8")
-        override = self.codex_home / "private config.json"
+    def test_sacha_home_config_ignores_legacy_codex_home_and_supports_override(self):
+        legacy = self.codex_home / "sacha-omp.json"
+        legacy.write_text('{"model": "home-model"}', encoding="utf-8")
+        override = self.user_home / "private config.json"
         override.write_text('{"model": "override-model"}', encoding="utf-8")
-        cwd = self.codex_home / "session"
+        cwd = self.user_home / "session"
         cwd.mkdir()
-        with patch.object(Path, "home", return_value=user_home), \
-                patch.dict(omp.os.environ, {"CODEX_HOME": ""}):
+
+        # Legacy ~/.codex/sacha-omp.json must NOT be read.
+        code, result, _ = self.invoke(cwd)
+        self.assertEqual((0, DEFAULT_MODEL), (code, result["session"]["confirmed_model"]))
+
+        # Host-neutral ~/.sacha/omp.json and SACHA_OMP_CONFIG override work independently of CODEX_HOME.
+        self.config.write_text('{"model": "home-model"}', encoding="utf-8")
+        with patch.dict(omp.os.environ, {"CODEX_HOME": ""}):
             for location, model in (("", "home-model"), (str(override), "override-model")):
                 with patch.dict(omp.os.environ, {"SACHA_OMP_CONFIG": location}):
                     code, result, _ = self.invoke(cwd)
@@ -522,6 +538,84 @@ class OmpDispatchTests(unittest.TestCase):
                 client2.prompt.assert_not_called()
                 self.assertEqual("not_sent", report2["turn_state"])
             client2.close.assert_called_once_with()
+
+    def test_cleanly_cancelled_timeout_receipt_records_timing_and_can_resume(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            cwd = root / "stage"
+            dir_a, dir_b = root / "src_a", root / "src_b"
+            for directory in (cwd, dir_a, dir_b):
+                directory.mkdir()
+            wait_prompt = cwd / "wait.txt"
+            wait_prompt.write_text("wait", encoding="utf-8")
+            follow_prompt = cwd / "follow.txt"
+            follow_prompt.write_text("continue review", encoding="utf-8")
+            cancelled_receipt = cwd / "cancelled.json"
+            resumed_receipt = cwd / "resumed.json"
+
+            code, cancelled, _ = self.invoke(
+                cwd, "--read-dir", str(dir_a), "--prompt-file", str(wait_prompt),
+                "--result-file", str(cancelled_receipt), "--timeout", "0.25",
+            )
+            self.assertEqual((2, "incomplete", "terminal", "cancelled", "timeout", 0), (
+                code, cancelled["status"], cancelled["turn_state"], cancelled["stop_reason"],
+                cancelled["cancel_requested"], cancelled["process_exit_code"],
+            ))
+            timing = cancelled["timing"]
+            self.assertGreaterEqual(timing["elapsed_seconds"], 0.2)
+            self.assertIsNone(timing["first_update_seconds"])
+            self.assertGreaterEqual(timing["max_silence_seconds"], 0.2)
+            self.assertGreaterEqual(timing["last_silence_seconds"], 0.2)
+
+            code2, resumed, _ = self.invoke(
+                cwd, "--resume-result", str(cancelled_receipt),
+                "--read-dir", str(dir_a), "--read-dir", str(dir_b),
+                "--thinking", "medium", "--prompt-file", str(follow_prompt),
+                "--result-file", str(resumed_receipt),
+            )
+            self.assertEqual((0, "completed", "session/resume", 0), (
+                code2, resumed["status"], resumed["session_method"], resumed["process_exit_code"],
+            ))
+            self.assertEqual(cancelled["session"]["sessionId"], resumed["session"]["sessionId"])
+            self.assertEqual("medium", resumed["session"]["confirmed_thinking"])
+            self.assertEqual([str(dir_a), str(dir_b)], resumed["session"]["read_dirs"])
+            self.assertEqual("omp reply: continue review", resumed["text"])
+            self.assertIsNotNone(resumed["timing"]["first_update_seconds"])
+            self.assertGreaterEqual(resumed["timing"]["elapsed_seconds"], 0.0)
+
+    def test_unsettled_or_forced_incomplete_receipts_refuse_resume_and_default_timeout_is_600(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            cwd = root / "stage"
+            cwd.mkdir()
+            base_session = {
+                "runtime": "omp-acp", "cwd": str(cwd), "agent": "sacha-reviewer",
+                "auth": "local-config", "sessionId": "fake-omp-session",
+                "confirmed_model": DEFAULT_MODEL, "confirmed_thinking": DEFAULT_THINKING,
+                "read_dirs": [],
+            }
+            bad_cases = [
+                ("unknown-turn", {"status": "incomplete", "turn_state": "unknown", "process_exit_code": 0}),
+                ("empty-end-turn", {"status": "incomplete", "turn_state": "terminal", "stop_reason": "end_turn", "process_exit_code": 0}),
+                ("forced-shutdown", {"status": "incomplete", "turn_state": "terminal", "stop_reason": "cancelled", "forced_shutdown": True, "process_exit_code": 0}),
+                ("nonzero-exit", {"status": "incomplete", "turn_state": "terminal", "stop_reason": "cancelled", "process_exit_code": 1}),
+            ]
+            for name, receipt_data in bad_cases:
+                with self.subTest(case=name):
+                    previous = cwd / f"{name}.json"
+                    previous.write_text(json.dumps({**receipt_data, "session": base_session}), encoding="utf-8")
+                    code, result, launch = self.invoke(cwd, "--resume-result", str(previous))
+                    self.assertEqual((2, "not_sent"), (code, result["turn_state"]))
+                    self.assertIn("settled session result", result["error"])
+                    launch.assert_not_called()
+
+            captured = {}
+            def capture_run(parsed_args, report):
+                captured["timeout"] = parsed_args.timeout
+                report["status"] = "session_ready"
+            with patch.object(omp, "run", side_effect=capture_run):
+                code, result, _ = self.invoke(cwd)
+            self.assertEqual((0, "session_ready", 600), (code, result["status"], captured["timeout"]))
 
 
 class OmpReadOnlyGuardTests(unittest.TestCase):

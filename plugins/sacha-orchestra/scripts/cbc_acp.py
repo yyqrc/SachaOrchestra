@@ -31,9 +31,7 @@ def local_config():
         if not path.is_absolute():
             raise AcpError("SACHA_CBC_CONFIG must be an absolute path")
     else:
-        codex_home = os.environ.get("CODEX_HOME")
-        home = Path(codex_home).expanduser() if codex_home else Path.home() / ".codex"
-        path = home / "sacha-cbc.json"
+        path = Path.home() / ".sacha" / "cbc.json"
     try:
         saved = json.loads(path.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
@@ -58,7 +56,7 @@ def select_model(explicit, previous, saved):
     else:
         model = os.environ.get("SACHA_CBC_MODEL") or saved.get("model")
     if not isinstance(model, str) or not model.strip():
-        raise AcpError("No CBC model selected; pass --model, set SACHA_CBC_MODEL, or set model in sacha-cbc.json or the file selected by SACHA_CBC_CONFIG")
+        raise AcpError("No CBC model selected; pass --model, set SACHA_CBC_MODEL, or set model in ~/.sacha/cbc.json or the file selected by SACHA_CBC_CONFIG")
     return model
 
 
