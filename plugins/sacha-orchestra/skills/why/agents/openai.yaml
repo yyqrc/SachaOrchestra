@@ -1,3 +1,5 @@
 interface:
   display_name: "Why"
   short_description: "不改代码，结合上下文和提交历史查清某段代码或设计当初的来由、取舍与历史包袱"
+policy:
+  allow_implicit_invocation: false

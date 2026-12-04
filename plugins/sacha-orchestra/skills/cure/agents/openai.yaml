@@ -1,3 +1,5 @@
 interface:
   display_name: "Cure"
   short_description: "分析反复出现的真实错误，提供防止重犯的建议和验证方法"
+policy:
+  allow_implicit_invocation: false

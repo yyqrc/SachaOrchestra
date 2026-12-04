@@ -1,3 +1,5 @@
 interface:
   display_name: "Unslop"
   short_description: "去掉文档、文案或说明里的 AI 套话、空洞修饰词和废话，保留直接克制的真人表达"
+policy:
+  allow_implicit_invocation: false

@@ -23,25 +23,26 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 
 ## 一句话技能
 
-以下十七个独立技能正文各一句，不依赖工作流或角色切换（记不住具体名字时直接调用 `pick`）：
+以下十八个独立技能正文各一句，仅手动调用，不依赖工作流或角色切换（记不住具体名字时直接调用 `pick`）：
 
-- [pick](skills/pick/SKILL.md)：结合当前上下文从下面清单中挑出此刻最适用的 2–3 个技能供选，选定后再执行。
+- [pick](skills/pick/SKILL.md)：结合当前上下文从下面清单中（排除自身和 `ggo`）挑出此刻最适用的 1–3 个技能供选，没有合适技能时建议直接处理，选定后再执行。
 - [crazy](skills/crazy/SKILL.md)：提供大胆、突破常规的方向和方案（只提建议，不执行）。
-- [restate](skills/restate/SKILL.md)：用自己的话复述对目标和问题的理解。
-- [talking](skills/talking/SKILL.md)：帮用户补齐准确表达想法所需的词汇。
+- [echo](skills/echo/SKILL.md)：用自己的话复述对目标和问题的理解。
+- [decode](skills/decode/SKILL.md)：帮用户补齐准确表达想法所需的词汇。
 - [cure](skills/cure/SKILL.md)：针对反复出现的真实错误提出防错方案和验证方法（只提建议，不执行）。
 - [roast](skills/roast/SKILL.md)：站在反对者角度提前挑出当前想法或方案最致命的漏洞与隐藏前提（只提建议，不执行）。
 - [trim](skills/trim/SKILL.md)：对当前方案或实现做减法，找出可直接删掉而不影响核心目标的步骤、抽象或功能（只提建议，不执行）。
 - [sharpen](skills/sharpen/SKILL.md)：把粗糙想法或提示词改写得更深入、精准和专业，只返回打磨后的版本而不执行。
-- [ggo](skills/ggo/SKILL.md)：仅手动调用，在既有授权与单写入者边界内把实施与验证交给本机 Codex（GPT）执行，由当前会话复审把关并砍掉多余设计。
+- [ggo](skills/ggo/SKILL.md)：在既有授权与单写入者边界内把实施与验证交给本机 Codex（GPT）执行，由当前会话复审把关、小问题自决并打回返修直到达标，仅遇方向/范围变更、超授权动作或僵持时暂停询问（不进入 `pick` 常规推荐）。
 - [unslop](skills/unslop/SKILL.md)：去掉文档、文案或说明里的 AI 套话、空洞修饰词和废话，保留直接克制的自然表达。
 - [prove](skills/prove/SKILL.md)：要求拿出真实运行输出或前后对比证据，直接证明改动按预期生效。
 - [why](skills/why/SKILL.md)：不改代码，结合上下文和提交历史查清某段代码或设计当初的来由、取舍与历史包袱。
+- [map](skills/map/SKILL.md)：不改代码，顺着真实源码把复杂模块的执行链路、状态流转、关键分支和数据流向画成清晰的可视化图，并标出决策点、跨层/线程边界与隐蔽副作用。
 - [repro](skills/repro/SKILL.md)：暂不动手修复，先用最小步骤稳定复现问题并给出复现路径与直接现象。
-- [reframe](skills/reframe/SKILL.md)：先质疑当前问题定义本身，判断是否把症状当原因、把手段当目标，指出更值得解决的真问题（只提建议，不执行）。
+- [root](skills/root/SKILL.md)：先质疑当前问题定义本身，判断是否把症状当原因、把手段当目标，指出更值得解决的真问题（只提建议，不执行）。
 - [ripple](skills/ripple/SKILL.md)：推演改动的二阶与三阶连锁影响，指出对其他模块、使用习惯和长期维护成本的隐患（只提建议，不执行）。
-- [fresh](skills/fresh/SKILL.md)：按陌生工程师明天接手的视角，挑出最难懂、命名混乱、职责不清或依赖隐性上下文的地方并给简化建议（只提建议，不修改）。
-- [borrow](skills/borrow/SKILL.md)：跳出当前领域，借鉴其他行业或技术栈的成熟机制给出更优解法（只提建议，不执行）。
+- [day1](skills/day1/SKILL.md)：按陌生工程师明天接手的视角，挑出最难懂、命名混乱、职责不清或依赖隐性上下文的地方并给简化建议（只提建议，不修改）。
+- [steal](skills/steal/SKILL.md)：跳出当前领域，借鉴其他行业或技术栈的成熟机制给出更优解法（只提建议，不执行）。
 
 ## 运行规则导航
 

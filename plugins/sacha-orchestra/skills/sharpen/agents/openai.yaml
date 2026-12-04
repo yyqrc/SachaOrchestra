@@ -1,3 +1,5 @@
 interface:
   display_name: "Sharpen"
   short_description: "把粗糙的想法或提示词改写得更深入、精准和专业，只返回打磨后的版本而不执行"
+policy:
+  allow_implicit_invocation: false

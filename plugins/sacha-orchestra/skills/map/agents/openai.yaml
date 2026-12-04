@@ -1,0 +1,5 @@
+interface:
+  display_name: "Map"
+  short_description: "不改代码，顺着真实源码把复杂执行链路、状态流转与关键分支画成可视化图"
+policy:
+  allow_implicit_invocation: false

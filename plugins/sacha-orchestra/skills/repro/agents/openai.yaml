@@ -1,3 +1,5 @@
 interface:
   display_name: "Repro"
   short_description: "暂不动手修复，先用最小步骤稳定复现问题并给出复现路径与直接现象"
+policy:
+  allow_implicit_invocation: false

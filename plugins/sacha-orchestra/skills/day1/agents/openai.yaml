@@ -1,3 +1,5 @@
 interface:
-  display_name: "Fresh"
+  display_name: "Day1"
   short_description: "按陌生工程师接手视角，挑出最难懂、命名混乱、职责不清或依赖隐性上下文的地方并提简化建议"
+policy:
+  allow_implicit_invocation: false

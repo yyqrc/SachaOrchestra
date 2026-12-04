@@ -1,3 +1,5 @@
 interface:
-  display_name: "Talking"
+  display_name: "Decode"
   short_description: "用户缺少准确描述想法的词汇时，帮助用户把想要的东西说清楚"
+policy:
+  allow_implicit_invocation: false

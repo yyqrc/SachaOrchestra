@@ -1,3 +1,5 @@
 interface:
   display_name: "Prove"
   short_description: "要求拿出真实运行输出或前后对比证据，直接证明改动按预期生效"
+policy:
+  allow_implicit_invocation: false

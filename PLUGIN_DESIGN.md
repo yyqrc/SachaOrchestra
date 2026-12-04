@@ -35,6 +35,56 @@
 
 ## 2. 产品入口
 
+全部 27 个公开技能中，只有 `using-sacha` 1 个常驻隐式入口；其余 8 个工程/配置技能与 18 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
+
+```mermaid
+flowchart LR
+    USER["用户输入"] --> IMPLICIT["自然语言请求"]
+    USER --> EXPLICIT["手动显式调用 / 或 $"]
+
+    subgraph L1["常驻隐式入口 (仅 1 个)"]
+        ROUTER["using-sacha 智能路由"]
+    end
+
+    subgraph L2["工程工作流与配置 (8 个显式技能 + 3 个内部流程)"]
+        DIRECT["Direct 当前会话直接完成"]
+        EXP["explore: 脑暴 / Grill / 调研"]
+        PLAN["planner: 写 spec.md"]
+        EXEC["executor: 实施与验证"]
+        REV["reviewer: 独立裁决 L1 / L2"]
+        SPEC_OPS["closeout / document-project / roadmap"]
+        ADMIN["setup-project / setup-agents / sacha-feedback"]
+        MGR["internal/manager: 协调与迁移"]
+    end
+
+    subgraph L3["一句话快捷技能 (18 个纯手动)"]
+        PICK["pick: 从清单推荐 1-3 个 (排除自身与 ggo)"]
+        THINK["思考与表达 16 个: echo / decode / root / roast / ripple / crazy / steal / trim / day1 / why / map / repro / cure / prove / sharpen / unslop"]
+        GGO["ggo: 委派 Codex 实施验证 + 主会话复审返修闭环"]
+    end
+
+    IMPLICIT --> ROUTER
+    ROUTER -->|"清晰且已授权"| DIRECT
+    ROUTER -->|"需澄清 / 比较 / 质询"| EXP
+    ROUTER -->|"需完整 Spec"| PLAN
+    ROUTER -->|"已批准实施"| EXEC
+    ROUTER -->|"要求独立评审"| REV
+    ROUTER -->|"标记完成 / 存档 / 写文档"| SPEC_OPS
+
+    EXPLICIT -->|"手敲工程技能"| EXP
+    EXPLICIT -->|"手敲工程技能"| PLAN
+    EXPLICIT -->|"手敲工程技能"| EXEC
+    EXPLICIT -->|"手敲工程技能"| REV
+    EXPLICIT -->|"手敲配置 / 路线图 / 反馈"| ADMIN
+    EXPLICIT -->|"手敲 /pick"| PICK
+    EXPLICIT -->|"手敲思考技能"| THINK
+    EXPLICIT -->|"手敲 /ggo"| GGO
+
+    PICK -.->|"选定后按 README 路径读取"| THINK
+    THINK -.->|"按需自然承接 (非强制绑定)"| EXP
+    EXEC -.->|"多单元并发 / 依赖或迁移"| MGR
+```
+
 - [`using-sacha`](plugins/sacha-orchestra/skills/using-sacha/SKILL.md)：默认智能入口，决定直接处理、进入专门步骤还是恢复既有工作。
 - `planner`、`executor`、`reviewer`、`explore`：显式角色入口，按本次请求的范围工作。
 - [`roadmap`](plugins/sacha-orchestra/skills/roadmap/SKILL.md)：独立路线图入口；按需调用 `explore` 补齐事实，由 `document-project` 落盘，路线图规则负责判断何时建议另开规划任务。
@@ -43,50 +93,70 @@
 - [内部协调流程](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)：仅由主任务在满足协调条件时读取。
 - [`sacha-feedback`](plugins/sacha-orchestra/skills/sacha-feedback/SKILL.md)：由用户在另一个真实任务中手动调用，按[反馈移交](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交)交给唯一处理目标。
 - [`setup-project`](plugins/sacha-orchestra/skills/setup-project/SKILL.md) 和 [`setup-agents`](plugins/sacha-orchestra/skills/setup-agents/SKILL.md)：只在用户明确要求时配置项目接入和用户级代理。
+- **十八个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审。
 
 ## 3. 日常工作流程
 
-日常任务走两条主线：**只读探索**（查清事实、比较方案和解释结果）和**按已确认范围实施**（在授权内修改、验证、修复局部偏差并交付）。
+日常任务按轻重自然分流：目标清晰且已获授权的小改与问答走 **Direct 快车道**；需要查清事实、脑暴或方案质询走 **只读探索**；只有确需正式规格留档或跨阶段/多负责方交接时才进 **Planner 写 `spec.md`**，其余拍板清楚的中小改动拿到实施授权后直接实施。
 
 ```mermaid
 flowchart TD
-    REQUEST["接到请求"] --> CHECK{"目标、范围和验收清楚吗？<br/>已有授权覆盖哪些动作？"}
-    CHECK -->|"只要求调查，或做法还需查清"| EXPLORE["只读探索"]
-    CHECK -->|"需要完整 Spec"| PLAN["Planner 准备 Spec"]
-    CHECK -->|"做法已明确且已授权实施"| IMPLEMENT["按已确认范围实施"]
-    CHECK -->|"明确要求独立评审"| REVIEW["独立评审"]
-    CHECK -->|"确需用户决定，或本次要求实施但授权未覆盖"| ASK["说明方案、范围和验收<br/>只问仍缺的决定或授权"]
-    EXPLORE -->|"调查或方案已达到本次目标"| RESULT["交付结果，说明未完成事项"]
-    EXPLORE -->|"需要完整 Spec"| PLAN
-    EXPLORE -->|"确需用户决定或补授权"| ASK
-    EXPLORE -->|"本次要求实施且现有授权覆盖"| IMPLEMENT
+    REQUEST["接到请求"] --> CHECK{"判断目标、授权与轻重"}
+
+    CHECK -->|"目标清晰且无需专门流程"| DIRECT["Direct 直接处理并自检"]
+    DIRECT --> RESULT["交付结果，说明未完成事项"]
+
+    CHECK -->|"手动 /ggo 委派实施"| GGO_LOOP["Codex 实施验证 -> 主会话复审"]
+    GGO_LOOP -->|"小问题自决 / 发现缺陷打回返修"| GGO_LOOP
+    GGO_LOOP -->|"方向变更 / 超授权 / 僵持"| ASK["说明方案、范围和验收，只问仍缺的决定或授权"]
+    GGO_LOOP -->|"复审达标"| RESULT
+
+    CHECK -->|"只要求调查，或做法还需脑暴 / 质询"| EXPLORE["Explore 只读探索 (重要质询跨模型核对)"]
+    CHECK -->|"需正式 Spec 留档或跨阶段 / 多负责方交接"| PLAN["Planner 编写 spec.md"]
+    CHECK -->|"做法已明确且已授权实施"| IMPLEMENT["Executor 实施与最小直接验证"]
+    CHECK -->|"明确要求独立评审"| REVIEW["Reviewer 独立评审"]
+    CHECK -->|"缺关键决定或实施授权"| ASK
+
+    EXPLORE -->|"探索已达到本次目标"| RESULT
+    EXPLORE -->|"确需正式 Spec"| PLAN
+    EXPLORE -->|"需拍板或补实施授权"| ASK
+    EXPLORE -->|"拍板清楚、无需 Spec 且已获实施授权"| IMPLEMENT
+
     ASK -->|"补充信息或要求调整"| EXPLORE
-    ASK -->|"要求修订正式 Spec"| PLAN
-    ASK -->|"方案已明确并获实施授权"| IMPLEMENT
+    ASK -->|"要求写或修订正式 Spec"| PLAN
+    ASK -->|"批准方案 + 授权实施 + 确认评审等级"| IMPLEMENT
+    ASK -->|"明确批准另开新任务接手"| MIGRATE["执行任务迁移 (见任务转移图) -> 来源结束"]
     ASK -->|"取消或本轮只交付已有结果"| RESULT
-    PLAN -->|"正式 Spec 就绪，当前宿主接入方案评审"| PLAN_REVIEW["独立方案评审"]
-    PLAN -->|"当前宿主沿用既有规划路径"| ASK
+
+    PLAN -->|"新正式 Spec 就绪且外部评审通道可用"| PLAN_REVIEW["独立方案评审 (Reviewer)"]
+    PLAN -->|"评审通道未授权 / 不可用"| ASK
     PLAN_REVIEW -->|"方案就绪"| ASK
-    PLAN_REVIEW -->|"设计有缺口"| PLAN
-    PLAN_REVIEW -->|"需补证或恢复"| PLAN_PROOF["由负责方补证或恢复"]
+    PLAN_REVIEW -->|"Needs Replan"| PLAN
+    PLAN_REVIEW -->|"Needs Evidence"| PLAN_PROOF["由负责方补证或恢复"]
     PLAN_PROOF -->|"条件已补齐"| PLAN_REVIEW
     PLAN_PROOF -->|"当前无法继续"| RESULT
-    IMPLEMENT --> VERIFY["完成本次必要的验证"]
-    VERIFY -->|"按已确认安排需要单模型或双模型独立评审"| REVIEW
-    VERIFY -->|"自检足够，或受阻需交付当前结果"| RESULT
-    REVIEW -->|"通过，附上需要跟进的事项"| RESULT
-    REVIEW -->|"需要修复且已有实施授权"| IMPLEMENT
-    REVIEW -->|"需要调整方案且本次允许继续规划"| PLAN
-    REVIEW -->|"证据不足或受阻，按授权继续处理"| PROOF["由负责方补证或恢复"]
-    REVIEW -->|"只要求评审，或后续动作仍未获授权"| RESULT
+
+    IMPLEMENT --> VERIFY{"按评审覆盖等级核对"}
+    VERIFY -->|"L1 单模型 / L2 双模型独立评审"| REVIEW
+    VERIFY -->|"L0 自检足够"| CLOSEOUT["Closeout 收尾 (验收文档 -> Spec 标完成 -> 可选自动存档)"]
+    VERIFY -->|"受阻需交付当前结果"| RESULT
+
+    REVIEW -->|"Accepted / Accepted with follow-up"| CLOSEOUT
+    REVIEW -->|"Needs Fix 且已有实施授权"| IMPLEMENT
+    REVIEW -->|"Needs Replan 且允许继续规划"| PLAN
+    REVIEW -->|"Needs Evidence 或受阻，按授权补证"| PROOF["由负责方补证或恢复"]
+    REVIEW -->|"Blocked / 只要求评审 / 无后续授权"| RESULT
     PROOF -->|"证据或条件已补齐"| REVIEW
     PROOF -->|"当前无法继续"| RESULT
+
+    CLOSEOUT --> RESULT
 ```
 
 - 采用哪种方式由主任务按需要判断，已有决定和授权直接沿用；另开任务、向指定任务发消息、安装、发布或其他单独受控动作，仍分别核对授权。
-- 接入方案评审和分级结果评审的宿主，在提交新正式 Spec 审阅前安排独立方案评审；请求实施批准时一并确认结果评审安排，交付前核对适用的验证和评审全部到位。
+- 双主力宿主均已接入方案评审与分级结果评审：提交新正式 Spec 审阅前安排独立方案评审（外部通道未授权或不可用时直接呈交用户并说明缺口）；请求实施批准时一并确认结果评审安排，交付前核对适用的验证和评审全部到位。
+- 探索阶段已经拍板清楚、在当前会话可直接落地的中小改动，拿到实施授权后直接实施，不无谓升级写完整 `spec.md`。
 - 路线图、文档、标记 Spec 完成、反馈和配置按第 2 节入口办理；协调见下图；另开新任务接手实施只在用户明确批准后走任务转移图。
-- 交付前先完成作为验收条件的文档，达到完成条件后再按授权把 Spec 标为完成；自动存档按项目配置、内容价值和写入授权判断，有歧义时直接跳过。
+- 交付前先完成作为验收条件的文档，达到完成条件后再按授权把 Spec 原位标为完成；自动存档按项目配置、内容价值和写入授权判断，有歧义时直接跳过。
 
 ### 图的判读规则
 
@@ -183,24 +253,25 @@ flowchart TD
 | 项目接入 | `setup-project` | 生成或刷新项目根 `.sacha/project.json` 与 AGENTS 受管块 | 沿用已有设置，试运行核对后原子落盘 | 只写获准的项目配置 |
 | 代理配置 | `setup-agents` | 创建、更新或核对用户级 Sacha 代理配置 | 配置 Codex 能力代理或 Antigravity ACP 角色与连接 | 只管用户级 Sacha 配置，实际能力以宿主调用为准 |
 | 大胆建议 | [crazy](plugins/sacha-orchestra/skills/crazy/SKILL.md) | 提出大胆、突破常规的方向和方案 | 围绕当前目标发散建议 | 独立一句话技能，只提建议不执行 |
-| 复述理解 | [restate](plugins/sacha-orchestra/skills/restate/SKILL.md) | 复述对用户目标和问题的理解 | 用自己的话确认理解 | 独立一句话技能 |
-| 理清表达 | [talking](plugins/sacha-orchestra/skills/talking/SKILL.md) | 帮用户补齐准确表达想法的词汇 | 梳理并清晰表述想法 | 独立一句话技能 |
+| 复述理解 | [echo](plugins/sacha-orchestra/skills/echo/SKILL.md) | 复述对用户目标和问题的理解 | 用自己的话确认理解 | 独立一句话技能 |
+| 理清表达 | [decode](plugins/sacha-orchestra/skills/decode/SKILL.md) | 帮用户补齐准确表达想法的词汇 | 梳理并清晰表述想法 | 独立一句话技能 |
 | 防止重犯 | [cure](plugins/sacha-orchestra/skills/cure/SKILL.md) | 针对反复出现的真实错误给防错方案和验证方法 | 分析历史错误并给出防错建议 | 独立一句话技能，只提建议不修改 |
 | 提前挑刺 | [roast](plugins/sacha-orchestra/skills/roast/SKILL.md) | 站在反对者角度挑出最致命漏洞与隐藏前提 | 假设方案翻车，指出死穴与风险假设 | 独立一句话技能，只提建议不执行 |
 | 精简减法 | [trim](plugins/sacha-orchestra/skills/trim/SKILL.md) | 找出当前方案或实现中可直接删掉的多余部分 | 排查不影响核心目标的步骤、抽象或功能 | 独立一句话技能，只提建议不修改 |
 | 打磨指令 | [sharpen](plugins/sacha-orchestra/skills/sharpen/SKILL.md) | 把粗糙想法或提示词改写得更深入精准 | 输出更专业的打磨版指令 | 独立一句话技能，只改写不执行 |
-| 委派复审 | [ggo](plugins/sacha-orchestra/skills/ggo/SKILL.md) | 把实施与验证交给本机 Codex（GPT）并由当前会话复审把关 | 委派 GPT 实现验证，主会话复审砍掉多余设计与漏项 | 独立一句话技能，仅手动调用，遵守既有授权与单写入者边界 |
+| 委派复审 | [ggo](plugins/sacha-orchestra/skills/ggo/SKILL.md) | 把实施与验证交给本机 Codex（GPT）并由当前会话复审闭环把关 | 委派 GPT 实现验证，主会话复审砍掉多余设计与漏项，小问题自决并打回返修至达标 | 独立一句话技能，不进入 `pick` 常规推荐，遵守既有授权与单写入者边界，仅遇方向变更、超授权或僵持时询问 |
 | 去 AI 腔 | [unslop](plugins/sacha-orchestra/skills/unslop/SKILL.md) | 去掉文档、文案或说明里的 AI 套话与废话 | 改写为直接克制的真人表达 | 独立一句话技能 |
 | 实证核验 | [prove](plugins/sacha-orchestra/skills/prove/SKILL.md) | 要求拿出真实运行输出或前后对比证据 | 验证改动按预期生效，不凭口头或构建通过替代 | 独立一句话技能 |
 | 设计溯源 | [why](plugins/sacha-orchestra/skills/why/SKILL.md) | 查清现有代码或设计当初的来由与取舍 | 结合上下文与提交历史还原背景和包袱 | 独立一句话技能，只查不改代码 |
+| 流程建模 | [map](plugins/sacha-orchestra/skills/map/SKILL.md) | 顺着真实源码把复杂执行链路与状态流转画成可视化图 | 提炼主干、分支、数据流向、跨层/线程边界与隐蔽副作用 | 独立一句话技能，只读建模不改代码 |
 | 最小复现 | [repro](plugins/sacha-orchestra/skills/repro/SKILL.md) | 先稳定复现问题并展示现象 | 给出最小复现步骤与直接现象 | 独立一句话技能，暂不修复 |
-| 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从一句话技能清单中挑出最适用的 2–3 个供选 | 对照发布 README 清单推荐并说明适用原因 | 独立一句话技能，选定前不执行 |
-| 重构问题 | [reframe](plugins/sacha-orchestra/skills/reframe/SKILL.md) | 质疑当前问题定义本身并识别真问题 | 判断是否把症状当原因或把手段当目标 | 独立一句话技能，只提建议不执行 |
+| 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从一句话技能清单中挑出最适用的 1–3 个供选 | 对照发布 README 清单（排除自身和 `ggo`）推荐并说明适用原因，无合适项则建议直接处理 | 独立一句话技能，选定前不执行 |
+| 挖真根因 | [root](plugins/sacha-orchestra/skills/root/SKILL.md) | 质疑当前问题定义本身并识别真问题 | 判断是否把症状当原因或把手段当目标 | 独立一句话技能，只提建议不执行 |
 | 连锁推演 | [ripple](plugins/sacha-orchestra/skills/ripple/SKILL.md) | 推演改动的二阶与三阶连锁影响 | 分析对其他模块、使用习惯与长期维护成本的隐患 | 独立一句话技能，只提建议不执行 |
-| 接手视角 | [fresh](plugins/sacha-orchestra/skills/fresh/SKILL.md) | 用陌生工程师接手视角评估认知成本 | 挑出难懂、命名混乱、职责不清或隐性上下文处并提简化建议 | 独立一句话技能，只提建议不修改 |
-| 跨界借鉴 | [borrow](plugins/sacha-orchestra/skills/borrow/SKILL.md) | 跨领域借鉴成熟机制寻找更优解 | 调研其他行业或技术栈对同类问题的成熟方案 | 独立一句话技能，只提建议不执行 |
+| 新人视角 | [day1](plugins/sacha-orchestra/skills/day1/SKILL.md) | 用陌生工程师接手视角评估认知成本 | 挑出难懂、命名混乱、职责不清或隐性上下文处并提简化建议 | 独立一句话技能，只提建议不修改 |
+| 跨界偷师 | [steal](plugins/sacha-orchestra/skills/steal/SKILL.md) | 跨领域借鉴成熟机制寻找更优解 | 调研其他行业或技术栈对同类问题的成熟方案 | 独立一句话技能，只提建议不执行 |
 
-技能只实现本表声明的能力；新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
+上述十八个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现本表声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
 
 ## 6. 开发维护入口
 
