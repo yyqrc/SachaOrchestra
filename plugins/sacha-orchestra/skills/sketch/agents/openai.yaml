@@ -1,0 +1,5 @@
+interface:
+  display_name: "Sketch"
+  short_description: "先不写实现，只勾勒核心数据结构、接口签名、模块边界与调用关系供确认"
+policy:
+  allow_implicit_invocation: false

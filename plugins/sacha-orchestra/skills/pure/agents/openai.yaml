@@ -1,0 +1,5 @@
+interface:
+  display_name: "Pure"
+  short_description: "纯结构重构护栏：先锁行为基线，重构期间严禁改逻辑，改完前后对比证明行为零变化"
+policy:
+  allow_implicit_invocation: false

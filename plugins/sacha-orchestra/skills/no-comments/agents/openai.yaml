@@ -1,0 +1,5 @@
+interface:
+  display_name: "No-Comments"
+  short_description: "不改代码，清查废话注释和替 hack 辩护的注释，区分直接删与改结构"
+policy:
+  allow_implicit_invocation: false

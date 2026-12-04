@@ -1,0 +1,5 @@
+interface:
+  display_name: "Halt"
+  short_description: "连试失败时叫停继续叠补丁，写出共同隐含前提并先做最小证伪验证"
+policy:
+  allow_implicit_invocation: false

@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.10`。发布身份以 annotated tag `v2.1.10` 及远端核对结果为准。
-- 当前源码版本：`2.1.10`。
+- 当前发布版本：`2.1.11`。发布身份以 annotated tag `v2.1.11` 及远端核对结果为准。
+- 当前源码版本：`2.1.11`。
+- `2.1.11` 吸收 `@poteto`（`pstack`）方法论新增 4 个纯手动一句话技能：`halt`（连试失败时叫停叠补丁并证伪共同隐含前提）、`pure`（纯结构重构护栏，先锁基线并前后对比证明行为零变化）、`sketch`（写实现前先定数据结构、接口签名与模块边界骨架）与 `no-comments`（不改代码清查废话注释与替 hack 辩护的注释）；为 `cure`、`trim`、`day1` 补齐“先别改代码”及为 `echo` 补齐“先别动手”物理刹车词；在 `executor/SKILL.md` 移除跨项目统一的“最小必要改动”措辞（保留反假想防御、反多余抽象与兼容开关底线，大仓最小保守改动交由目标项目自身 `AGENTS.md` 约束），并同步更新 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py`（公开技能总数 31，一句话技能 22）与 `test_release.py` 断言。该版经全部 31 项技能元数据校验、发布一致性检查及 41 项 `tests.test_skill_validation` / `tests.test_release` 单测核实。
 - `2.1.10` 将全部 18 个独立一句话技能统一关闭隐式调用（双宿主分别设置 `disable-model-invocation: true` 与 `policy.allow_implicit_invocation: false`），使插件仅保留 `using-sacha` 唯一常驻隐式入口；优化 `pick` 推荐规则（排除自身与 `ggo`，改为推荐 1–3 个技能且无合适项时建议直接处理）；将 `restate`、`talking`、`borrow`、`reframe`、`fresh` 分别更名为 `echo`、`decode`、`steal`、`root`、`day1` 并新增第 18 个一句话技能 `map`（不改代码，顺着真实源码为复杂模块画可视化执行链路/状态流转图）；完善 `ggo` 为“小问题自决 + 发现问题打回返修再复审至达标，仅遇方向/范围变更、超授权或僵持时暂停询问”的闭环；在 `PLUGIN_DESIGN.md` 补充三层入口全景图并更新日常主流程图（显式补出 Direct 快车道、`/ggo` 闭环与 Closeout 收尾，收口双宿主统一方案评审路径），同步在 `using-sacha`、`explore`、`planner` 明确探索阶段拍板清楚的中小改动可直接实施而不无谓升级写 `spec.md`，并更新 `README.md`、`validate_release_coherence.py`（公开技能总数 27）与 `test_release.py` 断言。该版经全部 27 项技能元数据校验、发布一致性检查及 41 项 `tests.test_skill_validation` / `tests.test_release` 单测核实。
 - `2.1.9` 加固 Antigravity 侧 Codex 桌面协同（`codex_app_server.py`）自动归档生命周期与回执语义：将归档阶段移出轮次等待异常处理并在 `main()` 兜底已完成回合的 `KeyboardInterrupt`，避免归档期中断污染已完成的 `turn_state`、误发 `turn/interrupt` 或丢失回执，同时保留已确认的归档成功/拒绝结果；发 `thread/archive` 前增加缓冲事件（含新轮次事件与 `thread/status/changed` 变为 `active`）与 `thread/read(includeTurns=True)` 轻量只读检查，仅在线程仍为 `idle` 且最新轮次为本轮已完成时归档；为 `send` 统一提供 `archive_status`（`not_requested` / `skipped` / `succeeded` / `rejected` / `unknown`）与 `archived`（仅确认已归档时为 `true`，其余为 `null`），修正 `WebSocketError` 捕获顺序并支持超时/断线时利用已收到的 `thread/archived` 通知确认状态；在 `runtime-adapter.md` 同步上述尽力而为边界、回执字段语义与续接已归档线程前须先 `unarchive` 的上游约束。该版经隔离快照发布一致性检查、15 项 `tests.test_codex_app_server` 单测及本机 Codex CLI 只读独立评审（3 轮复核达成 `Accepted with follow-up`）核实。
 - `2.1.8` 为 Antigravity 侧 Codex 桌面共享 `app-server` 协同（`codex_app_server.py`）新增新建任务完成后默认自动归档（执行期间保持桌面活跃可见，独占正常完成后调用 `thread/archive`，加 `--no-archive` 可保留，失败/超时/中断/并发合入时不归档，归档失败只记警告不丢弃回复；续接既有线程默认不改变归档状态，可显式加 `--archive`），并新增 `archive`、`unarchive` 子命令与 `list --archived` 查询；同时移除 `agy_acp.py` 与 `setup_agents.py` 已废弃的 `gemini-api-key` 认证分支与对应脱敏逻辑（仅保留 `cached-login`，`setup_agents.py` 支持旧 API Key 配置平滑迁移或清空，`cbc_acp.py` 子进程同步清理 `GEMINI_API_KEY`），并精简对齐 `runtime-adapter.md` 第 4.3 节、`setup-agents/SKILL.md` 及 `document-project/WORKFLOW.md` 表述。该版经隔离快照发布一致性检查及受影响全部单测模块核实。
@@ -20,7 +21,7 @@
 
 ## 关键基线
 
-- 发布包保留 27 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
+- 发布包保留 31 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
 - 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 

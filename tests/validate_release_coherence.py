@@ -20,9 +20,10 @@ MARKETPLACE = ROOT / ".agents" / "plugins" / "marketplace.json"
 EVOLUTION = ROOT / "EVOLUTION.md"
 SKILLS = PLUGIN / "skills"
 PUBLIC_SKILLS = (
-    "crazy", "cure", "day1", "decode", "echo", "executor", "explore", "ggo", "map", "pick",
-    "planner", "prove", "repro", "reviewer", "ripple", "roadmap", "roast", "root", "sacha-feedback",
-    "setup-agents", "setup-project", "sharpen", "steal", "trim", "unslop", "using-sacha", "why",
+    "crazy", "cure", "day1", "decode", "echo", "executor", "explore", "ggo", "halt", "map",
+    "no-comments", "pick", "planner", "prove", "pure", "repro", "reviewer", "ripple", "roadmap",
+    "roast", "root", "sacha-feedback", "setup-agents", "setup-project", "sharpen", "sketch",
+    "steal", "trim", "unslop", "using-sacha", "why",
 )
 
 SETUP_PROJECT_SCRIPT = (

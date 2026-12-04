@@ -35,7 +35,7 @@
 
 ## 2. 产品入口
 
-全部 27 个公开技能中，只有 `using-sacha` 1 个常驻隐式入口；其余 8 个工程/配置技能与 18 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
+全部 31 个公开技能中，只有 `using-sacha` 1 个常驻隐式入口；其余 8 个工程/配置技能与 22 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
 
 ```mermaid
 flowchart LR
@@ -57,9 +57,9 @@ flowchart LR
         MGR["internal/manager: 协调与迁移"]
     end
 
-    subgraph L3["一句话快捷技能 (18 个纯手动)"]
+    subgraph L3["一句话快捷技能 (22 个纯手动)"]
         PICK["pick: 从清单推荐 1-3 个 (排除自身与 ggo)"]
-        THINK["思考与表达 16 个: echo / decode / root / roast / ripple / crazy / steal / trim / day1 / why / map / repro / cure / prove / sharpen / unslop"]
+        THINK["思考、建模与护栏 20 个: echo / decode / root / roast / ripple / crazy / steal / trim / day1 / why / map / sketch / halt / pure / no-comments / repro / cure / prove / sharpen / unslop"]
         GGO["ggo: 委派 Codex 实施验证 + 主会话复审返修闭环"]
     end
 
@@ -93,7 +93,7 @@ flowchart LR
 - [内部协调流程](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)：仅由主任务在满足协调条件时读取。
 - [`sacha-feedback`](plugins/sacha-orchestra/skills/sacha-feedback/SKILL.md)：由用户在另一个真实任务中手动调用，按[反馈移交](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交)交给唯一处理目标。
 - [`setup-project`](plugins/sacha-orchestra/skills/setup-project/SKILL.md) 和 [`setup-agents`](plugins/sacha-orchestra/skills/setup-agents/SKILL.md)：只在用户明确要求时配置项目接入和用户级代理。
-- **十八个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审。
+- **二十二个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审。
 
 ## 3. 日常工作流程
 
@@ -270,8 +270,12 @@ flowchart TD
 | 连锁推演 | [ripple](plugins/sacha-orchestra/skills/ripple/SKILL.md) | 推演改动的二阶与三阶连锁影响 | 分析对其他模块、使用习惯与长期维护成本的隐患 | 独立一句话技能，只提建议不执行 |
 | 新人视角 | [day1](plugins/sacha-orchestra/skills/day1/SKILL.md) | 用陌生工程师接手视角评估认知成本 | 挑出难懂、命名混乱、职责不清或隐性上下文处并提简化建议 | 独立一句话技能，只提建议不修改 |
 | 跨界偷师 | [steal](plugins/sacha-orchestra/skills/steal/SKILL.md) | 跨领域借鉴成熟机制寻找更优解 | 调研其他行业或技术栈对同类问题的成熟方案 | 独立一句话技能，只提建议不执行 |
+| 叫停掀前提 | [halt](plugins/sacha-orchestra/skills/halt/SKILL.md) | 连续尝试失败时叫停叠补丁并证伪隐含前提 | 写出共同前提并用最小实验先验证其真伪 | 独立一句话技能，先别改代码 |
+| 零变重构 | [pure](plugins/sacha-orchestra/skills/pure/SKILL.md) | 纯结构重构时锁死对外行为零变化 | 先锁行为基线，重构不改逻辑，改完前后对比核验 | 独立一句话技能，重构行为护栏 |
+| 骨架先行 | [sketch](plugins/sacha-orchestra/skills/sketch/SKILL.md) | 写实现前先定数据结构与接口骨架 | 勾勒核心类型、函数签名、模块边界与调用关系 | 独立一句话技能，确认骨架前不写实现 |
+| 注释清理 | [no-comments](plugins/sacha-orchestra/skills/no-comments/SKILL.md) | 清查废话注释与替 hack 辩护的注释 | 区分直接删与改结构，只保留外部硬约束说明 | 独立一句话技能，先别改代码 |
 
-上述十八个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现本表声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
+上述二十二个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现本表声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
 
 ## 6. 开发维护入口
 
