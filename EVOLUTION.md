@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.15`。发布身份以 annotated tag `v2.1.15` 及远端核对结果为准。
-- 当前源码版本：`2.1.15`。
+- 当前发布版本：`2.1.16`。发布身份以 annotated tag `v2.1.16` 及远端核对结果为准。
+- 当前源码版本：`2.1.16`。
+- `2.1.16` 补齐结果评审返修自动闭环、新增一句话技能 `gap` 并精简开发文档重复清单：`executor/SKILL.md` 补充与 `planner/SKILL.md` 对称的结果评审自动闭环规则（已获实施与结果评审授权且在外部服务/额度范围内，收到 `Needs Fix` 或可自补 `Needs Evidence` 修完后直接发回原 Reviewer 复评，同一分歧连续两轮未收敛或涉及方向/范围/兼容取舍与新增授权时再停下）；新增纯手动一句话技能 `gap`（先别改代码，对照一开始的目标和要求逐条核账，指出落地度、悄悄缩水/放松标准与遗漏项），同步更新 `README.md`、`validate_release_coherence.py`（公开技能总数 32，一句话技能 23）与 `test_release.py`；精简 `PLUGIN_DESIGN.md`，移除与发布 `README.md` 重复的一句话技能逐项清单改为最短引用。该版经受影响技能元数据校验、`validate_release_coherence.py` 候选校验及 41 项 `test_skill_validation` / `test_release` 单测核实。
 - `2.1.15` 完善方案评审（Plan Review）与多轮复评的防过度设计闭环，并补齐 ACP 进度心跳与 CBC 默认超时对齐：`planner/SKILL.md` 在修订环节明确先区分真缺陷与现有复杂设计带出的次生问题（优先删掉相关机制或换更简做法）、送复评前核对本轮净增参数/字段/分支与协议解析，并在目标/范围/授权及外部额度内收到 `Needs Replan` 后自动闭环复评（同一分歧连续两轮未收敛或需用户拍板时停下；仅 `Accepted` / `Accepted with follow-up` 附带非阻塞小改且双模型一致时可不复评直接交用户）；`reviewer/SKILL.md` 将“精简与需求双检”对象统一为 `Spec 或实现` 并在复评时同步检查修订补丁本身；`external-agents.md` 明确双路评审一路失败/超时时先恢复该路而不以另一路连续复评替代其覆盖，并补充 CBC 超时回执不可续接与按需降 `--thinking medium` 说明；将 `cbc_acp.py` 默认 `--timeout` 对齐 `omp_acp.py` 提升至 `600` 秒，并在 `acp_common.py` 增加 60 秒 `stderr` 轻量心跳（`elapsed`/`silence`/`tools`）便于外层判断活跃或卡死。该版经受影响技能校验（2 项）、77 项 ACP/CLI 契约单测（`test_cbc_acp`、`test_omp_acp`、`test_agy_acp`、`test_cli_contracts`）、心跳直测及 CBC 只读独立实现评审（`Accepted with follow-up`）核实。
 - `2.1.14` 补齐 CBC 只读跨目录搜索与思考强度控制，并优化 OMP 工具路径提示：`cbc_acp.py` 的 `allowed_read_tool_rules()` 同时生成目录根与后代规则（`Read(.)`/`Read(./**)` 与 `Read(<root>)`/`Read(<root>/**)`）使 `--read-dir` 目录根 `Grep`/`Glob` 正常放行且同名缀越界目录仍被拒绝，新增 `--thinking`、`SACHA_CBC_THINKING` 与 `~/.sacha/cbc.json` 的 `thinking` 支持（新会话均未指定且服务支持时统一默认 `high`，不再因显式 `--model` 跳过，实际档位回写 `session.confirmed_thinking` 并剥离 `SACHA_CBC_THINKING` 环境变量）；`omp_acp.py` 的 `role_prompt()` 补充区分 `read`/`grep` 单纯路径与 `glob` `pattern` 通配符以及仅无空格纯路径可用 `:start-end` 的语法说明，减少非 Claude 模型试错撞守卫；同步更新 `external-agents.md` 与单测。该版经隔离快照发布一致性检查、受影响 77 项单测与契约测试、本机 `codebuddy` 真实目录根 `Grep`/越界拦截实测与 `high`/`medium` 零消耗握手核实。
 - `2.1.13` 优化 OMP 只读 ACP 评审稳定性并统一 Sacha 用户级私有配置目录：将 `omp_acp.py` 默认 `--timeout` 提升至 `600` 秒，支持对干净取消的超时/中断回执（`turn_state="terminal"`、`stop_reason="cancelled"`、`process_exit_code=0` 且无 `forced_shutdown`）通过 `--resume-result` 断点续接（`acp_common.py` 新增可选 `accept_cancelled` 参数，对异常 `incomplete` 仍 fail-closed 拒绝），并在 `AcpClient.prompt()` 回执新增轻量 `timing` 静默诊断字段（`elapsed_seconds`、`first_update_seconds`、`max_silence_seconds`、`last_silence_seconds`）；在 `external-agents.md` 明确 `--read-dir` 应一步到位挂全代码源码根（排除资源/归档/无关大目录），靠内联小 diff、标明重点行号与续接控耗时而非剪碎目录；将双宿主共用的 Sacha 私有用户配置统一归位到宿主中立的 `~/.sacha/`（`omp_acp.py` 读 `~/.sacha/omp.json`、`cbc_acp.py` 读 `~/.sacha/cbc.json`、`setup_agents.py` 与 `agy_acp.py` 读写 `~/.sacha/agy.json`，移除旧 `~/.codex/sacha-{omp,cbc}.json` 与 `~/.gemini/config/sacha-acp.json` 路径且不做兼容回读），同步更新 `setup-agents/SKILL.md` 与对应单测。该版经全量 278 项源码单测、本机 `omp 19.4.1` 真实 `session/cancel` 后续接与 `~/.sacha/omp.json` 握手实测及隔离快照发布一致性与技能校验核实。
@@ -25,7 +26,7 @@
 
 ## 关键基线
 
-- 发布包保留 31 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
+- 发布包保留 32 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
 - 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 
