@@ -230,7 +230,7 @@ def main() -> int:
                         help="Save the complete receipt to a new UTF-8 JSON file; parent directory must exist")
     parser.add_argument("--model", help="Exact CBC model ID; otherwise reuse the receipt or local model setting")
     parser.add_argument("--thinking", help="CBC thinking level (e.g. low, medium, high, xhigh, max, enabled); otherwise reuse receipt, env/config, or default high for new sessions")
-    parser.add_argument("--timeout", type=float, default=300, help="Prompt timeout in seconds")
+    parser.add_argument("--timeout", type=float, default=600, help="Prompt timeout in seconds")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")

@@ -20,6 +20,7 @@ ROLES = ("sacha-explorer", "sacha-reviewer")
 REQUEST_TIMEOUT = 30
 CANCEL_GRACE = 5
 STDERR_LIMIT = 4096
+HEARTBEAT_INTERVAL = 60
 
 
 def find_program(*names):
@@ -91,6 +92,7 @@ class AcpClient:
         self.last_update_at = None
         self.first_update_seconds = None
         self.max_silence_seconds = 0.0
+        self.next_heartbeat_at = math.inf
         self.cancel_reason = None
         self.cancel_deadline = math.inf
         self.chunks: list[str] = []
@@ -146,6 +148,18 @@ class AcpClient:
     def receive(self, request_id: int, method: str, timeout: float) -> dict:
         deadline = time.monotonic() + timeout
         while True:
+            if self.prompting and self.prompt_started_at is not None:
+                now = time.monotonic()
+                if now >= self.next_heartbeat_at:
+                    elapsed = int(now - self.prompt_started_at)
+                    silence = int(now - self.last_update_at)
+                    tools = len(self.report.get("tool_updates", ()))
+                    print(
+                        f"[acp] elapsed={elapsed}s silence={silence}s tools={tools}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    self.next_heartbeat_at = now + HEARTBEAT_INTERVAL
             remaining = min(deadline, self.cancel_deadline) - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError(f"Timed out waiting for {method}")
@@ -235,6 +249,7 @@ class AcpClient:
         self.last_update_at = now
         self.first_update_seconds = None
         self.max_silence_seconds = 0.0
+        self.next_heartbeat_at = now + HEARTBEAT_INTERVAL
         self.report["turn_state"] = "unknown"
         try:
             request_id = self.send_request("session/prompt", {
@@ -268,6 +283,7 @@ class AcpClient:
             }
             self.prompting = False
             self.prompt_started_at = None
+            self.next_heartbeat_at = math.inf
             self.report["text"] = "".join(self.chunks)
 
         self.report["status"] = (

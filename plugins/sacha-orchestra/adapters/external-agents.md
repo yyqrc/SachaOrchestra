@@ -45,8 +45,8 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 ## 2. 失败和恢复
 
 - 自动选型时，如果主力外部服务未配置、登录失效、无法确认角色或模型，或确认额度不足，按[选路共用原则](#选路共用原则)不自动改派 OMP 或 CBC，按当前宿主适配器回退到本地路线，或暂停并报告缺口。如果进程已经启动，在停止或改派前先核对直接错误和原进程退出证据。
-- 用户明确指定的服务或型号不可用时，暂停依赖该结果的工作并说明恢复条件；登录失效时请用户通过对应官方 CLI 重新登录。L2 覆盖不足按[选路共用原则](#选路共用原则)处理。改派时保留原标识、错误和替代结果。
-- 用 `--timeout <秒>` 限制单回合等待（OMP 默认 `600` 秒），外层命令另留出取消和回收进程的时间。主动取消时向原命令会话发送 Ctrl+C。遇到超时、断线或状态不明，保留回执和会话标识，先核对 `turn_state`、`process_exit_code`、`stop_reason`、`timing`（`elapsed_seconds`、`max_silence_seconds`、`last_silence_seconds`，用于区分上游长尾等待与多轮工具/思考耗时）和实际输出，再决定续接还是改派；权限拒绝和不支持的回调看 `requests`。OMP 超时或主动取消且干净收尾（`turn_state="terminal"`、`stop_reason="cancelled"`、`process_exit_code=0`）时，优先用 `--resume-result` 续接已读上下文（可按需扩宽 `--read-dir` 或调低 `--thinking`），不必从头重读。
+- 用户明确指定的服务或型号不可用时，暂停依赖该结果的工作并说明恢复条件；登录失效时请用户通过对应官方 CLI 重新登录。L2 覆盖不足按[选路共用原则](#选路共用原则)处理。改派时保留原标识、错误和替代结果。双路评审中一路失败或超时时，先按本节恢复该路，不以另一路连续复评代替其覆盖。
+- 用 `--timeout <秒>` 限制单回合等待（OMP 和 CBC 默认均为 `600` 秒），外层命令另留出取消和回收进程的时间。ACP 客户端运行超过 60 秒后会定时向 `stderr` 输出进度心跳（`elapsed`/`silence`/`tools`），外层可在 300 秒左右查看日志判断是在持续工作还是已长期静默卡死，再决定继续等待或提前取消。主动取消时向原命令会话发送 Ctrl+C。遇到超时、断线或状态不明，保留回执和会话标识，先核对 `turn_state`、`process_exit_code`、`stop_reason`、`timing`（`elapsed_seconds`、`max_silence_seconds`、`last_silence_seconds`，用于区分上游长尾等待与多轮工具/思考耗时）和实际输出，再决定续接还是改派；权限拒绝和不支持的回调看 `requests`。OMP 超时或主动取消且干净收尾（`turn_state="terminal"`、`stop_reason="cancelled"`、`process_exit_code=0`）时，优先用 `--resume-result` 续接已读上下文（可按需扩宽 `--read-dir` 或调低 `--thinking`），不必从头重读。
 
 ## 3. OMP：Oh My Pi ACP
 
@@ -81,7 +81,7 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 客户端以 `codebuddy --acp` 启动，只开放 `Read/Glob/Grep`，把多个源目录合并到一个 `--add-dir` 参数中，并在 `--permission-mode dontAsk` 下为隔离 `cwd` 和不含 glob/规则元字符的字面 `--read-dir` 生成 `Read(<root>)` 与 `Read(<root>/**)` 白名单（同时覆盖目录根搜索与子文件读取）。不要用 `cbc --print` 替代 ACP 会话调用。注意：CodeBuddy `2.188.x` 的权限匹配是大小写不敏感的 `minimatch`，且 `Read` 别名会同时放行 `Glob`/`Grep`（Windows 下搜索默认跟随链接）；因此 CBC 仅限用户显式指定且信任目标目录无越界链接时使用，需要强只读路径隔离时应使用自带 `omp_readonly_guard.mjs` 守卫的 OMP。
 
 - **模型选择顺序**：显式 `--model <CBC 模型 ID>` → 续接回执中的 `confirmed_model` → 环境变量 `SACHA_CBC_MODEL` → 本机私有配置的 `model`。没有可用模型时在启动 CLI 前报错；续接回执缺少 `confirmed_model` 时须显式传 `--model`。
-- **思考强度选择顺序**：显式 `--thinking <级别>` → 续接回执中的 `confirmed_thinking` → 环境变量 `SACHA_CBC_THINKING` → 本机私有配置的 `thinking`；新会话均未指定且服务支持 `high` 时默认 `high`，实际档位回写 `confirmed_thinking`。
+- **思考强度选择顺序**：显式 `--thinking <级别>` → 续接回执中的 `confirmed_thinking` → 环境变量 `SACHA_CBC_THINKING` → 本机私有配置的 `thinking`；新会话均未指定且服务支持 `high` 时默认 `high`，实际档位回写 `confirmed_thinking`。默认 `--timeout` 为 `600` 秒；超时产生的 `incomplete` 回执不可续接，需重开会话只复核差异，多轮复评或查精简时可按需降到 `--thinking medium`。
 
 如需省略 `--model` 或设置默认思考强度，在宿主中立的用户级 `~/.sacha/cbc.json` 或 `SACHA_CBC_CONFIG` 指定的绝对路径（仓库与插件缓存外）中配置（PATH 已有 `codebuddy` 时可省略 `entry`）：
 
