@@ -57,12 +57,12 @@ Sacha 在 Antigravity 中由主任务单会话直接推进，暂不启用原生�
 
 ### 4.2 本机 Codex（优先桌面协同，回退无头只读）
 
-只要已获得 Codex 桌面协同授权且共享底座在线，**优先走 Codex 桌面共享协同**，方便用户在任务执行过程中随时在 Codex 桌面端查看 GPT 的思考、改动与评审进展；新建的桌面协同任务执行完成后默认自动归档（用户事后需要查看时可按要求取消归档）。未授权桌面协同、共享底座离线，或需要 `--sandbox read-only` 强制只读沙箱时，回退到下文的无头只读通道。
+只要已获得 Codex 桌面协同授权且共享底座在线，**优先走 Codex 桌面共享协同**，方便用户在任务执行过程中随时在 Codex 桌面端查看 GPT 的思考、改动与评审进展；新建的桌面协同任务执行完成后默认延迟 30 分钟惰性归档（后续调用脚本时顺手检查并归档，用户事后需要查看时可按要求取消归档）。未授权桌面协同、共享底座离线，或需要 `--sandbox read-only` 强制只读沙箱时，回退到下文的无头只读通道。
 
 - **优先通道：Codex 桌面共享 `app-server` 协同**
   使用 [codex_app_server.py](scripts/codex_app_server.py) 连接本机回环共享 `app-server`（自动从 `CODEX_DESKTOP_HOST_STATE_FILE` / `~/.codex-desktop-host/state.json` 发现端点，也可用 `--endpoint` 或 `--state-file` 指定），支持 `probe`、`list`（加 `--archived` 可查已归档线程）、`status`、`send`、`interrupt`、`archive` 和 `unarchive`（沿用共享底座及桌面侧已下发的工具与 Computer Use 配置，实际工具以目标会话暴露为准）。按动作分别核对授权：
   - **只读探测（`probe` / `list` / `status`）**：有本机 Codex 调用或桌面协同授权即可执行，用来核实底座在线、线程状态和已归档线程 ID。
-  - **新建共享桌面会话（`send --cwd`）**：须已获得 Codex 桌面协同（新建桌面会话）授权；仅获准无头只读 CLI 时不走此通道。新建时必须传 `--title <简短会话名>`，通过 `thread/name/set` 在发起回合前设置桌面侧边栏标题：标题应简短直指当前任务（建议 20 个汉字 / 40 个字符以内，如“修复音频卡顿”“评审登录改动”），不要照搬提示词开头或“你现在担任 Sacha……”等角色套话（超长会被脚本折叠并截断到 60 字符，命名 RPC 报错或超时只记警告不阻断回合）。执行期间在桌面活跃可见，独占正常完成（`turn_state="completed"`）后默认执行尽力而为的自动归档：归档前先核对缓冲事件并用 `thread/read` 确认线程仍为 `idle`、无运行中轮次且最新轮次仍为本轮已完成，满足条件才调用 `thread/archive`（当前协议无服务端原子条件归档，不排除极短竞态窗口）；仅当用户明确要求保留在活跃列表时加 `--no-archive`。若回合失败、超时、中断、观察到外来并发输入（`merged_concurrent`）或归档前检查发现其他轮次，保持未归档；归档阶段报错、超时或被中断只记 `archive_status` 与警告，不影响已完成回合的结果。
+  - **新建共享桌面会话（`send --cwd`）**：须已获得 Codex 桌面协同（新建桌面会话）授权；仅获准无头只读 CLI 时不走此通道。新建时必须传 `--title <简短会话名>`，通过 `thread/name/set` 在发起回合前设置桌面侧边栏标题：标题应简短直指当前任务（建议 20 个汉字 / 40 个字符以内，如“修复音频卡顿”“评审登录改动”），不要照搬提示词开头或“你现在担任 Sacha……”等角色套话（超长会被脚本折叠并截断到 60 字符，命名 RPC 报错或超时只记警告不阻断回合）。执行期间在桌面活跃可见，独占正常完成（`turn_state="completed"`）后默认执行尽力而为的**延迟 30 分钟惰性归档**（`--archive-delay`，默认 `1800` 秒，设为 `0` 时完成后立即归档）：延迟模式下先确认缓冲无其他轮次并把 `(thread_id, turn_id, archive_after)` 写入本机队列（`~/.sacha/codex-pending-archive.json`，可用 `SACHA_CODEX_ARCHIVE_QUEUE` 覆盖），后续任意 `codex_app_server.py` 调用成功后顺手扫描到期条目；真正调用 `thread/archive` 前用 `thread/read` 确认线程仍为 `idle`、无运行中轮次且最新轮次仍为当初已完成的 `turn_id`（若期间用户已继续对话则自动跳过并移出队列；当前协议无服务端原子条件归档，不排除极短竞态窗口）。仅当用户明确要求永久保留在活跃列表时加 `--no-archive`。若回合失败、超时、中断、观察到外来并发输入（`merged_concurrent`）或归档前检查发现其他轮次，保持未归档；归档或入队阶段报错、超时或被中断只记 `archive_status` 与警告，不影响已完成回合的结果。
   - **向既有桌面线程发消息（`send --thread`）**：无论目标线程忙闲，都须有针对该唯一线程的明确发送授权；不得附带 `--title`（避免覆盖用户原会话名），且默认不改变其归档状态（续接本次协作新建的任务线程且希望完成后归档时显式加 `--archive`）。注意：上游 `thread/resume` 可能拒绝已归档线程，需续接已自动归档的桌面线程时，先执行 `unarchive --thread <threadId>` 再 `send --thread <threadId>`。
   - **归档与取消归档（`archive` / `unarchive`）**：用户要求查看已归档的桌面任务线程时，用 `unarchive --thread <threadId>` 恢复到桌面活跃列表（记不清 ID 时先用 `list --archived` 定位）；对用户既有活跃线程执行 `archive` 须获明确要求。
   - **只读与写入复审边界**：共享桌面会话沿用桌面底座权限而非 CLI 强制只读沙箱，用来做只读探索或评审时，要在提示词里写明只读边界并在收回后核对工作区没有越界写入；用来委派 GPT 执行写入或测试验证时，按主任务既有实施授权和[单写入者边界](../../core/invariants.md#职责与写入边界)办理（不属于 `external-agents.md` 的只读外部调用范围），收回后由主会话（Gemini）重点复审过度防御、前端品味和需求完整落地。
@@ -75,7 +75,7 @@ Sacha 在 Antigravity 中由主任务单会话直接推进，暂不启用原生�
   python -B <codex_app_server.py 的路径> unarchive --thread <threadId>
   ```
 
-  新开桌面会话传 `--cwd <已核对的目录>` 与简短的 `--title <简短会话名>`（默认完成后自动归档，可按需加 `--no-archive`、`--model`、`--reasoning-effort`、`--timeout <秒>`）；续接既有线程传 `--thread <threadId>`（不传 `--title`，可按需加 `--archive`）；查已归档线程用 `list --archived`，按需用 `archive` / `unarchive --thread <threadId>` 切换归档状态。
+  新开桌面会话传 `--cwd <已核对的目录>` 与简短的 `--title <简短会话名>`（默认完成后延迟 30 分钟惰性归档，可按需加 `--archive-delay <秒>`、`--no-archive`、`--model`、`--reasoning-effort`、`--timeout <秒>`）；续接既有线程传 `--thread <threadId>`（不传 `--title`，可按需加 `--archive`）；查已归档线程用 `list --archived`，按需用 `archive` / `unarchive --thread <threadId>` 切换归档状态。
 
 - **既有桌面线程回退通道（未启用共享底座、仅普通打开桌面时）**
   仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面线程使用 [codex_queue.py](scripts/codex_queue.py)，沿用原线程的模型、权限和范围，不要同时用 `exec resume` 驱动。脚本先核对唯一 rollout 并记下完整行基线，再发一次 `codex queue`（默认传 `--resume`，唤醒失败记警告，是否收到回复以 rollout 为准；仅入队等待时加 `--no-resume`）。
@@ -148,7 +148,7 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 - **插件加载与技能发现**：以宿主加载结果（`LanguageServerService/GetAllPlugins`，使用 `x-codeium-csrf-token` 请求头，注意与第 5 节 `ConversationService` 的 `x-antigravity-csrf-token` 区分）、实际插件路径和技能目录为准。
 - **会话轨迹与后台任务**：会话轨迹位于 `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`<appDataDir>` 优先取 `ANTIGRAVITY_APP_DATA_DIR`）；其中大字段会被截断（带 `truncated_fields`）且参数带额外转义引号，查完整参数或输出时读取同目录 `transcript_full.jsonl`。后台命令停写以 `manage_task(list/kill)` 终态和实际工作区状态为准。
 - **跨模型本机 Codex CLI**：保存 [codex_exec.py](scripts/codex_exec.py) 完整 JSON 回执，核对 `session_id`、`turn_state`、`process_exit_code`、`last_message`、`usage`、错误和警告；需要核对实际模型或强度时查看回执来源（来自 CLI 事件或显式配置，字段为空表示未记录），查原始轨迹时按会话 ID 只读查 `rollout-*.jsonl`。
-- **Codex 桌面会话协同**：走共享底座时保存 [codex_app_server.py](scripts/codex_app_server.py) 回执，核对 `endpoint`、`endpoint_source`、`thread_id`、`turn_id`、`turn_state`、`last_message`、警告和错误；`send` 另核对 `title`（新建会话传入 `--title` 并设置成功时记录实际标题，未传或失败时为 `null`）、`archive_status`（`not_requested` / `skipped` / `succeeded` / `rejected` / `unknown`）与 `archived`（`succeeded` 或 `unknown` 且收到 `thread/archived` 通知时为 `true`，其余未执行或未确认时为 `null`）；走队列回退时保存 [codex_queue.py](scripts/codex_queue.py) 回执，以 `thread_id`、`rollout_path`、`baseline_line`、`last_line` 复核记录范围，以 `message_seen` 和 `message_line` 核对消息消费，已排队时按可用记录核对 `queued_message_id` 与唤醒警告，实际结果以 `turn_state`、`turn_id`、`last_message` 或中断原因核对（仅等待模式只证明观察到终止事件）。
+- **Codex 桌面会话协同**：走共享底座时保存 [codex_app_server.py](scripts/codex_app_server.py) 回执，核对 `endpoint`、`endpoint_source`、`thread_id`、`turn_id`、`turn_state`、`last_message`、警告和错误；`send` 另核对 `title`（新建会话传入 `--title` 并设置成功时记录实际标题，未传或失败时为 `null`）、`archive_status`（`not_requested` / `skipped` / `scheduled` / `succeeded` / `rejected` / `unknown`）、`archive_after`（延迟归档排期成功时记录到期 Unix 时间戳，其余为 `null`）与 `archived`（立即归档 `succeeded` 或 `unknown` 且收到 `thread/archived` 通知时为 `true`，其余未执行或未确认时为 `null`）；走队列回退时保存 [codex_queue.py](scripts/codex_queue.py) 回执，以 `thread_id`、`rollout_path`、`baseline_line`、`last_line` 复核记录范围，以 `message_seen` 和 `message_line` 核对消息消费，已排队时按可用记录核对 `queued_message_id` 与唤醒警告，实际结果以 `turn_state`、`turn_id`、`last_message` 或中断原因核对（仅等待模式只证明观察到终止事件）。
 - **跨模型本机 OMP / CBC ACP**：核对回执的 `sessionId`、`confirmed_model`（OMP 含 `confirmed_thinking`）、`turn_state`、`stop_reason`、`process_exit_code`、`usage` / `usage_updates` 及实际回复。
 - **实际改动与独立会话**：代码改动以 `cprobe` / VCS 差异、文件回读和原始验证为准；迁移、后续规划与反馈分别记录目标身份、创建或查询结果、`state.runState`、可读接收内容和实际结果，无法向既有会话追加消息时明确说明缺口。
 
