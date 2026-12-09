@@ -253,7 +253,7 @@ flowchart TD
 | 项目接入 | `setup-project` | 生成或刷新项目根 `.sacha/project.json` 与 AGENTS 受管块 | 沿用已有设置，试运行核对后原子落盘 | 只写获准的项目配置 |
 | 代理配置 | `setup-agents` | 创建、更新或核对用户级 Sacha 代理配置 | 配置 Codex 能力代理或 Antigravity ACP 角色与连接 | 只管用户级 Sacha 配置，实际能力以宿主调用为准 |
 | 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从发布 README 挑出最适用的 1–3 个一句话技能供选 | 对照发布 README 清单（排除自身和 `ggo`）推荐，无合适项则建议直接处理 | 独立一句话技能，选定前不执行 |
-| 委派复审 | [ggo](plugins/sacha-orchestra/skills/ggo/SKILL.md) | 把实施与验证交给本机 Codex（GPT）并由当前会话复审闭环把关 | 委派 GPT 实现验证，主会话复审砍掉多余设计与漏项，小问题自决并打回返修至达标 | 独立一句话技能，不进入 `pick` 推荐，遵守既有授权与单写入者边界 |
+| 委派复审 | [ggo](plugins/sacha-orchestra/skills/ggo/SKILL.md) | 把实施、必要单测与真实入口实测交给本机 Codex（GPT）并由当前会话复审闭环把关 | 委派 GPT 实现并完成单测与可执行的真实入口实测，主会话复审砍掉多余设计与漏项并核对实测证据，小问题自决、不达标打回返修至达标，缺实测前提时停下询问不直接结案 | 独立一句话技能，不进入 `pick` 推荐，遵守既有授权与单写入者边界 |
 | 其他一句话技能 | [发布 README 清单](plugins/sacha-orchestra/README.md#一句话技能) | 提供 21 个独立的方法论、建模与护栏快捷入口 | 完整清单与单句定义由发布 README 唯一维护，本文不重复抄写 | 均关闭隐式调用、仅手动触发 |
 
 上述二十三个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现各自声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
