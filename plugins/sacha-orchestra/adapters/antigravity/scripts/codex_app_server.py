@@ -1127,7 +1127,11 @@ def main() -> int:
             handle_unarchive(client, args, receipt, queue_file)
         elif args.command == "send":
             handle_send(client, args, receipt, queue_file)
-        if receipt["status"] in ("ok", "completed") and receipt.get("archive_status") != "unknown":
+        if (
+            args.command in ("send", "interrupt", "archive", "unarchive")
+            and receipt["status"] in ("ok", "completed")
+            and receipt.get("archive_status") != "unknown"
+        ):
             skip_ids = {tid for tid in (getattr(args, "thread", None), receipt.get("thread_id")) if isinstance(tid, str) and tid}
             _flush_pending_archives(client, queue_file, args.timeout, receipt["warnings"], skip_thread_ids=skip_ids)
     except (ValueError, OSError, EOFError, WebSocketError, RuntimeError, TimeoutError) as exc:

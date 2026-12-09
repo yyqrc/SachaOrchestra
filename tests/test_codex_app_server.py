@@ -1132,12 +1132,70 @@ class CodexAppServerTests(unittest.TestCase):
         remaining = json.loads(self.archive_queue.read_text(encoding="utf-8"))["entries"]
         self.assertEqual([e["thread_id"] for e in remaining], ["thr-not-due"])
 
-        # 3. Corrupted queue file warns without failing the primary command.
+        # 3. Corrupted queue file warns without failing a write command.
         self.archive_queue.write_text("{not-json", encoding="utf-8")
-        code, receipt, _ = self.invoke("probe", "--endpoint", server.endpoint)
+        code, receipt, _ = self.invoke("unarchive", "--thread", "thr-unarchive-me", "--endpoint", server.endpoint)
         self.assertEqual(code, 0)
         self.assertEqual(receipt["status"], "ok")
         self.assertTrue(any("Could not read pending archive queue" in w for w in receipt["warnings"]))
+
+    def test_readonly_commands_do_not_sweep_pending_archives(self):
+        thread_states: dict[str, dict] = {
+            "thr-other": {
+                "id": "thr-other",
+                "status": {"type": "idle"},
+                "cwd": str(self.work),
+                "turns": [{"id": "turn-other", "status": "completed"}],
+            },
+            "thr-due-clean": {
+                "id": "thr-due-clean",
+                "status": {"type": "idle"},
+                "cwd": str(self.work),
+                "turns": [{"id": "turn-clean", "status": "completed"}],
+            },
+        }
+        archived_ids: list[str] = []
+        read_ids: list[str] = []
+
+        def handler(msg, send):
+            m = msg.get("method")
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/list":
+                send({"id": msg["id"], "result": {"data": [thread_states["thr-other"]]}})
+            elif m == "thread/read":
+                tid = msg["params"]["threadId"]
+                read_ids.append(tid)
+                send({"id": msg["id"], "result": {"thread": thread_states[tid]}})
+            elif m == "thread/archive":
+                archived_ids.append(msg["params"]["threadId"])
+                send({"id": msg["id"], "result": {}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        now = time.time()
+        initial_queue = json.dumps({
+            "version": 1,
+            "entries": [
+                {"thread_id": "thr-due-clean", "turn_id": "turn-clean", "completed_at": now - 2000, "archive_after": now - 200},
+            ],
+        })
+        self.archive_queue.write_text(initial_queue, encoding="utf-8")
+
+        for cmd_args in (
+            ("probe", "--endpoint", server.endpoint),
+            ("list", "--endpoint", server.endpoint),
+            ("status", "--thread", "thr-other", "--endpoint", server.endpoint),
+        ):
+            code, receipt, _ = self.invoke(*cmd_args)
+            self.assertEqual(code, 0, cmd_args)
+            self.assertEqual(receipt["status"], "ok", cmd_args)
+            self.assertEqual(receipt["warnings"], [], cmd_args)
+
+        self.assertEqual(archived_ids, [])
+        self.assertEqual(read_ids, ["thr-other"])
+        self.assertEqual(self.archive_queue.read_text(encoding="utf-8"), initial_queue)
 
 
 if __name__ == "__main__":
