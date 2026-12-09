@@ -1,0 +1,5 @@
+interface:
+  display_name: "Invariant"
+  short_description: "先别改代码，找出所有隐式不变量，逐条严格证明或直接构造具体反例"
+policy:
+  allow_implicit_invocation: false

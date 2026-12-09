@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.19`。发布身份以 annotated tag `v2.1.19` 及远端核对结果为准。
-- 当前源码版本：`2.1.19`。
+- 当前发布版本：`2.1.20`。发布身份以 annotated tag `v2.1.20` 及远端核对结果为准。
+- 当前源码版本：`2.1.20`。
+- `2.1.20` 吸收 Lauren Tan（`@poteto`）极限提示词方法论新增 2 个纯手动一句话技能：`invariant`（先别改代码，找出所有隐式不变量和隐藏假设，逐条给出严格证明或直接构造具体反例）与 `100x`（先别改代码，按快 100 倍的极限目标跳出局部微优化，给出算法、数据结构或架构级的数量级提速方案与量化验证方法），同步更新发布 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py`（公开技能总数 34，一句话技能 25）与 `test_release.py` 断言。该版经受影响技能元数据校验（`invariant`/`100x`）及 41 项 `test_skill_validation` / `test_release` 单测核实。
 - `2.1.19` 完善一句话技能 `ggo` 的实测验证与缺前提停问约束：在 `skills/ggo/SKILL.md` 明确委派本机 Codex（GPT）时须跑通必要单测及沿真实入口可执行的实测验证（能直接实跑的不以单测代替），主会话复审同步核对实测证据并在代码或测试不达标时打回返修，若实测受限于权限或环境前提待用户配合则停下询问、不把未实测项当达标直接结案；同步更新 `skills/ggo/agents/openai.yaml`、发布 `README.md` 与 `PLUGIN_DESIGN.md`。该版经 `ggo` 技能元数据校验与隔离快照发布一致性检查核实。
 - `2.1.18` 修复 Antigravity 侧 Codex 桌面共享 `app-server` 协同（`codex_app_server.py`）只读探测误扫归档队列的问题：将 `_flush_pending_archives()` 的触发收敛到写操作白名单（`send` / `interrupt` / `archive` / `unarchive`），确保 `probe`、`list`、`status` 保持纯只读且不触发 `thread/archive` 或改写队列文件；同步更新 `runtime-adapter.md` 表述并补齐假服务单测。该版经 18 项 `tests.test_codex_app_server` 单测与发布一致性检查核实。
 - `2.1.17` 将 Antigravity 侧 Codex 桌面共享 `app-server` 协同（`codex_app_server.py`）的新建会话默认自动归档改为延迟 30 分钟惰性清理：`send` 新增 `--archive-delay`（默认 `1800` 秒，`0` 为完成后立即归档），新建会话干净完成后将 `(thread_id, turn_id, archive_after)` 原子写入 `~/.sacha/codex-pending-archive.json`（可用 `SACHA_CODEX_ARCHIVE_QUEUE` 覆盖），回执返回 `archive_status: "scheduled"` 与 `archive_after`；后续任意 `codex_app_server.py` 命令成功后顺手扫描到期条目，二次 `thread/read` 核对线程仍为 `idle` 且最新轮次未变时再调用 `thread/archive`（若用户期间继续对话或手动 `send --thread` / `archive` / `unarchive` 则自动跳过并移出队列），同步更新 `runtime-adapter.md` 与单测。该版经 17 项 `tests.test_codex_app_server` 单测与发布一致性检查核实。
@@ -29,7 +30,7 @@
 
 ## 关键基线
 
-- 发布包保留 32 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
+- 发布包保留 34 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
 - 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 
