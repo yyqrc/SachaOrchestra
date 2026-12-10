@@ -482,12 +482,12 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                     model = {"id": "model", "type": "select", "currentValue": offered_model,
                              "options": [{"value": offered_model}]}
                     effort = {"id": "thought_level", "type": "select", "currentValue": "low",
-                              "options": [{"value": "low"}, {"value": "high"}]}
+                              "options": [{"value": "low"}, {"value": "medium"}, {"value": "high"}]}
                     client.request.side_effect = [
                         {"protocolVersion": 1, "agentCapabilities": {"mainAgentSupport": True}},
                         {"agents": [{"name": role}]},
                         {"sessionId": "test-session", "currentAgentName": current_role, "configOptions": [model, effort]},
-                        {"configOptions": [model, {**effort, "currentValue": "high"}]},
+                        {"configOptions": [model, {**effort, "currentValue": "medium"}]},
                     ]
                     report = {"status": "error", "turn_state": "not_sent"}
                     client.report = report
@@ -500,7 +500,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                         else:
                             cbc.run(args, report)
                             client.request.assert_called_with("session/set_config_option", sessionId="test-session",
-                                                              configId="thought_level", value="high")
+                                                              configId="thought_level", value="medium")
                             client.prompt.assert_called_once_with("Synthetic review input", 30)
                             self.assertEqual(report["session"]["confirmed_model"], DEFAULT_MODEL)
                     client.close.assert_called_once_with(accept_termination=True)
@@ -542,14 +542,14 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                     cbc.run(args, report)
                 start.assert_called_once()
 
-    def test_thinking_precedence_defaults_high_for_explicit_model_and_preserves_on_resume(self):
+    def test_thinking_precedence_defaults_medium_for_explicit_model_and_preserves_on_resume(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             cwd = root / "stage"
             cwd.mkdir()
-            # Explicit --model without --thinking still defaults to high for a new session.
+            # Explicit --model without --thinking defaults to medium for a new session.
             code, explicit_default, _ = self.invoke(cwd, "--model", "explicit-model")
-            self.assertEqual((0, "session_ready", "explicit-model", "high"), (
+            self.assertEqual((0, "session_ready", "explicit-model", "medium"), (
                 code, explicit_default["status"], explicit_default["session"]["confirmed_model"],
                 explicit_default["session"]["confirmed_thinking"],
             ))
@@ -599,3 +599,71 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             cbc.prepare_role(cwd, "sacha-reviewer")
             self.assertTrue((cwd / ".codebuddy" / "agents" / "sacha-explorer.md").is_file())
             self.assertTrue((cwd / ".codebuddy" / "agents" / "sacha-reviewer.md").is_file())
+
+    def test_soft_timeout_triggers_in_session_wrapup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            prompt_file = cwd / "prompt.md"
+            prompt_file.write_text("Review changes", encoding="utf-8")
+            args = SimpleNamespace(
+                cwd=cwd, read_dir=[], agent="sacha-reviewer", prompt_file=prompt_file,
+                resume_result=None, result_file=None, model=None, thinking=None,
+                timeout=200.0, wrapup_timeout=90.0,
+            )
+            model = {"id": "model", "type": "select", "currentValue": DEFAULT_MODEL,
+                     "options": [{"value": DEFAULT_MODEL}]}
+            effort = {"id": "thought_level", "type": "select", "currentValue": "medium",
+                      "options": [{"value": "low"}, {"value": "medium"}, {"value": "high"}]}
+            report = {"status": "error", "turn_state": "not_sent"}
+
+            client1 = Mock()
+            client1.report = report
+            client1.request.side_effect = [
+                {"protocolVersion": 1, "agentCapabilities": {"mainAgentSupport": True, "sessionCapabilities": {"resume": {}}}},
+                {"agents": [{"name": "sacha-reviewer"}]},
+                {"sessionId": "test-session", "currentAgentName": "sacha-reviewer", "configOptions": [model, effort]},
+            ]
+            client2 = Mock()
+            client2.report = report
+            client2.request.side_effect = [
+                {"protocolVersion": 1, "agentCapabilities": {"mainAgentSupport": True, "sessionCapabilities": {"resume": {}}}},
+                {"agents": [{"name": "sacha-reviewer"}]},
+                {"currentAgentName": "sacha-reviewer", "configOptions": [model, effort]},
+            ]
+
+            prompt_calls = []
+            def fake_prompt1(text, timeout):
+                prompt_calls.append((1, text, timeout))
+                report.update(
+                    status="incomplete", turn_state="terminal", stop_reason="cancelled",
+                    cancel_requested="timeout", text="", timing={"elapsed_seconds": 150.0},
+                )
+
+            def fake_prompt2(text, timeout):
+                prompt_calls.append((2, text, timeout))
+                report.update(
+                    status="completed", turn_state="terminal", stop_reason="end_turn",
+                    text="Final wrapped-up review.", timing={"elapsed_seconds": 18.5},
+                )
+
+            client1.prompt.side_effect = fake_prompt1
+            client2.prompt.side_effect = fake_prompt2
+            spawn_argvs = []
+            def make_client(argv, *_a, **_kw):
+                spawn_argvs.append(argv)
+                return client1 if len(spawn_argvs) == 1 else client2
+
+            with patch.object(cbc, "launcher", return_value=["codebuddy"]), \
+                    patch.object(cbc, "AcpClient", side_effect=make_client):
+                cbc.run(args, report)
+
+            self.assertEqual(2, len(spawn_argvs))
+            self.assertEqual(spawn_argvs[0], spawn_argvs[1])
+            self.assertEqual((1, "Review changes", 150.0), prompt_calls[0])
+            self.assertEqual((2, cbc.CBC_WRAPUP_PROMPT, 50.0), prompt_calls[1])
+            client1.close.assert_called_once_with(accept_termination=True)
+            client2.close.assert_called_once_with(accept_termination=True)
+            self.assertEqual("completed", report["status"])
+            self.assertTrue(report["wrapup_triggered"])
+            self.assertEqual("Final wrapped-up review.", report["text"])
+            self.assertEqual(168.5, report["timing"]["elapsed_seconds"])

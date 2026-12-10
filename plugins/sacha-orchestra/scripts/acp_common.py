@@ -324,6 +324,9 @@ class AcpClient:
         self.first_update_seconds = None
         self.max_silence_seconds = 0.0
         self.next_heartbeat_at = now + HEARTBEAT_INTERVAL
+        self.cancel_reason = None
+        self.cancel_deadline = math.inf
+        self.chunks = []
         self.report["turn_state"] = "unknown"
         try:
             request_id = self.send_request("session/prompt", {

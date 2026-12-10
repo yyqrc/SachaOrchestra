@@ -22,7 +22,20 @@ finally:
     del sys.path[0]
 
 
-TOOLS = "Read,Glob,Grep"
+TOOLS = "Read,Glob,Grep,Bash"
+ALLOWED_TOOLS = ("Read", "Glob", "Grep", "Bash")
+CBC_BASH_GUIDANCE = (
+    "\n\n## CBC 只读批量检索约定\n"
+    "- 本会话开放 `Bash` 工具仅用于只读检索（如 `svn diff`/`git diff`、`rg`、单条 Python/PowerShell 命令批量读取多文件指定行段），严禁修改、创建、删除文件或执行带副作用的命令。\n"
+    "- 需核实多处代码上下文时，优先用单条只读 `Bash` 脚本批量输出所需行段，或同轮并行发起多个 `Read`/`Grep`，减少串行轮次，避免超长对话触发 Prompt Cache 失效。\n"
+    "- 文本搜索优先使用 `rg`（避免用 `grep -r` 扫描隐藏目录和大型缓存）；获取 SVN 差异时尽量单次 `svn diff` 拉全，不要在循环中逐文件重复调用远程 `svn diff`。\n"
+)
+CBC_WRAPUP_PROMPT = (
+    "调研时间预算已到，请立即停止调用任何工具，直接基于本会话已读取的证据输出最终完整结论。"
+    "对尚未核查的部分，请明确列在“未核查范围”中，不要编造未读取的内容。"
+)
+DEFAULT_WRAPUP_TIMEOUT = 90.0
+MIN_TOTAL_TIMEOUT_FOR_WRAPUP = 120.0
 TEMPLATES = Path(__file__).resolve().parents[1] / "skills/setup-agents/assets/agy"
 
 
@@ -75,7 +88,7 @@ def select_thinking(explicit, previous, saved):
     thinking = os.environ.get("SACHA_CBC_THINKING") or saved.get("thinking")
     if isinstance(thinking, str) and thinking.strip():
         return thinking.strip(), True
-    return "high", False
+    return "medium", False
 
 
 def find_thought_option(config_options: list[dict]) -> dict | None:
@@ -118,7 +131,8 @@ def _inside_git_repo(directory: Path) -> bool:
 def prepare_role(role_root: Path, role: str):
     frontmatter, _, body = (TEMPLATES / role / "agent.md").read_text(encoding="utf-8").partition("\n---\n")
     description = next(line for line in frontmatter.splitlines() if line.startswith("description: "))
-    content = f"---\nname: {role}\n{description}\nmainAgent: true\ntools: [{TOOLS}]\n---\n{body}"
+    cbc_body = body.replace("不跑命令", "仅执行只读检索命令").rstrip() + CBC_BASH_GUIDANCE
+    content = f"---\nname: {role}\n{description}\nmainAgent: true\ntools: [{TOOLS}]\n---\n{cbc_body}"
     agents = role_root / ".codebuddy" / "agents"
     agents.mkdir(parents=True, exist_ok=True)
     target = agents / f"{role}.md"
@@ -162,46 +176,98 @@ def run(args, report):
         }
         if effective_read_dirs:
             argv = [*argv, "--add-dir", *effective_read_dirs]
-        client = AcpClient([*argv, "--acp", "--setting-sources", "project", "--strict-mcp-config",
-                            "--permission-mode", "dontAsk", "--tools", TOOLS,
-                            "--allowedTools", "Read", "Glob", "Grep",
-                            "--agent", args.agent, "--model", model], role_root, env, report)
-        try:
-            hello = client.request("initialize", protocolVersion=1,
-                                   clientCapabilities={"_meta": {"codebuddy.ai": {"mainAgentSupport": True}}})
-            capabilities = hello.get("agentCapabilities") or {}
-            report["initialize"] = hello
-            if hello.get("protocolVersion") != 1 or capabilities.get("mainAgentSupport") is not True:
-                raise AcpError("CodeBuddy did not negotiate ACP v1 with main Agent support")
-            catalog = client.request("_codebuddy.ai/getAgents")
-            if not any(item.get("name") == args.agent for item in catalog.get("agents", [])):
-                raise AcpError(f"CodeBuddy did not discover the staged role: {args.agent}")
-            opened = open_session(client, identity, capabilities, previous_session=previous,
-                                  new_meta={"codebuddy.ai/agent": args.agent}, session_cwd=str(role_root))
-            report["session"]["confirmed_agent"] = opened.get("currentAgentName")
-            if report["session"]["confirmed_agent"] != args.agent:
-                raise AcpError(f"CodeBuddy did not confirm the selected role: {args.agent}")
-            selections = [f"model={model}"]
-            thought_option = find_thought_option(client.report.get("config_options") or [])
-            if thinking is not None:
-                if strict_thinking:
-                    thought_id = thought_option.get("id") if thought_option else "thought_level"
-                    selections.append(f"{thought_id}={thinking}")
-                elif thought_option is not None and thinking in available_values(thought_option):
-                    selections.append(f"{thought_option['id']}={thinking}")
-            configure(client, selections)
-            report["session"]["confirmed_model"] = model
-            thought_option = find_thought_option(client.report.get("config_options") or [])
-            report["session"]["confirmed_thinking"] = (
-                thought_option.get("currentValue") if thought_option is not None else None
+
+        def start_session_client(previous_session):
+            session_client = AcpClient(
+                [*argv, "--acp", "--setting-sources", "project", "--strict-mcp-config",
+                 "--permission-mode", "dontAsk", "--tools", TOOLS,
+                 "--allowedTools", *ALLOWED_TOOLS,
+                 "--agent", args.agent, "--model", model],
+                role_root, env, report,
             )
+            try:
+                hello = session_client.request(
+                    "initialize", protocolVersion=1,
+                    clientCapabilities={"_meta": {"codebuddy.ai": {"mainAgentSupport": True}}},
+                )
+                capabilities = hello.get("agentCapabilities") or {}
+                report["initialize"] = hello
+                if hello.get("protocolVersion") != 1 or capabilities.get("mainAgentSupport") is not True:
+                    raise AcpError("CodeBuddy did not negotiate ACP v1 with main Agent support")
+                catalog = session_client.request("_codebuddy.ai/getAgents")
+                if not any(item.get("name") == args.agent for item in catalog.get("agents", [])):
+                    raise AcpError(f"CodeBuddy did not discover the staged role: {args.agent}")
+                opened = open_session(
+                    session_client, identity, capabilities, previous_session=previous_session,
+                    new_meta={"codebuddy.ai/agent": args.agent}, session_cwd=str(role_root),
+                )
+                report["session"]["confirmed_agent"] = opened.get("currentAgentName")
+                if report["session"]["confirmed_agent"] != args.agent:
+                    raise AcpError(f"CodeBuddy did not confirm the selected role: {args.agent}")
+                selections = [f"model={model}"]
+                thought_option = find_thought_option(session_client.report.get("config_options") or [])
+                if thinking is not None:
+                    if strict_thinking:
+                        thought_id = thought_option.get("id") if thought_option else "thought_level"
+                        selections.append(f"{thought_id}={thinking}")
+                    elif thought_option is not None and thinking in available_values(thought_option):
+                        selections.append(f"{thought_option['id']}={thinking}")
+                configure(session_client, selections)
+                report["session"]["confirmed_model"] = model
+                thought_option = find_thought_option(session_client.report.get("config_options") or [])
+                report["session"]["confirmed_thinking"] = (
+                    thought_option.get("currentValue") if thought_option is not None else None
+                )
+                return session_client
+            except Exception:
+                session_client.close(accept_termination=True)
+                raise
+
+        wrapup_budget = 0.0
+        if prompt is not None:
+            wrapup_opt = getattr(args, "wrapup_timeout", DEFAULT_WRAPUP_TIMEOUT)
+            if wrapup_opt > 0 and args.timeout >= MIN_TOTAL_TIMEOUT_FOR_WRAPUP:
+                wrapup_budget = min(float(wrapup_opt), max(30.0, args.timeout * 0.25))
+                if wrapup_budget >= args.timeout:
+                    wrapup_budget = 0.0
+
+        client = start_session_client(previous)
+        try:
             if prompt is None:
                 report["status"] = "session_ready"
             else:
-                client.prompt(prompt, args.timeout)
+                client.prompt(prompt, args.timeout - wrapup_budget)
         finally:
             # CodeBuddy may stay alive after stdin closes, even after end_turn.
             client.close(accept_termination=True)
+
+        if (prompt is not None and wrapup_budget > 0
+                and report.get("cancel_requested") == "timeout"
+                and report.get("turn_state") == "terminal"
+                and isinstance((report.get("session") or {}).get("sessionId"), str)):
+            first_timing = report.get("timing") or {}
+            resume_session = dict(report["session"])
+            report["wrapup_triggered"] = True
+            for stale_key in ("cancel_requested", "forced_shutdown", "error", "stderr"):
+                report.pop(stale_key, None)
+            print("[acp] soft-timeout reached, resuming session for wrap-up...",
+                  file=sys.stderr, flush=True)
+            # Keep identical tools/thinking so the provider prompt cache stays hot on resume.
+            wrapup_client = start_session_client(resume_session)
+            try:
+                wrapup_client.prompt(CBC_WRAPUP_PROMPT, wrapup_budget)
+            finally:
+                wrapup_client.close(accept_termination=True)
+            wrapup_timing = report.get("timing") or {}
+            report["timing"] = {
+                **wrapup_timing,
+                "explore_elapsed_seconds": first_timing.get("elapsed_seconds"),
+                "wrapup_elapsed_seconds": wrapup_timing.get("elapsed_seconds"),
+                "elapsed_seconds": round(
+                    (first_timing.get("elapsed_seconds") or 0.0)
+                    + (wrapup_timing.get("elapsed_seconds") or 0.0), 2
+                ),
+            }
 
     if prompt is not None and snapshots_before:
         violations: list[str] = []
@@ -230,11 +296,15 @@ def main() -> int:
     parser.add_argument("--result-file", type=Path,
                         help="Save the complete receipt to a new UTF-8 JSON file; parent directory must exist")
     parser.add_argument("--model", help="Exact CBC model ID; otherwise reuse the receipt or local model setting")
-    parser.add_argument("--thinking", help="CBC thinking level (e.g. low, medium, high, xhigh, max, enabled); otherwise reuse receipt, env/config, or default high for new sessions")
+    parser.add_argument("--thinking", help="CBC thinking level (e.g. low, medium, high, xhigh, max, enabled); otherwise reuse receipt, env/config, or default medium for new sessions")
     parser.add_argument("--timeout", type=float, default=600, help="Prompt timeout in seconds")
+    parser.add_argument("--wrapup-timeout", type=float, default=DEFAULT_WRAPUP_TIMEOUT,
+                        help="Reserved seconds for in-session wrap-up after soft timeout (0 disables; active when --timeout >= 120)")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
+    if not math.isfinite(args.wrapup_timeout) or args.wrapup_timeout < 0:
+        parser.error("--wrapup-timeout must be finite and non-negative")
 
     report = {"status": "error", "turn_state": "not_sent", "requests": [], "tool_updates": [], "readonly_violations": [], "next_action": None}
     try:
