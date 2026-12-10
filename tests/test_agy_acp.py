@@ -64,7 +64,8 @@ def fake_agent():
     codebuddy = "--acp" in sys.argv
     if codebuddy:
         assert sys.argv[sys.argv.index("--tools") + 1] == "Read,Glob,Grep"
-        assert "--allowedTools" not in sys.argv
+        allowed_index = sys.argv.index("--allowedTools")
+        assert sys.argv[allowed_index + 1:allowed_index + 4] == ["Read", "Glob", "Grep"]
         assert sys.argv[sys.argv.index("--permission-mode") + 1] == "dontAsk"
         assert "--no-session-persistence" not in sys.argv
         assert "CODEBUDDY_API_KEY" not in os.environ

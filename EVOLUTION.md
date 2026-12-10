@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.21`。发布身份以 annotated tag `v2.1.21` 及远端核对结果为准。
-- 当前源码版本：`2.1.21`。
+- 当前发布版本：`2.1.22`。发布身份以 annotated tag `v2.1.22` 及远端核对结果为准。
+- 当前源码版本：`2.1.22`。
+- `2.1.22` 修复 `2.1.21` 简化 `cbc_acp.py` 时移除 `--allowedTools` 导致 CodeBuddy CLI 在 `--permission-mode dontAsk` 下拒绝 `Read / Glob / Grep` 只读工具的回归：补回裸工具名放行 `--allowedTools Read Glob Grep`（不再拼接复杂路径 glob 白名单），同步更新 `tests/test_agy_acp.py` 与 `tests/test_cli_contracts.py`。该版经 59 项 CBC/ACP/CLI 契约单测及本机真实 `codebuddy` 只读读取实测核实。
 - `2.1.21` 为 Codex 共享桌面协同（`codex_app_server.py`）新增 `--approval-policy`（默认 `never` 透传 `thread/start`、`thread/resume` 与 `turn/start` 并记录服务端实际生效值）、`--verify-readonly`（Git `HEAD` 与工作区前后快照校验）与鉴权/收尾 `next_action` 轻提醒；大幅简化 OMP / CBC 只读隔离（删除 428 行 `omp_readonly_guard.mjs` 及 `--trusted-extension` / 仓库外隔离目录强约束与 CBC glob 白名单拼接，将 Git 只读快照与鉴权提示抽至 `acp_common.py` 共用，CBC 在 Git 仓库内自动于系统临时目录放置角色文件不污染工作区）；新增支持隐式自动触发的薄入口技能 `call-agent`（公开技能总数 35，常驻隐式入口为 `using-sacha` 与 `call-agent`）；校准 `external-agents.md` 的 Opus / Gemini / GPT 模型特性与分工，将 `agy/sacha-{explorer,reviewer}/agent.md` 统一改为中文，在 `reviewer/SKILL.md` 补齐同根因合并与复评不争已结案项，并对适配器、核心规则与四份角色技能完成一轮去重精简。该版经 `call-agent` 技能校验、全量 282 项单测及后续 98 项相关单测核实。
 - `2.1.20` 吸收 Lauren Tan（`@poteto`）极限提示词方法论新增 2 个纯手动一句话技能：`invariant`（先别改代码，找出所有隐式不变量和隐藏假设，逐条给出严格证明或直接构造具体反例）与 `100x`（先别改代码，按快 100 倍的极限目标跳出局部微优化，给出算法、数据结构或架构级的数量级提速方案与量化验证方法），同步更新发布 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py`（公开技能总数 34，一句话技能 25）与 `test_release.py` 断言。该版经受影响技能元数据校验（`invariant`/`100x`）及 41 项 `test_skill_validation` / `test_release` 单测核实。
 - `2.1.19` 完善一句话技能 `ggo` 的实测验证与缺前提停问约束：在 `skills/ggo/SKILL.md` 明确委派本机 Codex（GPT）时须跑通必要单测及沿真实入口可执行的实测验证（能直接实跑的不以单测代替），主会话复审同步核对实测证据并在代码或测试不达标时打回返修，若实测受限于权限或环境前提待用户配合则停下询问、不把未实测项当达标直接结案；同步更新 `skills/ggo/agents/openai.yaml`、发布 `README.md` 与 `PLUGIN_DESIGN.md`。该版经 `ggo` 技能元数据校验与隔离快照发布一致性检查核实。

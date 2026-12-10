@@ -350,4 +350,4 @@ class InstalledHelpContracts(unittest.TestCase):
 
     def test_codebuddy_help(self):
         self.check_help("codebuddy", ["--help"],
-                        ["--acp", "--model", "--add-dir", "--permission-mode", "--tools"])
+                        ["--acp", "--model", "--add-dir", "--permission-mode", "--tools", "--allowedTools"])

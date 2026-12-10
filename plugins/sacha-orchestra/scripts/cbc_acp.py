@@ -164,6 +164,7 @@ def run(args, report):
             argv = [*argv, "--add-dir", *effective_read_dirs]
         client = AcpClient([*argv, "--acp", "--setting-sources", "project", "--strict-mcp-config",
                             "--permission-mode", "dontAsk", "--tools", TOOLS,
+                            "--allowedTools", "Read", "Glob", "Grep",
                             "--agent", args.agent, "--model", model], role_root, env, report)
         try:
             hello = client.request("initialize", protocolVersion=1,
