@@ -15,8 +15,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from acp_common import (
-        ROLES, AcpClient, AcpError, RemoteError, check_result_file, configure, emit_result,
-        find_program, load_resume_session, open_session, resolve_read_dirs,
+        ROLES, AcpClient, AcpError, RemoteError, auth_hint_for_error, check_result_file, configure,
+        diff_worktree_snapshots, emit_result, find_program, load_resume_session, open_session,
+        resolve_read_dirs, snapshot_git_worktree,
     )
 finally:
     del sys.path[0]
@@ -24,18 +25,8 @@ finally:
 
 TOOLS = "read,grep,glob"
 SCRIPT_DIR = Path(__file__).resolve().parent
-GUARD = SCRIPT_DIR / "omp_readonly_guard.mjs"
 TEMPLATES = SCRIPT_DIR.parent / "skills/setup-agents/assets/agy"
 BUN_SCRIPT_SUFFIXES = {".ts", ".js", ".cjs", ".mjs"}
-ALLOWED_ENV_VARS = (
-    "SystemRoot", "WINDIR", "COMSPEC", "TEMP", "TMP", "PATHEXT", "PATH",
-    "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA",
-    "PROGRAMDATA", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
-    "LANG", "LC_ALL", "LC_CTYPE", "SSL_CERT_FILE", "SSL_CERT_DIR",
-    "NODE_EXTRA_CA_CERTS", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-    "http_proxy", "https_proxy", "no_proxy",
-    "PI_CODING_AGENT_DIR", "OMP_PROFILE", "PI_PACKAGE_DIR",
-)
 
 
 def local_config():
@@ -96,16 +87,6 @@ def select_thinking(explicit, previous, saved):
     return None
 
 
-def check_resume_read_dirs(previous: dict | None, read_dirs: list[str]):
-    if previous is None:
-        return
-    prev_dirs = previous.get("read_dirs")
-    if not isinstance(prev_dirs, list) or any(not isinstance(item, str) for item in prev_dirs):
-        raise AcpError("Continuation result does not record approved read_dirs; start a new session")
-    if not set(prev_dirs).issubset(set(read_dirs)):
-        raise AcpError("Cannot resume OMP session after narrowing approved --read-dir scope; start a new session")
-
-
 def default_windows_omp() -> str | None:
     if os.name != "nt":
         return None
@@ -159,16 +140,11 @@ def launcher(entry=None):
     return [bun, str(path)]
 
 
-def build_child_env(allowed_roots: list[str]) -> dict[str, str]:
-    env = {name: os.environ[name] for name in ALLOWED_ENV_VARS if name in os.environ}
-    env["PI_NO_PTY"] = "1"
-    env["SACHA_OMP_ALLOWED_ROOTS"] = json.dumps(allowed_roots, ensure_ascii=False)
+def build_child_env() -> dict[str, str]:
+    env = dict(os.environ, PI_NO_PTY="1")
+    for key in ("SACHA_OMP_MODEL", "SACHA_OMP_THINKING", "SACHA_OMP_ENTRY", "SACHA_OMP_CONFIG"):
+        env.pop(key, None)
     return env
-
-
-def validate_staging_cwd(cwd: Path):
-    if not cwd.is_dir() or any((parent / ".git").exists() for parent in (cwd, *cwd.parents)):
-        raise AcpError("Use a staging directory outside the repository containing only approved material")
 
 
 def role_prompt(role: str) -> str:
@@ -178,8 +154,7 @@ def role_prompt(role: str) -> str:
         raise AcpError(f"Missing Sacha role template body for: {role}")
     return (
         f"Active Sacha role: {role}.\n"
-        "You are operating in Sacha read-only ACP mode. Only use read, grep, and glob inside the approved directories.\n"
-        "Tool path syntax: for read/grep pass one existing literal path per call (no ';', ',', or multi-range selectors; only read accepts a single trailing :start-end line range, and only on space-free paths without quotes or mixed separators); put wildcards (*, **, ?, [, basename {a,b}) only in glob's pattern.\n\n"
+        "You are operating in Sacha read-only ACP mode. Only use read, grep, and glob; never modify files or commit.\n\n"
         f"{body}"
     )
 
@@ -206,23 +181,20 @@ def find_option(config_options: list[dict], *, category: str, fallback_id: str |
 
 def run(args, report):
     cwd = args.cwd.resolve(strict=True)
-    validate_staging_cwd(cwd)
+    if not cwd.is_dir():
+        raise AcpError(f"Working directory is not a directory: {cwd}")
     read_dirs = resolve_read_dirs(args.read_dir)
     prompt = args.prompt_file.read_text(encoding="utf-8-sig") if args.prompt_file else None
     if prompt is not None and not prompt.strip():
         raise AcpError("Prompt file is empty")
-    guard = GUARD.resolve(strict=True)
-    if not guard.is_file():
-        raise AcpError("Missing OMP read-only guard extension")
     identity = {"runtime": "omp-acp", "cwd": str(cwd), "agent": args.agent, "auth": "local-config"}
     previous = load_resume_session(args.resume_result, identity, accept_cancelled=True)
-    check_resume_read_dirs(previous, read_dirs)
     saved = local_config()
     model = select_model(args.model, previous, saved)
     thinking = select_thinking(args.thinking, previous, saved)
     base_argv = launcher(os.environ.get("SACHA_OMP_ENTRY") or saved.get("entry"))
     system_append = role_prompt(args.agent)
-    env = build_child_env([str(cwd), *read_dirs])
+    env = build_child_env()
 
     report["invocation"] = {
         **identity,
@@ -236,7 +208,6 @@ def run(args, report):
         "--mode=acp",
         "--tools", TOOLS,
         "--no-extensions",
-        "--trusted-extension", str(guard),
         "--no-skills",
         "--no-rules",
         "--no-context-files",
@@ -253,6 +224,9 @@ def run(args, report):
         argv.extend(["--model", model])
     if thinking is not None:
         argv.extend(["--thinking", thinking])
+
+    watched_dirs = [cwd, *(Path(d) for d in read_dirs if Path(d) != cwd)]
+    snapshots_before = {d: snap for d in watched_dirs if (snap := snapshot_git_worktree(d)) is not None}
 
     client = AcpClient(argv, cwd, env, report)
     try:
@@ -300,12 +274,27 @@ def run(args, report):
     finally:
         client.close()
 
+    if prompt is not None and snapshots_before:
+        violations: list[str] = []
+        for directory, before in snapshots_before.items():
+            after = snapshot_git_worktree(directory)
+            if after is not None:
+                violations.extend(diff_worktree_snapshots(before, after))
+        if violations:
+            report["readonly_violations"] = violations
+            report.update(status="error", error="Read-only verification failed: target worktree changed during turn")
+            report["next_action"] = "只读护栏触发：请先核对工作区意外改动再决定是否采纳本次回复。"
+            return
+
+    if report["status"] == "completed":
+        report["next_action"] = "请逐条回代码核实对方意见后再采纳。"
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cwd", type=Path, required=True, help="Staging directory outside the repository with approved material")
+    parser.add_argument("--cwd", type=Path, required=True, help="Target working directory")
     parser.add_argument("--read-dir", type=Path, action="append", default=[],
-                        help="Approved source directory for read-only tools; repeat for multiple directories")
+                        help="Additional source directory for read-only tools; repeat for multiple directories")
     parser.add_argument("--agent", choices=ROLES, required=True)
     parser.add_argument("--prompt-file", type=Path)
     parser.add_argument("--resume-result", type=Path)
@@ -318,7 +307,7 @@ def main() -> int:
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
 
-    report = {"status": "error", "turn_state": "not_sent", "requests": [], "tool_updates": []}
+    report = {"status": "error", "turn_state": "not_sent", "requests": [], "tool_updates": [], "readonly_violations": [], "next_action": None}
     try:
         check_result_file(args.result_file)
     except OSError as exc:
@@ -332,6 +321,10 @@ def main() -> int:
             report["error_code"] = exc.code
     except KeyboardInterrupt:
         report.update(status="incomplete", error="Interrupted")
+    if not report.get("next_action"):
+        err_blob = "\n".join(str(x) for x in (report.get("error"), report.get("stderr")) if x)
+        if hint := auth_hint_for_error(err_blob, "请检查本机 OMP 登录配置（~/.omp）"):
+            report["next_action"] = hint
     exit_code = 0 if report["status"] in {"session_ready", "completed"} else 2
     return emit_result(report, args.result_file, exit_code)
 

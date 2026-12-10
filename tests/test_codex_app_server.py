@@ -1197,6 +1197,170 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(read_ids, ["thr-other"])
         self.assertEqual(self.archive_queue.read_text(encoding="utf-8"), initial_queue)
 
+    def test_send_approval_policy_passthrough_receipt_and_mismatch_warning(self):
+        seen_params: list[tuple[str, dict]] = []
+        server_reported_policy = {"value": "never"}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            params = msg.get("params") or {}
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/start":
+                seen_params.append((m, dict(params)))
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-ap"}, "approvalPolicy": server_reported_policy["value"]}})
+            elif m == "thread/read":
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-ap", "status": {"type": "idle"}, "turns": [{"id": "turn-1", "status": "completed"}]}}})
+            elif m == "thread/resume":
+                seen_params.append((m, dict(params)))
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-ap"}, "approvalPolicy": server_reported_policy["value"]}})
+            elif m == "turn/start":
+                seen_params.append((m, dict(params)))
+                tid = params["threadId"]
+                turn_id = f"turn-{len(seen_params)}"
+                send({"id": msg["id"], "result": {"turn": {"id": turn_id, "approvalPolicy": server_reported_policy["value"]}}})
+                send({"method": "turn/started", "params": {"threadId": tid, "turn": {"id": turn_id}}})
+                send({"method": "item/completed", "params": {"threadId": tid, "turnId": turn_id, "item": {"type": "userMessage", "id": f"u-{turn_id}", "clientId": params.get("clientUserMessageId")}}})
+                send({"method": "item/completed", "params": {"threadId": tid, "turnId": turn_id, "item": {"type": "agentMessage", "text": "ok"}}})
+                send({"method": "turn/completed", "params": {"threadId": tid, "turn": {"id": turn_id, "status": "completed"}}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        # 1. New thread with explicit --approval-policy never
+        code, receipt, _ = self.invoke(
+            "--endpoint", server.endpoint,
+            "send", "--cwd", self.work, "--prompt-file", self.prompt,
+            "--approval-policy", "never", "--no-archive",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["approval_policy"], "never")
+        self.assertEqual(receipt["warnings"], [])
+        self.assertEqual(seen_params[0][0], "thread/start")
+        self.assertEqual(seen_params[0][1].get("approvalPolicy"), "never")
+        self.assertEqual(seen_params[1][0], "turn/start")
+        self.assertEqual(seen_params[1][1].get("approvalPolicy"), "never")
+
+        # 2. Resume thread with explicit --approval-policy and mismatched server policy -> warning
+        seen_params.clear()
+        server_reported_policy["value"] = "on-request"
+        code, receipt, _ = self.invoke(
+            "--endpoint", server.endpoint,
+            "send", "--thread", "thr-ap", "--prompt-file", self.prompt,
+            "--approval-policy", "never",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["approval_policy"], "on-request")
+        self.assertEqual(seen_params[0][0], "thread/resume")
+        self.assertEqual(seen_params[0][1].get("approvalPolicy"), "never")
+        self.assertEqual(seen_params[1][0], "turn/start")
+        self.assertEqual(seen_params[1][1].get("approvalPolicy"), "never")
+        self.assertTrue(any("Requested approvalPolicy=never" in w and "on-request" in w for w in receipt["warnings"]))
+
+        # 3. Omitting --approval-policy defaults to approvalPolicy="never", and explicit value overrides it
+        seen_params.clear()
+        server_reported_policy["value"] = "never"
+        code, receipt, _ = self.invoke(
+            "--endpoint", server.endpoint,
+            "send", "--cwd", self.work, "--prompt-file", self.prompt,
+            "--no-archive",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(seen_params[0][1].get("approvalPolicy"), "never")
+        self.assertEqual(seen_params[1][1].get("approvalPolicy"), "never")
+        self.assertEqual(receipt["approval_policy"], "never")
+        self.assertEqual(receipt["warnings"], [])
+
+        seen_params.clear()
+        server_reported_policy["value"] = "on-request"
+        code, receipt, _ = self.invoke(
+            "--endpoint", server.endpoint,
+            "send", "--cwd", self.work, "--prompt-file", self.prompt,
+            "--approval-policy", "on-request", "--no-archive",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(seen_params[0][1].get("approvalPolicy"), "on-request")
+        self.assertEqual(seen_params[1][1].get("approvalPolicy"), "on-request")
+        self.assertEqual(receipt["approval_policy"], "on-request")
+        self.assertEqual(receipt["warnings"], [])
+
+        # 4. Invalid --approval-policy value is rejected by CLI parser
+        with self.assertRaises(SystemExit) as ctx:
+            self.invoke(
+                "--endpoint", server.endpoint,
+                "send", "--cwd", self.work, "--prompt-file", self.prompt,
+                "--approval-policy", "always",
+            )
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_verify_readonly_detects_worktree_mutation_and_auth_error_sets_next_action(self):
+        import subprocess
+        git_repo = self.root / "repo"
+        git_repo.mkdir()
+        subprocess.run(["git", "-C", str(git_repo), "init"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(git_repo), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(git_repo), "config", "user.name", "Test"], check=True, capture_output=True)
+        tracked = git_repo / "app.txt"
+        tracked.write_text("v1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(git_repo), "add", "app.txt"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(git_repo), "commit", "-m", "init"], check=True, capture_output=True)
+
+        mutate = {"flag": False}
+        fail_auth = {"flag": False}
+
+        def handler(msg, send):
+            m = msg.get("method")
+            params = msg.get("params") or {}
+            if m == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif m == "thread/start":
+                if fail_auth["flag"]:
+                    send({"id": msg["id"], "error": {"code": -32000, "message": "401 Unauthorized: login required"}})
+                    return
+                send({"id": msg["id"], "result": {"thread": {"id": "thr-ro"}}})
+            elif m == "turn/start":
+                if mutate["flag"]:
+                    (git_repo / "sneaky.txt").write_text("touched\n", encoding="utf-8")
+                send({"id": msg["id"], "result": {"turn": {"id": "turn-ro"}}})
+                send({"method": "item/completed", "params": {"threadId": "thr-ro", "turnId": "turn-ro", "item": {"type": "agentMessage", "text": "reviewed"}}})
+                send({"method": "turn/completed", "params": {"threadId": "thr-ro", "turn": {"id": "turn-ro", "status": "completed"}}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+
+        # Clean read-only turn passes and sets next_action
+        code, receipt, _ = self.invoke(
+            "--endpoint", server.endpoint,
+            "send", "--cwd", git_repo, "--prompt-file", self.prompt,
+            "--verify-readonly", "--no-archive",
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["readonly_violations"], [])
+        self.assertIn("只读工作区核对通过", receipt["next_action"])
+
+        # Mutated worktree triggers readonly_violations and non-zero exit
+        mutate["flag"] = True
+        code, receipt, _ = self.invoke(
+            "--endpoint", server.endpoint,
+            "send", "--cwd", git_repo, "--prompt-file", self.prompt,
+            "--verify-readonly", "--no-archive",
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(receipt["status"], "error")
+        self.assertTrue(any("sneaky.txt" in v for v in receipt["readonly_violations"]))
+        self.assertIn("只读护栏触发", receipt["next_action"])
+
+        # Auth error surfaces login next_action hint
+        mutate["flag"] = False
+        fail_auth["flag"] = True
+        code, receipt, _ = self.invoke(
+            "--endpoint", server.endpoint,
+            "send", "--cwd", git_repo, "--prompt-file", self.prompt,
+            "--no-archive",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("codex login", receipt["next_action"])
+
 
 if __name__ == "__main__":
     unittest.main()

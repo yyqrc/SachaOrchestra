@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.20`。发布身份以 annotated tag `v2.1.20` 及远端核对结果为准。
-- 当前源码版本：`2.1.20`。
+- 当前发布版本：`2.1.21`。发布身份以 annotated tag `v2.1.21` 及远端核对结果为准。
+- 当前源码版本：`2.1.21`。
+- `2.1.21` 为 Codex 共享桌面协同（`codex_app_server.py`）新增 `--approval-policy`（默认 `never` 透传 `thread/start`、`thread/resume` 与 `turn/start` 并记录服务端实际生效值）、`--verify-readonly`（Git `HEAD` 与工作区前后快照校验）与鉴权/收尾 `next_action` 轻提醒；大幅简化 OMP / CBC 只读隔离（删除 428 行 `omp_readonly_guard.mjs` 及 `--trusted-extension` / 仓库外隔离目录强约束与 CBC glob 白名单拼接，将 Git 只读快照与鉴权提示抽至 `acp_common.py` 共用，CBC 在 Git 仓库内自动于系统临时目录放置角色文件不污染工作区）；新增支持隐式自动触发的薄入口技能 `call-agent`（公开技能总数 35，常驻隐式入口为 `using-sacha` 与 `call-agent`）；校准 `external-agents.md` 的 Opus / Gemini / GPT 模型特性与分工，将 `agy/sacha-{explorer,reviewer}/agent.md` 统一改为中文，在 `reviewer/SKILL.md` 补齐同根因合并与复评不争已结案项，并对适配器、核心规则与四份角色技能完成一轮去重精简。该版经 `call-agent` 技能校验、全量 282 项单测及后续 98 项相关单测核实。
 - `2.1.20` 吸收 Lauren Tan（`@poteto`）极限提示词方法论新增 2 个纯手动一句话技能：`invariant`（先别改代码，找出所有隐式不变量和隐藏假设，逐条给出严格证明或直接构造具体反例）与 `100x`（先别改代码，按快 100 倍的极限目标跳出局部微优化，给出算法、数据结构或架构级的数量级提速方案与量化验证方法），同步更新发布 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py`（公开技能总数 34，一句话技能 25）与 `test_release.py` 断言。该版经受影响技能元数据校验（`invariant`/`100x`）及 41 项 `test_skill_validation` / `test_release` 单测核实。
 - `2.1.19` 完善一句话技能 `ggo` 的实测验证与缺前提停问约束：在 `skills/ggo/SKILL.md` 明确委派本机 Codex（GPT）时须跑通必要单测及沿真实入口可执行的实测验证（能直接实跑的不以单测代替），主会话复审同步核对实测证据并在代码或测试不达标时打回返修，若实测受限于权限或环境前提待用户配合则停下询问、不把未实测项当达标直接结案；同步更新 `skills/ggo/agents/openai.yaml`、发布 `README.md` 与 `PLUGIN_DESIGN.md`。该版经 `ggo` 技能元数据校验与隔离快照发布一致性检查核实。
 - `2.1.18` 修复 Antigravity 侧 Codex 桌面共享 `app-server` 协同（`codex_app_server.py`）只读探测误扫归档队列的问题：将 `_flush_pending_archives()` 的触发收敛到写操作白名单（`send` / `interrupt` / `archive` / `unarchive`），确保 `probe`、`list`、`status` 保持纯只读且不触发 `thread/archive` 或改写队列文件；同步更新 `runtime-adapter.md` 表述并补齐假服务单测。该版经 18 项 `tests.test_codex_app_server` 单测与发布一致性检查核实。
@@ -30,7 +31,7 @@
 
 ## 关键基线
 
-- 发布包保留 34 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
+- 发布包保留 35 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
 - 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 
@@ -39,7 +40,7 @@
 - 支持 Codex 和 Antigravity。Claude Code、DeepSeek Harness（DSH）、Cursor 与 Pi 的旧适配或市场入口已移除。Codex 原生子代理要求当前 v2 能力，旧接口和型号自动回退已移除。
 - `2.1.0` 起不再内置 1.x `workflow-rule.md`（Schema v3/v4）迁移参数（`--migrate-legacy`）与文档生成器旧 `sections` / `ai_handoff` 输入格式；既有 `.sacha/project.json` 缺失但受管 `AGENTS.md` 仍引用它的保护，以及 `--replace-legacy-project-rules` 保持不变。
 - Codex 实施代理使用 `sacha-executor.toml`（`sacha_executor`）。获授权的 setup 仅清理归属和旧身份均匹配的 `sacha-executer.toml`，归属有冲突的文件及既有 DeepSeek 安装文件保留。
-- OMP（Oh My Pi）作为双宿主跨模型评审在 L2 双模型评审或用户明确指定时的外部代理，经 `omp_acp.py` 与 `omp_readonly_guard.mjs` 执行只读 ACP 调用（日常主力在 Gemini 与 GPT 之间优先互配，不自动降级到 OMP）；默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `~/.sacha/omp.json` 覆盖。CBC 入口（`cbc_acp.py`）暂时保留供用户显式指定使用，其新会话仍需显式或本机配置提供模型，续接默认沿用回执中的型号，自定义入口由发布目录外的本机配置（`~/.sacha/cbc.json`）提供。
+- OMP（Oh My Pi）作为双宿主跨模型评审在 L2 双模型评审或用户明确指定时的外部代理，经 `omp_acp.py` 以 `read,grep,glob` 只读工具集配合 Git 前后快照校验执行 ACP 调用（日常主力在 Gemini 与 GPT 之间优先互配，不自动降级到 OMP）；默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `~/.sacha/omp.json` 覆盖。CBC 入口（`cbc_acp.py`）保留供用户显式指定使用，直接支持项目目录作 `--cwd`（仓库内自动借系统临时目录放置角色文件）并配合 Git 前后快照校验，新会话仍需显式或本机配置提供模型，自定义入口由发布目录外的本机配置（`~/.sacha/cbc.json`）提供。
 - 发版与项目接入各自授权。旧项目文件及部署 Profile 由后续获授权的 setup 单独处理。历史 Spec 保留原状态，新 Spec 统一使用「待批准」「已批准」「已完成」。
 
 ## 后续方向

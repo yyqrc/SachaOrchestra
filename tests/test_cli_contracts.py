@@ -206,18 +206,15 @@ class IsolatedWrapperContracts(unittest.TestCase):
         self.assertEqual([str(self.root), str(self.home)],
                          [call["argv"][index + 1] for index, flag in enumerate(call["argv"]) if flag == "--add-dir"])
 
-    def test_omp_resolves_path_shim_passes_guard_and_saves_receipt(self):
+    def test_omp_resolves_path_shim_passes_readonly_tools_and_saves_receipt(self):
         process, report = self.invoke(OMP, "--cwd", self.work, "--read-dir", self.root,
                                       "--agent", "sacha-reviewer", "--prompt-file", self.prompt,
                                       "--result-file", self.receipt, mode="omp")
         call = self.assert_saved(process, report, "terminal")
-        self.assertEqual([], call["keys"])
         self.assertIn("--mode=acp", call["argv"])
         self.assertIn("--no-extensions", call["argv"])
         self.assertEqual("read,grep,glob", call["argv"][call["argv"].index("--tools") + 1])
-        self.assertEqual("omp_readonly_guard.mjs",
-                         Path(call["argv"][call["argv"].index("--trusted-extension") + 1]).name)
-        self.assertEqual([str(self.work), str(self.root)], json.loads(call["allowed_roots"]))
+        self.assertNotIn("--trusted-extension", call["argv"])
         self.assertEqual([str(self.root)],
                          [call["argv"][index + 1] for index, flag in enumerate(call["argv"]) if flag == "--add-dir"])
         self.assertEqual("fixture-model", report["session"]["confirmed_model"])
@@ -353,4 +350,4 @@ class InstalledHelpContracts(unittest.TestCase):
 
     def test_codebuddy_help(self):
         self.check_help("codebuddy", ["--help"],
-                        ["--acp", "--model", "--add-dir", "--permission-mode", "--tools", "--allowedTools"])
+                        ["--acp", "--model", "--add-dir", "--permission-mode", "--tools"])

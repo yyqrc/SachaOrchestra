@@ -162,9 +162,9 @@ Codex 从发布 root 内的 `.codex-plugin/plugin.json` 加载插件，并读取
 
 #### 3.2.1 选路
 
-按[选路共用原则](../external-agents.md#选路共用原则)核对授权、模型特性互补、OMP/CBC 启用限制与覆盖要求。执行、测试和实证验收按[第 3 节](#3-子代理类型模型与推理强度)由 GPT 处理；规划由主任务推进，重要方案质询、前端界面设计方向与品味把关、方案评审和 L1 独立结果评审优先调获准的 Gemini，帮助 GPT 精简设计、驳回无依据过度防御、把关前端品味并逐条核对需求完整度。
+按[选路共用原则](../external-agents.md#选路共用原则)核对授权、模型特长互补、OMP/CBC 启用限制与覆盖要求。执行、测试与实证验收按[第 3 节](#3-子代理类型模型与推理强度)由 GPT 处理；重要方案质询、前端方向把关、方案评审和 L1 结果评审优先调获准的 Gemini。
 
-日常自动选外部服务只选获准的 Gemini，外部探索和简化调查派 `sacha-explorer`。L2 双模型评审默认安排独立的 Gemini Reviewer 和独立的 GPT Reviewer 互补复审，仅在用户本次 L2 批准中明确选定 OMP（或用户显式指定 OMP）时才启用 OMP；外部一路侧重设计精简、反过度防御、前端品味与需求完整，GPT 一路侧重边界/并发/失败路径与测试实证且不提无依据防御。
+日常自动选外部服务只选获准的 Gemini，外部探索派 `sacha-explorer`。L2 双模型评审默认由独立的 Gemini 与 GPT 互补复审，仅在用户本次 L2 批准中明确选定或显式指定 OMP 时才启用 OMP（分工见[模型特性与优先级](../external-agents.md#模型特性与优先级)）。
 
 只需要一路结果且 Gemini 不可用或未获授权时，走 Codex 原生路径（遵循[选路共用原则](../external-agents.md#选路共用原则)不自动改派 OMP）；必需的外部覆盖或 L2 缺口按[失败和恢复](../external-agents.md#2-失败和恢复)与[第 3.1 节](#31-错误与恢复)暂停并说明恢复条件。OMP 和 CBC 调用见[OMP 配置说明](../external-agents.md#3-ompoh-my-pi-acp)和[CBC 配置说明](../external-agents.md#4-cbccodebuddy-code-acp显式指定保留)。
 

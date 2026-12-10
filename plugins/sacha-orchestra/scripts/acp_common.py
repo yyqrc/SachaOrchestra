@@ -21,6 +21,80 @@ REQUEST_TIMEOUT = 30
 CANCEL_GRACE = 5
 STDERR_LIMIT = 4096
 HEARTBEAT_INTERVAL = 60
+AUTH_ERROR_RE = re.compile(
+    r"(not logged in|login required|unauthorized|authentication failed|invalid api key|token expired|re-?authenticate|401\b)",
+    re.IGNORECASE,
+)
+
+
+def snapshot_git_worktree(directory: Path) -> tuple[str | None, dict[str, tuple[int, int] | None]] | None:
+    """Capture HEAD and dirty/untracked file metadata for a Git worktree; return None if not a Git repo."""
+    try:
+        head_proc = subprocess.run(
+            ["git", "-C", str(directory), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10.0,
+        )
+        if head_proc.returncode != 0:
+            return None
+        status_proc = subprocess.run(
+            ["git", "-C", str(directory), "status", "--porcelain=v1", "-uall", "-z"],
+            capture_output=True,
+            timeout=15.0,
+        )
+        if status_proc.returncode != 0:
+            return None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+    head = head_proc.stdout.strip() or None
+    entries: dict[str, tuple[int, int] | None] = {}
+    tokens = status_proc.stdout.split(b"\0")
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        i += 1
+        if len(token) < 4:
+            continue
+        status_code = token[:2].decode("utf-8", errors="replace")
+        rel_path = token[3:].decode("utf-8", errors="replace")
+        if status_code[0] in ("R", "C") and i < len(tokens):
+            i += 1
+        full_path = directory / rel_path
+        try:
+            st = full_path.lstat()
+            entries[rel_path] = (st.st_size, st.st_mtime_ns)
+        except OSError:
+            entries[rel_path] = None
+    return head, entries
+
+
+def diff_worktree_snapshots(
+    before: tuple[str | None, dict[str, tuple[int, int] | None]],
+    after: tuple[str | None, dict[str, tuple[int, int] | None]],
+) -> list[str]:
+    violations: list[str] = []
+    head_before, files_before = before
+    head_after, files_after = after
+    if head_before != head_after:
+        violations.append(f"Git HEAD changed during read-only turn: {head_before} -> {head_after}")
+    changed_paths = sorted(
+        p for p in (set(files_before) | set(files_after)) if files_before.get(p) != files_after.get(p)
+    )
+    if changed_paths:
+        preview = ", ".join(changed_paths[:20])
+        suffix = f" (+{len(changed_paths) - 20} more)" if len(changed_paths) > 20 else ""
+        violations.append(f"Worktree files changed during read-only turn: {preview}{suffix}")
+    return violations
+
+
+def auth_hint_for_error(message: str, login_hint: str) -> str | None:
+    if AUTH_ERROR_RE.search(message or ""):
+        return f"登录态疑似失效：{login_hint}，不要原地连续重试。"
+    return None
 
 
 def find_program(*names):
@@ -375,8 +449,16 @@ def load_resume_session(path: Path | None, identity: dict, *, accept_termination
     return session
 
 
-def open_session(client: AcpClient, identity: dict, capabilities: dict, *, previous_session=None, new_meta=None):
-    params = {"cwd": identity["cwd"], "mcpServers": []}
+def open_session(
+    client: AcpClient,
+    identity: dict,
+    capabilities: dict,
+    *,
+    previous_session=None,
+    new_meta=None,
+    session_cwd: str | None = None,
+):
+    params = {"cwd": session_cwd or identity["cwd"], "mcpServers": []}
     method = "session/new"
     if previous_session is not None:
         client.session_id = previous_session["sessionId"]

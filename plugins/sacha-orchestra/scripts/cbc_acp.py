@@ -1,20 +1,22 @@
 """Dispatch a read-only Sacha role through the local CodeBuddy Code CLI."""
 
 import argparse
+import contextlib
 import json
 import math
 import os
-import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # Isolated Python omits the script directory from sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from acp_common import (
-        ROLES, AcpClient, AcpError, RemoteError, available_values, check_result_file, configure,
-        emit_result, find_program, load_resume_session, npm_shim_entry, open_session, resolve_read_dirs,
+        ROLES, AcpClient, AcpError, RemoteError, auth_hint_for_error, available_values, check_result_file,
+        configure, diff_worktree_snapshots, emit_result, find_program, load_resume_session, npm_shim_entry,
+        open_session, resolve_read_dirs, snapshot_git_worktree,
     )
 finally:
     del sys.path[0]
@@ -109,52 +111,24 @@ def launcher(entry=None):
     return [node, str(path)]
 
 
-def prepare_role(cwd: Path, role: str):
-    if not cwd.is_dir() or any((parent / ".git").exists() for parent in (cwd, *cwd.parents)):
-        raise AcpError("Use a staging directory outside the repository containing only approved material")
+def _inside_git_repo(directory: Path) -> bool:
+    return any((parent / ".git").exists() for parent in (directory, *directory.parents))
+
+
+def prepare_role(role_root: Path, role: str):
     frontmatter, _, body = (TEMPLATES / role / "agent.md").read_text(encoding="utf-8").partition("\n---\n")
     description = next(line for line in frontmatter.splitlines() if line.startswith("description: "))
     content = f"---\nname: {role}\n{description}\nmainAgent: true\ntools: [{TOOLS}]\n---\n{body}"
-    config = cwd / ".codebuddy"
-    agents = config / "agents"
-    for directory, expected in ((config, "agents"), (agents, f"{role}.md")):
-        directory.mkdir(exist_ok=True)
-        if directory.resolve() != directory or any(path.name != expected for path in directory.iterdir()):
-            raise AcpError(f"Unexpected CodeBuddy configuration in staging directory: {directory}")
+    agents = role_root / ".codebuddy" / "agents"
+    agents.mkdir(parents=True, exist_ok=True)
     target = agents / f"{role}.md"
-    if target.resolve() != target:
-        raise AcpError("CodeBuddy role file must not redirect")
-    try:
-        with target.open("x", encoding="utf-8", newline="\n") as stream:
-            stream.write(content)
-    except FileExistsError:
-        if target.read_text(encoding="utf-8") != content:
-            raise AcpError("Staging directory contains a different CodeBuddy role definition") from None
-
-
-_CBC_RULE_METACHARS = re.compile(r"[*?\[\]{}()!+,]")
-
-
-def allowed_read_tool_rules(read_dirs: list[str]) -> list[str]:
-    """Scope dontAsk Read rules to staging cwd and each literal approved --read-dir.
-
-    Include both the directory root and its descendants so Grep/Glob targeting an
-    approved --read-dir root itself matches alongside descendant file reads.
-    """
-    rules = ["Read(.)", "Read(./**)"]
-    for directory in read_dirs:
-        root = Path(directory).as_posix().rstrip("/")
-        if _CBC_RULE_METACHARS.search(root):
-            raise AcpError(
-                f"CBC --read-dir contains glob or rule metacharacters that cannot be safely scoped: {directory}"
-            )
-        rules.append(f"Read({root})")
-        rules.append(f"Read({root}/**)")
-    return rules
+    target.write_text(content, encoding="utf-8", newline="\n")
 
 
 def run(args, report):
     cwd = args.cwd.resolve(strict=True)
+    if not cwd.is_dir():
+        raise AcpError(f"Working directory is not a directory: {cwd}")
     read_dirs = resolve_read_dirs(args.read_dir)
     prompt = args.prompt_file.read_text(encoding="utf-8-sig") if args.prompt_file else None
     if prompt is not None and not prompt.strip():
@@ -165,64 +139,90 @@ def run(args, report):
     model = select_model(args.model, previous, saved)
     thinking, strict_thinking = select_thinking(getattr(args, "thinking", None), previous, saved)
     argv = launcher(os.environ.get("SACHA_CBC_ENTRY") or saved.get("entry"))
-    prepare_role(cwd, args.agent)
-    env = dict(os.environ, DISABLE_AUTOUPDATER="1", CODEBUDDY_DISABLE_PARENT_MEMORY="1",
-               CODEBUDDY_DISABLE_AUTO_MEMORY="1", CODEBUDDY_CODE_DISABLE_AUTO_MEMORY="1")
-    for key in ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN", "GEMINI_API_KEY", "SACHA_CBC_MODEL",
-                "SACHA_CBC_THINKING", "SACHA_CBC_ENTRY", "SACHA_CBC_CONFIG"):
-        env.pop(key, None)
-    report["invocation"] = {
-        **identity, "launcher": argv, "model": model, "thinking": thinking, "read_dirs": read_dirs,
-    }
-    if read_dirs:
-        argv = [*argv, "--add-dir", *read_dirs]
-    allowed_rules = allowed_read_tool_rules(read_dirs)
-    client = AcpClient([*argv, "--acp", "--setting-sources", "project", "--strict-mcp-config",
-                        "--permission-mode", "dontAsk", "--tools", TOOLS, "--allowedTools", *allowed_rules,
-                        "--agent", args.agent, "--model", model], cwd, env, report)
-    try:
-        hello = client.request("initialize", protocolVersion=1,
-                               clientCapabilities={"_meta": {"codebuddy.ai": {"mainAgentSupport": True}}})
-        capabilities = hello.get("agentCapabilities") or {}
-        report["initialize"] = hello
-        if hello.get("protocolVersion") != 1 or capabilities.get("mainAgentSupport") is not True:
-            raise AcpError("CodeBuddy did not negotiate ACP v1 with main Agent support")
-        catalog = client.request("_codebuddy.ai/getAgents")
-        if not any(item.get("name") == args.agent for item in catalog.get("agents", [])):
-            raise AcpError(f"CodeBuddy did not discover the staged role: {args.agent}")
-        opened = open_session(client, identity, capabilities, previous_session=previous,
-                              new_meta={"codebuddy.ai/agent": args.agent})
-        report["session"]["confirmed_agent"] = opened.get("currentAgentName")
-        if report["session"]["confirmed_agent"] != args.agent:
-            raise AcpError(f"CodeBuddy did not confirm the selected role: {args.agent}")
-        selections = [f"model={model}"]
-        thought_option = find_thought_option(client.report.get("config_options") or [])
-        if thinking is not None:
-            if strict_thinking:
-                thought_id = thought_option.get("id") if thought_option else "thought_level"
-                selections.append(f"{thought_id}={thinking}")
-            elif thought_option is not None and thinking in available_values(thought_option):
-                selections.append(f"{thought_option['id']}={thinking}")
-        configure(client, selections)
-        report["session"]["confirmed_model"] = model
-        thought_option = find_thought_option(client.report.get("config_options") or [])
-        report["session"]["confirmed_thinking"] = (
-            thought_option.get("currentValue") if thought_option is not None else None
-        )
-        if prompt is None:
-            report["status"] = "session_ready"
+
+    watched_dirs = [cwd, *(Path(d) for d in read_dirs if Path(d) != cwd)]
+    snapshots_before = {d: snap for d in watched_dirs if (snap := snapshot_git_worktree(d)) is not None}
+
+    with contextlib.ExitStack() as stack:
+        if _inside_git_repo(cwd):
+            # Keep .codebuddy/agents/<role>.md out of the user's Git worktree.
+            role_root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="sacha-cbc-role-"))).resolve()
+            effective_read_dirs = [str(cwd), *(d for d in read_dirs if d != str(cwd))]
         else:
-            client.prompt(prompt, args.timeout)
-    finally:
-        # CodeBuddy may stay alive after stdin closes, even after end_turn.
-        client.close(accept_termination=True)
+            role_root = cwd
+            effective_read_dirs = read_dirs
+        prepare_role(role_root, args.agent)
+        env = dict(os.environ, DISABLE_AUTOUPDATER="1", CODEBUDDY_DISABLE_PARENT_MEMORY="1",
+                   CODEBUDDY_DISABLE_AUTO_MEMORY="1", CODEBUDDY_CODE_DISABLE_AUTO_MEMORY="1")
+        for key in ("CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN", "GEMINI_API_KEY", "SACHA_CBC_MODEL",
+                    "SACHA_CBC_THINKING", "SACHA_CBC_ENTRY", "SACHA_CBC_CONFIG"):
+            env.pop(key, None)
+        report["invocation"] = {
+            **identity, "launcher": argv, "model": model, "thinking": thinking, "read_dirs": read_dirs,
+        }
+        if effective_read_dirs:
+            argv = [*argv, "--add-dir", *effective_read_dirs]
+        client = AcpClient([*argv, "--acp", "--setting-sources", "project", "--strict-mcp-config",
+                            "--permission-mode", "dontAsk", "--tools", TOOLS,
+                            "--agent", args.agent, "--model", model], role_root, env, report)
+        try:
+            hello = client.request("initialize", protocolVersion=1,
+                                   clientCapabilities={"_meta": {"codebuddy.ai": {"mainAgentSupport": True}}})
+            capabilities = hello.get("agentCapabilities") or {}
+            report["initialize"] = hello
+            if hello.get("protocolVersion") != 1 or capabilities.get("mainAgentSupport") is not True:
+                raise AcpError("CodeBuddy did not negotiate ACP v1 with main Agent support")
+            catalog = client.request("_codebuddy.ai/getAgents")
+            if not any(item.get("name") == args.agent for item in catalog.get("agents", [])):
+                raise AcpError(f"CodeBuddy did not discover the staged role: {args.agent}")
+            opened = open_session(client, identity, capabilities, previous_session=previous,
+                                  new_meta={"codebuddy.ai/agent": args.agent}, session_cwd=str(role_root))
+            report["session"]["confirmed_agent"] = opened.get("currentAgentName")
+            if report["session"]["confirmed_agent"] != args.agent:
+                raise AcpError(f"CodeBuddy did not confirm the selected role: {args.agent}")
+            selections = [f"model={model}"]
+            thought_option = find_thought_option(client.report.get("config_options") or [])
+            if thinking is not None:
+                if strict_thinking:
+                    thought_id = thought_option.get("id") if thought_option else "thought_level"
+                    selections.append(f"{thought_id}={thinking}")
+                elif thought_option is not None and thinking in available_values(thought_option):
+                    selections.append(f"{thought_option['id']}={thinking}")
+            configure(client, selections)
+            report["session"]["confirmed_model"] = model
+            thought_option = find_thought_option(client.report.get("config_options") or [])
+            report["session"]["confirmed_thinking"] = (
+                thought_option.get("currentValue") if thought_option is not None else None
+            )
+            if prompt is None:
+                report["status"] = "session_ready"
+            else:
+                client.prompt(prompt, args.timeout)
+        finally:
+            # CodeBuddy may stay alive after stdin closes, even after end_turn.
+            client.close(accept_termination=True)
+
+    if prompt is not None and snapshots_before:
+        violations: list[str] = []
+        for directory, before in snapshots_before.items():
+            after = snapshot_git_worktree(directory)
+            if after is not None:
+                violations.extend(diff_worktree_snapshots(before, after))
+        if violations:
+            report["readonly_violations"] = violations
+            report.update(status="error", error="Read-only verification failed: target worktree changed during turn")
+            report["next_action"] = "只读护栏触发：请先核对工作区意外改动再决定是否采纳本次回复。"
+            return
+
+    if report["status"] == "completed":
+        report["next_action"] = "请逐条回代码核实对方意见后再采纳。"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cwd", type=Path, required=True, help="Staging directory with approved material")
+    parser.add_argument("--cwd", type=Path, required=True, help="Target working directory")
     parser.add_argument("--read-dir", type=Path, action="append", default=[],
-                        help="Approved source directory for read-only tools; repeat for multiple directories")
+                        help="Additional source directory for read-only tools; repeat for multiple directories")
     parser.add_argument("--agent", choices=ROLES, required=True)
     parser.add_argument("--prompt-file", type=Path)
     parser.add_argument("--resume-result", type=Path)
@@ -235,7 +235,7 @@ def main() -> int:
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
 
-    report = {"status": "error", "turn_state": "not_sent", "requests": [], "tool_updates": []}
+    report = {"status": "error", "turn_state": "not_sent", "requests": [], "tool_updates": [], "readonly_violations": [], "next_action": None}
     try:
         check_result_file(args.result_file)
     except OSError as exc:
@@ -249,6 +249,10 @@ def main() -> int:
             report["error_code"] = exc.code
     except KeyboardInterrupt:
         report.update(status="incomplete", error="Interrupted")
+    if not report.get("next_action"):
+        err_blob = "\n".join(str(x) for x in (report.get("error"), report.get("stderr")) if x)
+        if hint := auth_hint_for_error(err_blob, "请用户先执行 `codebuddy login` 重新登录"):
+            report["next_action"] = hint
     exit_code = 0 if report["status"] in {"session_ready", "completed"} else 2
     return emit_result(report, args.result_file, exit_code)
 

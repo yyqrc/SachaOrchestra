@@ -1,0 +1,7 @@
+interface:
+  display_name: "Sacha Orchestra Call Agent（快捷外部协同）"
+  short_description: "单次调用本机 GPT/Codex、OMP、CBC 或 Gemini 帮忙看方案、审改动、出思路或派活"
+  default_prompt: "使用 $sacha-orchestra:call-agent 调用指定的外部 Agent 协助处理当前问题，并在收回后核实结论。"
+
+policy:
+  allow_implicit_invocation: true

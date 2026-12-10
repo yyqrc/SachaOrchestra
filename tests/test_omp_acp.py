@@ -14,7 +14,6 @@ from unittest.mock import Mock, patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "plugins/sacha-orchestra/scripts/omp_acp.py"
-GUARD = SCRIPT.with_name("omp_readonly_guard.mjs")
 SPEC = importlib.util.spec_from_file_location("sacha_omp_acp", SCRIPT)
 assert SPEC and SPEC.loader
 omp = importlib.util.module_from_spec(SPEC)
@@ -37,20 +36,12 @@ def fake_omp_acp():
     assert "--no-title" in sys.argv
     assert "--approval-mode=yolo" in sys.argv
     assert sys.argv[sys.argv.index("--tools") + 1] == "read,grep,glob"
-    assert Path(sys.argv[sys.argv.index("--trusted-extension") + 1]).name == "omp_readonly_guard.mjs"
+    assert "--trusted-extension" not in sys.argv
     assert "--append-system-prompt" in sys.argv
     system_prompt = sys.argv[sys.argv.index("--append-system-prompt") + 1]
     assert "Active Sacha role:" in system_prompt
-    assert "for read/grep pass one existing literal path" in system_prompt
-    assert "only in glob's pattern" in system_prompt
-    assert "space-free paths" in system_prompt
-    for leaked in ("SACHA_OMP_MODEL", "SACHA_OMP_THINKING", "SACHA_OMP_ENTRY", "SACHA_OMP_CONFIG",
-                   "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
+    for leaked in ("SACHA_OMP_MODEL", "SACHA_OMP_THINKING", "SACHA_OMP_ENTRY", "SACHA_OMP_CONFIG"):
         assert leaked not in os.environ
-
-    allowed_roots = json.loads(os.environ["SACHA_OMP_ALLOWED_ROOTS"])
-    add_dirs = [sys.argv[i + 1] for i, flag in enumerate(sys.argv) if flag == "--add-dir"]
-    assert allowed_roots[1:] == add_dirs
 
     selected_model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else DEFAULT_MODEL
     selected_thinking = sys.argv[sys.argv.index("--thinking") + 1] if "--thinking" in sys.argv else DEFAULT_THINKING
@@ -284,18 +275,35 @@ class OmpDispatchTests(unittest.TestCase):
                     self.assertNotIn(file_entry, receipt)
                     self.assertNotIn(env_entry, receipt)
 
-    def test_staging_cwd_inside_git_repo_is_rejected_before_launch(self):
+    def test_git_repo_cwd_is_accepted_and_readonly_snapshot_catches_mutation(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            (root / ".git").mkdir()
-            nested = root / "sub"
-            nested.mkdir()
-            code, result, launch = self.invoke(nested)
-            self.assertEqual((2, "error", "not_sent"), (code, result["status"], result["turn_state"]))
-            self.assertIn("outside the repository", result["error"])
-            launch.assert_not_called()
+            repo = Path(temp).resolve() / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, capture_output=True)
+            (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "app.txt"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True)
 
-    def test_incomplete_resume_receipts_and_narrowed_read_dirs_fail_closed(self):
+            code, result, _ = self.invoke(repo)
+            self.assertEqual((0, "session_ready"), (code, result["status"]), result)
+            self.assertEqual([], result["readonly_violations"])
+
+            prompt = repo / "prompt.txt"
+            prompt.write_text("review", encoding="utf-8")
+            # Simulate a read-only turn mutating the repo during client.prompt()
+            orig_prompt = omp.AcpClient.prompt
+            def mutating_prompt(client_self, text, timeout):
+                orig_prompt(client_self, text, timeout)
+                (repo / "sneaky.txt").write_text("changed\n", encoding="utf-8")
+            with patch.object(omp.AcpClient, "prompt", mutating_prompt):
+                code2, result2, _ = self.invoke(repo, "--prompt-file", str(prompt))
+            self.assertEqual((2, "error"), (code2, result2["status"]), result2)
+            self.assertTrue(any("sneaky.txt" in v for v in result2["readonly_violations"]))
+            self.assertIn("只读护栏触发", result2["next_action"])
+
+    def test_incomplete_resume_receipts_fail_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
             cwd = root / "stage"
@@ -313,10 +321,6 @@ class OmpDispatchTests(unittest.TestCase):
                  ["--read-dir", str(dir_a), "--read-dir", str(dir_b)], "confirmed OMP model"),
                 ("missing-thinking", {k: v for k, v in base_session.items() if k != "confirmed_thinking"},
                  ["--read-dir", str(dir_a), "--read-dir", str(dir_b)], "confirmed OMP thinking"),
-                ("missing-read-dirs", {k: v for k, v in base_session.items() if k != "read_dirs"},
-                 ["--read-dir", str(dir_a)], "approved read_dirs"),
-                ("narrowed-read-dirs", base_session,
-                 ["--read-dir", str(dir_a)], "narrowing approved --read-dir"),
             ]
             for name, session_data, extra, expected_error in cases:
                 with self.subTest(case=name):
@@ -620,269 +624,6 @@ class OmpDispatchTests(unittest.TestCase):
             with patch.object(omp, "run", side_effect=capture_run):
                 code, result, _ = self.invoke(cwd)
             self.assertEqual((0, "session_ready", 600), (code, result["status"], captured["timeout"]))
-
-
-class OmpReadOnlyGuardTests(unittest.TestCase):
-    def run_guard_cases(self, allowed_roots, cwd, cases):
-        node = omp.find_program("node.exe", "node") if os.name == "nt" else omp.find_program("node")
-        if not node:
-            self.skipTest("Node.js is required to unit-test omp_readonly_guard.mjs directly")
-        driver = r"""
-import { pathToFileURL } from "node:url";
-const guardUrl = pathToFileURL(process.argv[1]).href;
-const { cwd, cases } = JSON.parse(process.argv[2]);
-const { default: guard } = await import(guardUrl);
-let handler;
-guard({ on(name, fn) { if (name === "tool_call") handler = fn; } });
-const results = [];
-for (const item of cases) {
-  const res = await handler({ toolName: item.tool, input: item.input }, { cwd });
-  results.push(res || { block: false });
-}
-console.log(JSON.stringify(results));
-"""
-        env = dict(os.environ)
-        if allowed_roots is None:
-            env.pop("SACHA_OMP_ALLOWED_ROOTS", None)
-        else:
-            env["SACHA_OMP_ALLOWED_ROOTS"] = json.dumps(allowed_roots)
-        proc = subprocess.run(
-            [node, "--input-type=module", "-e", driver, str(GUARD), json.dumps({"cwd": str(cwd), "cases": cases})],
-            cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=20,
-        )
-        self.assertEqual(0, proc.returncode, proc.stderr)
-        return json.loads(proc.stdout)
-
-    def test_guard_allows_existing_approved_reads_and_blocks_escapes_ambiguous_paths_and_mutations(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            stage = root / "stage"
-            approved = root / "approved"
-            outside = root / "outside"
-            for d in (stage, approved, outside):
-                d.mkdir()
-            stage_note = stage / "notes.txt"
-            ok_file = approved / "ok.txt"
-            sec_file = outside / "secret.txt"
-            spaced_dir = approved / "sub dir"
-            spaced_dir.mkdir()
-            (spaced_dir / "item.txt").write_text("item", encoding="utf-8")
-            bracket_dir = approved / "app" / "[id]"
-            bracket_dir.mkdir(parents=True)
-            bracket_file = bracket_dir / "page.tsx"
-            bracket_file.write_text("export default function Page() { return null; }", encoding="utf-8")
-            outside_bracket_dir = outside / "[id]"
-            outside_bracket_dir.mkdir()
-            outside_bracket_file = outside_bracket_dir / "secret.txt"
-            outside_bracket_file.write_text("secret", encoding="utf-8")
-            empty_bracket_dir = stage / "[]"
-            empty_bracket_dir.mkdir()
-            (empty_bracket_dir / "inside.txt").write_text("inside", encoding="utf-8")
-            stage_note.write_text("note", encoding="utf-8")
-            ok_file.write_text("ok", encoding="utf-8")
-            sec_file.write_text("secret", encoding="utf-8")
-
-            cases = [
-                ("ok-read", "read", {"path": str(ok_file)}, False),
-                ("ok-read-line-range", "read", {"path": f"{ok_file}:1-10"}, False),
-                ("ok-read-single-line", "read", {"path": f"{ok_file}:1"}, False),
-                ("ok-read-open-ended-line-range", "read", {"path": f"{ok_file}:1-"}, False),
-                ("ok-read-relative-line-range", "read", {"path": "notes.txt:1-5"}, False),
-                ("block-read-outside-line-range", "read", {"path": f"{sec_file}:1-10"}, True),
-                ("block-read-double-colon-range", "read", {"path": f"{ok_file}:1-10:2"}, True),
-                ("block-grep-line-range", "grep", {"pattern": "ok", "path": f"{ok_file}:1-10"}, True),
-                ("ok-read-bracket-route", "read", {"path": str(bracket_file)}, False),
-                ("ok-grep-bracket-dir", "grep", {"pattern": "Page", "path": str(bracket_dir)}, False),
-                ("block-grep-bare-empty-brackets", "grep", {"pattern": "inside", "path": "[]"}, True),
-                ("block-read-bare-empty-brackets", "read", {"path": "[]"}, True),
-                ("block-read-nonexistent-bracket-glob", "read", {"path": str(approved / "app" / "[0-9]" / "page.tsx")}, True),
-                ("block-read-outside-bracket-route", "read", {"path": str(outside_bracket_file)}, True),
-                ("ok-relative-stage-existing", "read", {"path": "notes.txt"}, False),
-                ("ok-grep-regex-dotdot", "grep", {"pattern": "a..b", "path": str(approved)}, False),
-                ("ok-grep-glob-filter", "grep", {"pattern": "ok", "path": str(approved), "glob": "**/*.{txt,md}"}, False),
-                ("ok-glob-pattern", "glob", {"pattern": "**/*.{txt,md}", "path": str(approved)}, False),
-                ("ok-glob-spaced-dir-literal", "glob", {"path": str(spaced_dir)}, False),
-                ("ok-glob-omp-schema-path-wildcard", "glob", {"path": str(approved / "**" / "*.txt")}, False),
-                ("ok-glob-omp-schema-rel-prefix", "glob", {"pattern": "*.txt", "path": str(approved)}, False),
-                ("block-glob-spaced-dir-plus-wildcard-pattern", "glob", {"path": str(spaced_dir), "pattern": "*.txt"}, True),
-                ("block-glob-space-split-multi-target", "glob", {"path": f"{approved}/*.txt {outside}/*.txt"}, True),
-                ("block-glob-pattern-space-split", "glob", {"pattern": f"*.txt {outside}/*.txt", "path": str(approved)}, True),
-                ("block-glob-spaced-wildcard-path", "glob", {"path": str(spaced_dir / "*.txt")}, True),
-                ("block-nonexistent-no-parent-fallback", "read", {"path": str(approved / "missing.txt")}, True),
-                ("block-multi-target-comma", "read", {"path": f"{ok_file},{sec_file}"}, True),
-                ("block-multi-target-brace", "read", {"path": f"{approved}/{{ok,../outside/secret}}.txt"}, True),
-                ("block-multi-target-semicolon", "read", {"path": f"{ok_file};{sec_file}"}, True),
-                ("block-wildcard-in-read-path", "read", {"path": str(approved / "*.txt")}, True),
-                ("block-unc-path", "read", {"path": r"\\nonexistent-server\share\secret.txt"}, True),
-                ("block-device-path", "read", {"path": r"\\?\C:\Windows\win.ini"}, True),
-                ("block-outside-read", "read", {"path": str(sec_file)}, True),
-                ("block-traversal-read", "read", {"path": str(approved / ".." / "outside" / "secret.txt")}, True),
-                ("block-https", "read", {"path": "https://example.com"}, True),
-                ("block-file-uri", "read", {"path": ok_file.as_uri()}, True),
-                ("block-internal-uri", "read", {"path": "agent://foo"}, True),
-                ("block-home-tilde", "read", {"path": "~/.ssh/id_rsa"}, True),
-                ("block-at-prefix", "read", {"path": "@outside/secret.txt"}, True),
-                ("block-query-selector", "read", {"path": f"{ok_file}?q=.secret"}, True),
-                ("block-archive-selector", "read", {"path": f"{ok_file}:inner.txt"}, True),
-                ("block-newline-path", "read", {"path": f"{ok_file}\n{sec_file}"}, True),
-                ("block-unicode-nbsp-path", "read", {"path": f"{approved}\u00a0ok.txt"}, True),
-                ("block-unicode-ideographic-space-glob", "glob", {"path": f"{approved}\u3000/*.txt"}, True),
-                ("block-curly-quote-path", "read", {"path": f"{approved}/\u2018ok.txt"}, True),
-                ("block-double-quote-path", "glob", {"path": f'"{approved}"'}, True),
-                ("block-outer-single-quote-path", "glob", {"path": f"'{approved}'"}, True),
-                ("block-leading-space-path", "read", {"path": f" {ok_file}"}, True),
-                ("block-read-no-path", "read", {}, True),
-                ("block-outside-grep", "grep", {"pattern": "secret", "path": str(outside)}, True),
-                ("block-grep-glob-escape", "grep", {"pattern": "x", "path": str(approved), "glob": "../outside/*"}, True),
-                ("block-grep-glob-comma", "grep", {"pattern": "x", "path": str(approved), "glob": "*.txt,../outside/*"}, True),
-                ("block-glob-pattern-escape", "glob", {"pattern": "../outside/*", "path": str(approved)}, True),
-                ("block-glob-pattern-uri", "glob", {"pattern": "https://example.com/*"}, True),
-                ("block-glob-pattern-comma-multi", "glob", {"pattern": f"{approved}/*.txt,{outside}/*.txt"}, True),
-                ("block-glob-path-outside-wildcard", "glob", {"path": str(outside / "*.txt")}, True),
-                ("block-glob-path-missing-prefix", "glob", {"path": str(approved / "nope" / "*.txt")}, True),
-                ("block-glob-brace-escape", "glob", {"pattern": "{*.txt,../outside/*}", "path": str(approved)}, True),
-                ("block-glob-brace-abs", "glob", {"pattern": "{*.txt,C:/secret/*}", "path": str(approved)}, True),
-                ("block-glob-abs-outside-pattern", "glob", {"pattern": str(sec_file)}, True),
-                ("block-bash", "bash", {"command": "echo hi"}, True),
-                ("block-write", "write", {"path": str(ok_file), "content": "x"}, True),
-                ("block-task", "task", {"prompt": "spawn"}, True),
-            ]
-            if os.name == "nt":
-                cases.append(("block-drive-relative", "read", {"path": "C:secret.txt"}, True))
-                cases.append(("block-win-posix-drive-alias-read", "read", {"path": "/c/Windows/win.ini"}, True))
-                cases.append(("block-win-wsl-drive-alias-glob", "glob", {"path": "/mnt/c/Windows/*.ini"}, True))
-                cases.append(("block-win-root-relative-glob", "glob", {"pattern": "\\Windows\\*.ini"}, True))
-
-            # Symlink escape in glob fixed prefix (e.g. stage/escape_link/*.txt -> outside/*.txt).
-            escape_link = stage / "escape_link"
-            created_link = False
-            try:
-                os.symlink(outside, escape_link, target_is_directory=True)
-                created_link = True
-            except OSError:
-                if os.name == "nt":
-                    mk = subprocess.run(["cmd", "/c", "mklink", "/J", str(escape_link), str(outside)],
-                                        capture_output=True, text=True)
-                    created_link = mk.returncode == 0
-            if created_link:
-                cases.append(("block-glob-symlink-prefix-pattern", "glob", {"pattern": "escape_link/*.txt"}, True))
-                cases.append(("block-glob-symlink-prefix-path", "glob", {"path": str(escape_link / "*.txt")}, True))
-                bracket_escape = bracket_dir / "escape_link"
-                bracket_linked = False
-                try:
-                    os.symlink(outside, bracket_escape, target_is_directory=True)
-                    bracket_linked = True
-                except OSError:
-                    if os.name == "nt":
-                        mk_b = subprocess.run(["cmd", "/c", "mklink", "/J", str(bracket_escape), str(outside)],
-                                              capture_output=True, text=True)
-                        bracket_linked = mk_b.returncode == 0
-                if bracket_linked:
-                    cases.append(("block-read-bracket-dir-symlink-escape", "read", {"path": str(bracket_escape / "secret.txt")}, True))
-                    cases.append(("block-read-bracket-dir-symlink-line-range", "read", {"path": f"{bracket_escape / 'secret.txt'}:1-5"}, True))
-                # Regression for symlink path + parent '..' in pattern (lexical-first vs realpath-first divergence).
-                approved_sub = approved / "nested"
-                approved_sibling = approved / "sibling"
-                approved_sub.mkdir()
-                approved_sibling.mkdir()
-                in_scope_link = stage / "in_scope_link"
-                link_ok = False
-                try:
-                    os.symlink(approved_sub, in_scope_link, target_is_directory=True)
-                    link_ok = True
-                except OSError:
-                    if os.name == "nt":
-                        mk2 = subprocess.run(["cmd", "/c", "mklink", "/J", str(in_scope_link), str(approved_sub)],
-                                             capture_output=True, text=True)
-                        link_ok = mk2.returncode == 0
-                if link_ok:
-                    cases.append((
-                        "block-glob-symlink-path-with-parent-pattern",
-                        "glob",
-                        {"path": "in_scope_link", "pattern": "../escape_link/*.txt"},
-                        True,
-                    ))
-                    cases.append((
-                        "block-glob-symlink-path-with-parent-sibling",
-                        "glob",
-                        {"path": "in_scope_link", "pattern": "../sibling/*.txt"},
-                        True,
-                    ))
-                    cases.append((
-                        "block-read-abs-symlink-with-parent-dotdot",
-                        "read",
-                        {"path": f"{in_scope_link}/../notes.txt"},
-                        True,
-                    ))
-
-            # On Windows NTFS, an existing numeric alternate data stream (ok.txt:123) must stay blocked.
-            if os.name == "nt":
-                ads_path = f"{ok_file}:123"
-                with open(ads_path, "w", encoding="utf-8") as ads_stream:
-                    ads_stream.write("hidden stream")
-                self.assertTrue(os.path.exists(ads_path), "NTFS ADS fixture was not created")
-                cases.append(("block-read-existing-numeric-ntfs-ads", "read", {"path": ads_path}, True))
-
-            results = self.run_guard_cases(
-                [str(stage), str(approved)], stage,
-                [{"tool": tool, "input": inp} for _, tool, inp, _ in cases],
-            )
-            for (name, _, _, expected_block), actual in zip(cases, results):
-                with self.subTest(case=name):
-                    self.assertEqual(expected_block, bool(actual.get("block")), actual)
-
-            # Fail closed when SACHA_OMP_ALLOWED_ROOTS is missing.
-            fail_closed = self.run_guard_cases(None, stage, [{"tool": "read", "input": {"path": str(ok_file)}}])
-            self.assertTrue(fail_closed[0].get("block"))
-
-            # Verify exact component-wise case-sensitive containment on Windows paths (independent of path.relative).
-            node = omp.find_program("node.exe", "node") if os.name == "nt" else omp.find_program("node")
-            if node:
-                check_js = r"""
-import { pathToFileURL } from "node:url";
-const { isInsideRoot, checkBasePathSyntax, stripReadLineRange } = await import(pathToFileURL(process.argv[1]).href);
-const out = {
-  same_exact: isInsideRoot("C:\\Vol\\Approved\\ok.txt", "C:\\Vol\\Approved", true),
-  drive_case: isInsideRoot("c:\\Vol\\Approved\\ok.txt", "C:\\Vol\\Approved", true),
-  diff_dir_case: isInsideRoot("C:\\Vol\\approved\\secret.txt", "C:\\Vol\\Approved", true),
-  sibling_prefix: isInsideRoot("C:\\Vol\\ApprovedExtra\\secret.txt", "C:\\Vol\\Approved", true),
-  posix_backslash_blocked: Boolean(checkBasePathSyntax("/approved\\..\\secret", "Path", false)),
-  posix_double_quote_blocked: Boolean(checkBasePathSyntax('"/outside/secret"', "glob target", false)),
-  posix_single_quote_blocked: Boolean(checkBasePathSyntax("'/outside/secret'", "glob target", false)),
-  posix_read_dotdot_blocked: Boolean(checkBasePathSyntax("/approved/link/../secret.txt", "Path", false)),
-  range_stripped_when_absent: stripReadLineRange("/approved/ok.txt:1-10", "/approved", () => false, false) === "/approved/ok.txt",
-  range_kept_when_literal_exists: stripReadLineRange("/approved/ok.txt:1-10", "/approved", () => true, false) === "/approved/ok.txt:1-10",
-  range_rejected_after_literal_exists: Boolean(checkBasePathSyntax(stripReadLineRange("/approved/ok.txt:1-10", "/approved", () => true, false), "Path", false)),
-  range_kept_when_non_nfd_base: stripReadLineRange("/approved/caf\u00e9.txt:1-10", "/approved", () => false, false) === "/approved/caf\u00e9.txt:1-10",
-  range_kept_when_apostrophe_base: stripReadLineRange("/approved/a'b.txt:1-10", "/approved", () => false, false) === "/approved/a'b.txt:1-10",
-  range_kept_when_space_ampm_base: stripReadLineRange("/approved/Screenshot 10.00 AM.png:1-10", "/approved", () => false, false) === "/approved/Screenshot 10.00 AM.png:1-10",
-  range_kept_when_mixed_separators_base: stripReadLineRange("C:\\approved/ok.txt:1-10", "C:\\approved", () => false, true) === "C:\\approved/ok.txt:1-10",
-  range_kept_when_cwd_has_non_nfd: stripReadLineRange("notes.txt:1-10", "/approved/caf\u00e9", () => false, false) === "notes.txt:1-10",
-  range_kept_when_cwd_has_space: stripReadLineRange("notes.txt:1-10", "/approved/my dir", () => false, false) === "notes.txt:1-10",
-};
-console.log(JSON.stringify(out));
-"""
-                proc = subprocess.run([node, "--input-type=module", "-e", check_js, str(GUARD)],
-                                      capture_output=True, text=True, encoding="utf-8", timeout=20)
-                self.assertEqual(0, proc.returncode, proc.stderr)
-                verdict = json.loads(proc.stdout)
-                self.assertTrue(verdict["same_exact"])
-                self.assertTrue(verdict["drive_case"])
-                self.assertFalse(verdict["diff_dir_case"])
-                self.assertFalse(verdict["sibling_prefix"])
-                self.assertTrue(verdict["posix_backslash_blocked"])
-                self.assertTrue(verdict["posix_double_quote_blocked"])
-                self.assertTrue(verdict["posix_single_quote_blocked"])
-                self.assertTrue(verdict["posix_read_dotdot_blocked"])
-                self.assertTrue(verdict["range_stripped_when_absent"])
-                self.assertTrue(verdict["range_kept_when_literal_exists"])
-                self.assertTrue(verdict["range_rejected_after_literal_exists"])
-                self.assertTrue(verdict["range_kept_when_non_nfd_base"])
-                self.assertTrue(verdict["range_kept_when_apostrophe_base"])
-                self.assertTrue(verdict["range_kept_when_space_ampm_base"])
-                self.assertTrue(verdict["range_kept_when_mixed_separators_base"])
-                self.assertTrue(verdict["range_kept_when_cwd_has_non_nfd"])
-                self.assertTrue(verdict["range_kept_when_cwd_has_space"])
 
 
 if __name__ == "__main__":

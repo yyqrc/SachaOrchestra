@@ -20,7 +20,7 @@ MARKETPLACE = ROOT / ".agents" / "plugins" / "marketplace.json"
 EVOLUTION = ROOT / "EVOLUTION.md"
 SKILLS = PLUGIN / "skills"
 PUBLIC_SKILLS = (
-    "100x", "crazy", "cure", "day1", "decode", "echo", "executor", "explore", "gap", "ggo", "halt",
+    "100x", "call-agent", "crazy", "cure", "day1", "decode", "echo", "executor", "explore", "gap", "ggo", "halt",
     "invariant", "map", "no-comments", "pick", "planner", "prove", "pure", "repro", "reviewer",
     "ripple", "roadmap", "roast", "root", "sacha-feedback", "setup-agents", "setup-project",
     "sharpen", "sketch", "steal", "trim", "unslop", "using-sacha", "why",
@@ -60,7 +60,6 @@ REQUIRED_ENTRYPOINTS = (
     PLUGIN / "adapters" / "codex" / "scripts" / "agy_acp.py",
     PLUGIN / "scripts" / "acp_common.py",
     PLUGIN / "scripts" / "omp_acp.py",
-    PLUGIN / "scripts" / "omp_readonly_guard.mjs",
     PLUGIN / "scripts" / "cbc_acp.py",
     PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_exec.py",
     PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_queue.py",

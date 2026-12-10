@@ -35,15 +35,16 @@
 
 ## 2. 产品入口
 
-全部 34 个公开技能中，只有 `using-sacha` 1 个常驻隐式入口；其余 8 个工程/配置技能与 25 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
+全部 35 个公开技能中，`using-sacha` 和 `call-agent` 2 个常驻隐式入口（前者管工作流智能路由，后者管日常随口单次外呼外部 Agent）；其余 8 个工程/配置技能与 25 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
 
 ```mermaid
 flowchart LR
     USER["用户输入"] --> IMPLICIT["自然语言请求"]
     USER --> EXPLICIT["手动显式调用 / 或 $"]
 
-    subgraph L1["常驻隐式入口 (仅 1 个)"]
+    subgraph L1["常驻隐式入口 (2 个)"]
         ROUTER["using-sacha 智能路由"]
+        CALL["call-agent 快捷调用 GPT / OMP / CBC / Gemini"]
     end
 
     subgraph L2["工程工作流与配置 (8 个显式技能 + 3 个内部流程)"]
@@ -64,6 +65,7 @@ flowchart LR
     end
 
     IMPLICIT --> ROUTER
+    IMPLICIT -->|"随口单次外呼"| CALL
     ROUTER -->|"清晰且已授权"| DIRECT
     ROUTER -->|"需澄清 / 比较 / 质询"| EXP
     ROUTER -->|"需完整 Spec"| PLAN
@@ -87,6 +89,7 @@ flowchart LR
 
 - [`using-sacha`](plugins/sacha-orchestra/skills/using-sacha/SKILL.md)：默认智能入口，决定直接处理、进入专门步骤还是恢复既有工作。
 - `planner`、`executor`、`reviewer`、`explore`：显式角色入口，按本次请求的范围工作。
+- [`call-agent`](plugins/sacha-orchestra/skills/call-agent/SKILL.md)：薄入口外部协同技能，直接复用现有 GPT/Codex、OMP、CBC 与 Gemini 脚本，满足日常单次看方案、审改动、出思路或派活。
 - [`roadmap`](plugins/sacha-orchestra/skills/roadmap/SKILL.md)：独立路线图入口；按需调用 `explore` 补齐事实，由 `document-project` 落盘，路线图规则负责判断何时建议另开规划任务。
 - [项目文档流程](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md)：由 `using-sacha` 接收显式文档请求直接进入，同时负责[自动存档](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md#自动存档)。
 - [收尾流程](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)：由 `using-sacha` 接收标记 Spec 完成、存档或组合请求直接进入（组合请求先标完成，再存档）。

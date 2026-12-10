@@ -6,7 +6,7 @@ description: 用户直接调用 Executor，或工作流已安排正式实施且�
 
 # Executor（执行）
 
-共同底线持续适用，常规工作按本规则直接推进。遇到授权冲突、停写或结果归类查[共同规则](../../core/invariants.md)，多轮等待或可见证据查[交互规则](../../core/interaction.md)，多单元协调查[协调流程](../../internal/manager/WORKFLOW.md)，需要跨模型外部派发时再读当前宿主适配器。
+> 按需查阅：[共同规则](../../core/invariants.md) · [交互规则](../../core/interaction.md) · [协调流程](../../internal/manager/WORKFLOW.md) · 当前宿主适配器。
 
 ## 实施批准与结果评审
 

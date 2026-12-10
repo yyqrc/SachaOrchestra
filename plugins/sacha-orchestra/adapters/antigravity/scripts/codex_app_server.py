@@ -20,7 +20,9 @@ import uuid
 script = Path(__file__).resolve()
 sys.path[:0] = [str(script.parents[3] / "scripts")]
 try:
-    from acp_common import check_result_file, emit_result
+    from acp_common import (
+        auth_hint_for_error, check_result_file, diff_worktree_snapshots, emit_result, snapshot_git_worktree,
+    )
 finally:
     del sys.path[:1]
 
@@ -32,6 +34,15 @@ CLIENT_INFO = {"name": "sacha-antigravity", "title": "Sacha Antigravity Adapter"
 MAX_TITLE_CHARS = 60
 DEFAULT_ARCHIVE_DELAY_SECONDS = 1800.0
 ARCHIVE_QUEUE_VERSION = 1
+APPROVAL_POLICIES = ("untrusted", "on-failure", "on-request", "never")
+DEFAULT_APPROVAL_POLICY = "never"
+
+
+def _append_auth_hint_if_needed(receipt: dict) -> None:
+    joined = "\n".join(str(e) for e in receipt.get("errors") or [])
+    hint = auth_hint_for_error(joined, "请用户先执行 `codex login` 重新登录")
+    if hint:
+        receipt["next_action"] = hint
 
 
 def normalize_thread_title(raw: str) -> tuple[str, bool]:
@@ -771,9 +782,14 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
 
     created_new_thread = False
     existing_turn_ids: set[str] = set()
+    verify_dir: Path | None = None
     if args.thread:
         read_res = client.request("thread/read", {"threadId": args.thread, "includeTurns": True})
         thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else {}
+        if isinstance(thread_info.get("cwd"), str) and thread_info["cwd"].strip():
+            candidate = Path(thread_info["cwd"])
+            if candidate.is_dir():
+                verify_dir = candidate
         status = thread_info.get("status")
         status_type = status.get("type") if isinstance(status, dict) else status
         turns = thread_info.get("turns") or []
@@ -785,16 +801,29 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
             receipt.update(thread_id=args.thread, turn_state="busy")
             receipt["errors"].append("Target desktop thread is currently active; wait for completion or interrupt first")
             return
-        resumed = client.request("thread/resume", {"threadId": args.thread})
+        resume_params: dict[str, object] = {"threadId": args.thread}
+        if args.approval_policy:
+            resume_params["approvalPolicy"] = args.approval_policy
+        resumed = client.request("thread/resume", resume_params)
         thread = resumed.get("thread") if isinstance(resumed.get("thread"), dict) else {"id": args.thread}
         thread_id = thread.get("id") or args.thread
+        if verify_dir is None and isinstance(thread.get("cwd"), str) and thread["cwd"].strip():
+            candidate = Path(thread["cwd"])
+            if candidate.is_dir():
+                verify_dir = candidate
+        effective_policy = resumed.get("approvalPolicy") or thread.get("approvalPolicy")
+        if isinstance(effective_policy, str) and effective_policy:
+            receipt["approval_policy"] = effective_policy
     else:
         cwd = args.cwd.resolve(strict=True)
         if not cwd.is_dir():
             raise ValueError("--cwd must be an existing directory")
+        verify_dir = cwd
         params: dict[str, object] = {"cwd": str(cwd)}
         if args.model:
             params["model"] = args.model
+        if args.approval_policy:
+            params["approvalPolicy"] = args.approval_policy
         started = client.request("thread/start", params)
         thread = started.get("thread") if isinstance(started.get("thread"), dict) else {}
         thread_id = thread.get("id")
@@ -802,6 +831,9 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
             raise RuntimeError("thread/start did not return a thread id")
         created_new_thread = True
         receipt["cwd"] = str(cwd)
+        effective_policy = started.get("approvalPolicy") or thread.get("approvalPolicy")
+        if isinstance(effective_policy, str) and effective_policy:
+            receipt["approval_policy"] = effective_policy
         if args.title is not None:
             title, was_truncated = normalize_thread_title(args.title)
             if was_truncated:
@@ -828,6 +860,15 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                 existing_turn_ids.add(bturn)
     client.inbox.clear()
 
+    readonly_before = None
+    if getattr(args, "verify_readonly", False):
+        if verify_dir is None:
+            receipt["warnings"].append("--verify-readonly was requested, but target working directory could not be determined")
+        else:
+            readonly_before = snapshot_git_worktree(verify_dir)
+            if readonly_before is None:
+                receipt["warnings"].append(f"--verify-readonly skipped: {verify_dir} is not a Git worktree or git status failed")
+
     client_message_id = f"sacha-{uuid.uuid4()}"
     turn_params: dict[str, object] = {
         "threadId": thread_id,
@@ -836,6 +877,8 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
     }
     if args.reasoning_effort:
         turn_params["effort"] = args.reasoning_effort
+    if args.approval_policy:
+        turn_params["approvalPolicy"] = args.approval_policy
 
     deadline = time.monotonic() + args.timeout
     # Once turn/start is transmitted, delivery is no longer "not_sent" if the RPC response is lost or times out.
@@ -853,6 +896,13 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
         return
 
     turn = turn_res.get("turn") if isinstance(turn_res.get("turn"), dict) else {}
+    turn_policy = turn_res.get("approvalPolicy") or turn.get("approvalPolicy")
+    if isinstance(turn_policy, str) and turn_policy:
+        receipt["approval_policy"] = turn_policy
+    if args.approval_policy and receipt.get("approval_policy") and receipt["approval_policy"] != args.approval_policy:
+        receipt["warnings"].append(
+            f"Requested approvalPolicy={args.approval_policy}, but server reported approvalPolicy={receipt['approval_policy']}"
+        )
     turn_id = turn.get("id")
     if not isinstance(turn_id, str) or not turn_id:
         receipt["errors"].append(
@@ -969,6 +1019,27 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
             )
         return
 
+    if turn_cleanly_completed and readonly_before is not None and verify_dir is not None:
+        readonly_after = snapshot_git_worktree(verify_dir)
+        if readonly_after is None:
+            receipt["warnings"].append(f"--verify-readonly post-check failed: could not snapshot {verify_dir}")
+        else:
+            violations = diff_worktree_snapshots(readonly_before, readonly_after)
+            if violations:
+                receipt["readonly_violations"] = violations
+                receipt["status"] = "error"
+                receipt["warnings"].extend(violations)
+                receipt["errors"].append("Read-only verification failed: target worktree changed during turn")
+                receipt["next_action"] = "只读护栏触发：请先核对工作区意外改动再决定是否采纳本次回复。"
+                return
+
+    if turn_cleanly_completed:
+        receipt["next_action"] = (
+            "只读工作区核对通过；请逐条回代码核实对方意见后再采纳。"
+            if getattr(args, "verify_readonly", False)
+            else "请结合真实代码与实测证据核实回复结果后再采纳。"
+        )
+
     if turn_cleanly_completed and auto_archive:
         archive_delay = getattr(args, "archive_delay", DEFAULT_ARCHIVE_DELAY_SECONDS)
         if archive_delay > 0:
@@ -1034,6 +1105,17 @@ def build_parser() -> argparse.ArgumentParser:
     send_cmd.add_argument("--prompt-file", type=Path, required=True)
     send_cmd.add_argument("--model")
     send_cmd.add_argument("--reasoning-effort")
+    send_cmd.add_argument(
+        "--approval-policy",
+        choices=APPROVAL_POLICIES,
+        default=DEFAULT_APPROVAL_POLICY,
+        help="Codex approval policy for this session/turn (default: never)",
+    )
+    send_cmd.add_argument(
+        "--verify-readonly",
+        action="store_true",
+        help="Snapshot Git worktree before/after turn and fail if HEAD or files changed",
+    )
     archive_group = send_cmd.add_mutually_exclusive_group()
     archive_group.add_argument("--archive", action="store_true", help="Archive the thread after a clean completed turn (default for newly created threads)")
     archive_group.add_argument("--no-archive", action="store_true", help="Keep a newly created thread active in Desktop instead of auto-archiving after completion")
@@ -1090,6 +1172,9 @@ def main() -> int:
     if args.command == "send":
         auto_archive_requested = bool(args.archive) or (args.cwd is not None and not bool(args.no_archive))
         receipt["title"] = None
+        receipt["approval_policy"] = None
+        receipt["readonly_violations"] = []
+        receipt["next_action"] = None
         receipt["archive_status"] = "skipped" if auto_archive_requested else "not_requested"
         receipt["archived"] = None
         receipt["archive_after"] = None
@@ -1147,6 +1232,7 @@ def main() -> int:
         if client is not None:
             client.close()
 
+    _append_auth_hint_if_needed(receipt)
     ok = receipt["status"] in ("ok", "completed")
     return emit_result(receipt, args.result_file, 0 if ok else 2)
 

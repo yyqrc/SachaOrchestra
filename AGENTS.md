@@ -27,7 +27,7 @@
 | `plugins/sacha-orchestra/skills/{explore,planner,executor,reviewer}/SKILL.md` | 四个核心角色的进入、动作和交付规则 |
 | `plugins/sacha-orchestra/internal/{manager,closeout,document-project}/WORKFLOW.md` | 内部协调与交接、Spec 原位完成和项目文档写入流程 |
 | `plugins/sacha-orchestra/adapters/<runtime>/runtime-adapter.md` | 单一宿主的发现、调用、选型、回退、恢复和取证（跨模型选路见 Codex 适配器第 3.2 节、Antigravity 适配器第 4 节；适配器不反向定义流程关口） |
-| `plugins/sacha-orchestra/adapters/external-agents.md`、`plugins/sacha-orchestra/scripts/{acp_common.py,omp_acp.py,omp_readonly_guard.mjs,cbc_acp.py}` | 双宿主共用的外部只读调用、续接、回执约定，以及 ACP 客户端与 OMP 只读守卫实现 |
+| `plugins/sacha-orchestra/adapters/external-agents.md`、`plugins/sacha-orchestra/scripts/{acp_common.py,omp_acp.py,cbc_acp.py}` | 双宿主共用的外部只读调用、续接、回执约定，以及 ACP 客户端实现 |
 | `plugins/sacha-orchestra/skills/*` | 宿主中立的公开技能规则；不新增流程节点，不复制核心规则判断或适配器参数 |
 | `plugins/sacha-orchestra/internal/*` | 按路径读取的内部流程与资源，不进入宿主的技能发现目录 |
 

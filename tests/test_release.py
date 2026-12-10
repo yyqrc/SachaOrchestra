@@ -253,12 +253,11 @@ class ReleaseScriptTests(unittest.TestCase):
                 finally:
                     script.write_bytes(original)
             skill_roots = sorted(path for path in (plugin / "skills").iterdir() if (path / "SKILL.md").is_file())
-            self.assertEqual(34, len(skill_roots))
+            self.assertEqual(35, len(skill_roots))
             assets = (
                 "README.md",
                 "adapters/antigravity/runtime-adapter.md",
                 "adapters/external-agents.md",
-                "scripts/omp_readonly_guard.mjs",
                 "internal/document-project/assets/project-context.json",
                 "skills/setup-project/references/project-skill-evidence.md",
                 "skills/setup-agents/assets/sacha-executor.toml",
@@ -428,8 +427,6 @@ class ReleaseScriptTests(unittest.TestCase):
             ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_cli_contracts", "tests.test_codex_app_server", "tests.test_codex_exec", "tests.test_codex_queue", "tests.test_omp_acp"],
         )
         helper = "plugins/sacha-orchestra/scripts/omp_acp.py"
-        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cli_contracts", "tests.test_omp_acp"])
-        helper = "plugins/sacha-orchestra/scripts/omp_readonly_guard.mjs"
         self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cli_contracts", "tests.test_omp_acp"])
         helper = "plugins/sacha-orchestra/scripts/cbc_acp.py"
         self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cbc_acp", "tests.test_cli_contracts"])

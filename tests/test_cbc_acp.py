@@ -307,19 +307,21 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                     with self.assertRaisesRegex(cbc.AcpError, "SACHA_CBC_ENTRY"):
                         cbc.launcher(str(shim))
 
-    def test_allowed_read_tool_rules_scope_literal_read_dirs_and_reject_glob_metachars(self):
+    def test_git_repo_cwd_stages_role_outside_repo_without_polluting_worktree(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp).resolve()
-            dir_a = root / "repo a"
-            dir_a.mkdir()
-            rules = cbc.allowed_read_tool_rules([str(dir_a)])
-            posix_a = dir_a.as_posix().rstrip("/")
-            self.assertEqual(["Read(.)", "Read(./**)", f"Read({posix_a})", f"Read({posix_a}/**)"], rules)
-            self.assertFalse(any(rule.startswith(("Glob(", "Grep(")) for rule in rules))
-            for bad_name in ("repo[id]", "repo{a,b}", "repo(1)", "repo,other"):
-                with self.subTest(bad_name=bad_name):
-                    with self.assertRaisesRegex(cbc.AcpError, "metacharacters"):
-                        cbc.allowed_read_tool_rules([str(root / bad_name)])
+            repo = Path(temp).resolve() / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "-C", str(repo), "init"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, capture_output=True)
+            (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "app.txt"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True)
+
+            code, result, _ = self.invoke(repo)
+            self.assertEqual((0, "session_ready"), (code, result["status"]), result)
+            self.assertFalse((repo / ".codebuddy").exists())
+            self.assertEqual([], result["readonly_violations"])
 
     def test_source_directories_are_available_on_initial_review_and_continuation(self):
         fake = Path(__file__).with_name("test_agy_acp.py")
@@ -589,10 +591,11 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             self.assertIn("--thinking", bad["error"])
             launch.assert_not_called()
 
-    def test_staging_directory_reuses_only_the_same_role(self):
+    def test_prepare_role_writes_role_definition_idempotently(self):
         with tempfile.TemporaryDirectory() as temp:
             cwd = Path(temp).resolve()
             cbc.prepare_role(cwd, "sacha-explorer")
             cbc.prepare_role(cwd, "sacha-explorer")
-            with self.assertRaisesRegex(cbc.AcpError, "Unexpected CodeBuddy configuration"):
-                cbc.prepare_role(cwd, "sacha-reviewer")
+            cbc.prepare_role(cwd, "sacha-reviewer")
+            self.assertTrue((cwd / ".codebuddy" / "agents" / "sacha-explorer.md").is_file())
+            self.assertTrue((cwd / ".codebuddy" / "agents" / "sacha-reviewer.md").is_file())
