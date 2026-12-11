@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.23`。发布身份以 annotated tag `v2.1.23` 及远端核对结果为准。
-- 当前源码版本：`2.1.23`。
+- 当前发布版本：`2.1.24`。发布身份以 annotated tag `v2.1.24` 及远端核对结果为准。
+- 当前源码版本：`2.1.24`。
+- `2.1.24` 在 `planner/SKILL.md` 补充 Spec 送审或直接交用户审阅前的收口自检：要求先删掉不影响目标与验收的多余步骤、概念和铺垫，清掉 AI 套话、空洞修饰词和废话，只保留直接、克制、可执行的表达。该版经 `cprobe` 差异核对与发布身份检查核实。
 - `2.1.23` 优化 CBC（`cbc_acp.py`）只读审查效率与超时收口机制：将默认思考强度从 `high` 调整为 `medium`；工具白名单扩展为 `Read,Glob,Grep,Bash` 并在 CBC 角色模板中注入只读批量检索软约束（优先 `rg`、单次 `svn diff` 与脚本批量读多文件行段）；在 `acp_common.py` 重置新轮次 `prompt()` 状态并在 `cbc_acp.py` 新增两阶段软超时收口（`--wrapup-timeout`，默认 `90` 秒，`--timeout >= 120` 自动生效，探索触达软超时后以相同工具与思考档位重启进程 `session/resume` 维持 Prompt Cache 热命中并发送收口指令）；在 `external-agents.md` 同步更新 CBC 约定并新增第 6 节派发组织策略（并行分路与靶子聚焦），同步更新 `tests/test_cbc_acp.py` 与 `tests/test_agy_acp.py`。该版经 45 项 `test_cbc_acp` / `test_agy_acp` 单测、CLI 契约测试及本机真实 `codebuddy` 240s 热缓存软超时收口实测核实。
 - `2.1.22` 修复 `2.1.21` 简化 `cbc_acp.py` 时移除 `--allowedTools` 导致 CodeBuddy CLI 在 `--permission-mode dontAsk` 下拒绝 `Read / Glob / Grep` 只读工具的回归：补回裸工具名放行 `--allowedTools Read Glob Grep`（不再拼接复杂路径 glob 白名单），同步更新 `tests/test_agy_acp.py` 与 `tests/test_cli_contracts.py`。该版经 59 项 CBC/ACP/CLI 契约单测及本机真实 `codebuddy` 只读读取实测核实。
 - `2.1.21` 为 Codex 共享桌面协同（`codex_app_server.py`）新增 `--approval-policy`（默认 `never` 透传 `thread/start`、`thread/resume` 与 `turn/start` 并记录服务端实际生效值）、`--verify-readonly`（Git `HEAD` 与工作区前后快照校验）与鉴权/收尾 `next_action` 轻提醒；大幅简化 OMP / CBC 只读隔离（删除 428 行 `omp_readonly_guard.mjs` 及 `--trusted-extension` / 仓库外隔离目录强约束与 CBC glob 白名单拼接，将 Git 只读快照与鉴权提示抽至 `acp_common.py` 共用，CBC 在 Git 仓库内自动于系统临时目录放置角色文件不污染工作区）；新增支持隐式自动触发的薄入口技能 `call-agent`（公开技能总数 35，常驻隐式入口为 `using-sacha` 与 `call-agent`）；校准 `external-agents.md` 的 Opus / Gemini / GPT 模型特性与分工，将 `agy/sacha-{explorer,reviewer}/agent.md` 统一改为中文，在 `reviewer/SKILL.md` 补齐同根因合并与复评不争已结案项，并对适配器、核心规则与四份角色技能完成一轮去重精简。该版经 `call-agent` 技能校验、全量 282 项单测及后续 98 项相关单测核实。
