@@ -150,17 +150,18 @@ def _upsert_pending_archive(queue_file: Path, thread_id: str, turn_id: str, now:
     return archive_after
 
 
-def _remove_pending_archive(queue_file: Path, thread_id: str, warnings: list[str]) -> None:
+def _remove_pending_archive(queue_file: Path, thread_id: str, warnings: list[str]) -> bool:
     if not queue_file.is_file():
-        return
+        return False
     entries = _load_pending_archives(queue_file, warnings)
     updated = [e for e in entries if e["thread_id"] != thread_id]
     if len(updated) == len(entries):
-        return
+        return False
     try:
         _save_pending_archives(queue_file, updated)
     except OSError as exc:
         warnings.append(f"Could not update pending archive queue {queue_file}: {exc}")
+    return True
 
 
 def _is_thread_idle_at_completed_turn(thread_info: dict | None, turn_id: str) -> bool:
@@ -178,7 +179,7 @@ def _is_thread_idle_at_completed_turn(thread_info: dict | None, turn_id: str) ->
         and latest_turn.get("id") == turn_id
         and latest_turn.get("status") == "completed"
     )
-    return status_type == "idle" and not has_in_progress and latest_matches
+    return status_type in ("idle", "notLoaded") and not has_in_progress and latest_matches
 
 
 def _flush_pending_archives(
@@ -849,8 +850,11 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
     receipt["thread_id"] = thread_id
     if queue_file is None:
         queue_file = default_archive_queue_file()
+    was_pending_archive = False
     if not created_new_thread:
-        _remove_pending_archive(queue_file, thread_id, receipt["warnings"])
+        was_pending_archive = _remove_pending_archive(queue_file, thread_id, receipt["warnings"])
+        if was_pending_archive and not bool(args.no_archive):
+            receipt["archive_status"] = "skipped"
     # Discard stale buffered events collected prior to our turn/start, while noting any pre-existing turn IDs.
     for buffered in client.inbox:
         bparams = buffered.get("params") if isinstance(buffered.get("params"), dict) else {}
@@ -916,7 +920,7 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
         )
     receipt.update(turn_id=turn_id, turn_state="running")
 
-    auto_archive = bool(args.archive) or (created_new_thread and not bool(args.no_archive))
+    auto_archive = bool(args.archive) or ((created_new_thread or was_pending_archive) and not bool(args.no_archive))
     last_message = None
     saw_turn_started = False
     seen_user_messages: set[str] = set()

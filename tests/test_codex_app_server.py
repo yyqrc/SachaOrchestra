@@ -1039,6 +1039,11 @@ class CodexAppServerTests(unittest.TestCase):
                 "status": {"type": "idle"},
                 "turns": [{"id": "turn-clean", "status": "completed"}],
             },
+            "thr-due-not-loaded": {
+                "id": "thr-due-not-loaded",
+                "status": {"type": "notLoaded"},
+                "turns": [{"id": "turn-unloaded", "status": "completed"}],
+            },
             "thr-due-continued": {
                 "id": "thr-due-continued",
                 "status": {"type": "idle"},
@@ -1067,6 +1072,11 @@ class CodexAppServerTests(unittest.TestCase):
                 "status": {"type": "idle"},
                 "turns": [{"id": "turn-r0", "status": "completed"}],
             },
+            "thr-resume-no-archive": {
+                "id": "thr-resume-no-archive",
+                "status": {"type": "idle"},
+                "turns": [{"id": "turn-r2", "status": "completed"}],
+            },
         }
         archived_ids: list[str] = []
 
@@ -1091,11 +1101,17 @@ class CodexAppServerTests(unittest.TestCase):
             elif m == "turn/start":
                 tid = msg["params"]["threadId"]
                 cid = msg["params"].get("clientUserMessageId")
-                send({"id": msg["id"], "result": {"turn": {"id": "turn-r1"}}})
-                send({"method": "turn/started", "params": {"threadId": tid, "turn": {"id": "turn-r1"}}})
-                send({"method": "item/completed", "params": {"threadId": tid, "turnId": "turn-r1", "item": {"type": "userMessage", "id": "u-1", "clientId": cid}}})
-                send({"method": "item/completed", "params": {"threadId": tid, "turnId": "turn-r1", "item": {"type": "agentMessage", "text": "RESUMED_OK"}}})
-                send({"method": "turn/completed", "params": {"threadId": tid, "turn": {"id": "turn-r1", "status": "completed"}}})
+                turn_id = "turn-r1" if tid == "thr-resume-me" else "turn-r3"
+                thread_states[tid] = {
+                    "id": tid,
+                    "status": {"type": "idle"},
+                    "turns": [{"id": turn_id, "status": "completed"}],
+                }
+                send({"id": msg["id"], "result": {"turn": {"id": turn_id}}})
+                send({"method": "turn/started", "params": {"threadId": tid, "turn": {"id": turn_id}}})
+                send({"method": "item/completed", "params": {"threadId": tid, "turnId": turn_id, "item": {"type": "userMessage", "id": "u-1", "clientId": cid}}})
+                send({"method": "item/completed", "params": {"threadId": tid, "turnId": turn_id, "item": {"type": "agentMessage", "text": "RESUMED_OK"}}})
+                send({"method": "turn/completed", "params": {"threadId": tid, "turn": {"id": turn_id, "status": "completed"}}})
 
         server = FakeAppServer(handler)
         self.addCleanup(server.close)
@@ -1106,31 +1122,49 @@ class CodexAppServerTests(unittest.TestCase):
                 "version": 1,
                 "entries": [
                     {"thread_id": "thr-due-clean", "turn_id": "turn-clean", "completed_at": now - 2000, "archive_after": now - 200},
+                    {"thread_id": "thr-due-not-loaded", "turn_id": "turn-unloaded", "completed_at": now - 2000, "archive_after": now - 200},
                     {"thread_id": "thr-due-continued", "turn_id": "turn-old", "completed_at": now - 2000, "archive_after": now - 200},
                     {"thread_id": "thr-due-active", "turn_id": "turn-act", "completed_at": now - 2000, "archive_after": now - 200},
                     {"thread_id": "thr-not-due", "turn_id": "turn-fresh", "completed_at": now - 60, "archive_after": now + 1740},
                     {"thread_id": "thr-unarchive-me", "turn_id": "turn-u", "completed_at": now - 60, "archive_after": now + 1740},
                     {"thread_id": "thr-resume-me", "turn_id": "turn-r0", "completed_at": now - 2000, "archive_after": now - 200},
+                    {"thread_id": "thr-resume-no-archive", "turn_id": "turn-r2", "completed_at": now - 60, "archive_after": now + 1740},
                 ],
             }),
             encoding="utf-8",
         )
 
-        # 1. Resuming thr-resume-me must NOT archive thr-resume-me and must remove its stale pending entry;
-        #    meanwhile, other due entries are swept (clean -> archived, continued/active -> dropped without archiving).
+        # 1. Resuming thr-resume-me (which was pending archive) must NOT archive its old turn;
+        #    it reschedules delayed archive for the new turn, while other due entries are swept
+        #    (idle & notLoaded clean -> archived, continued/active -> dropped without archiving).
         code, receipt, _ = self.invoke("send", "--thread", "thr-resume-me", "--prompt-file", self.prompt, "--endpoint", server.endpoint)
         self.assertEqual(code, 0)
         self.assertEqual(receipt["status"], "completed")
-        self.assertEqual(receipt["archive_status"], "not_requested")
-        self.assertEqual(archived_ids, ["thr-due-clean"])
+        self.assertEqual(receipt["archive_status"], "scheduled")
+        self.assertGreater(receipt["archive_after"], now)
+        self.assertEqual(archived_ids, ["thr-due-clean", "thr-due-not-loaded"])
         remaining = json.loads(self.archive_queue.read_text(encoding="utf-8"))["entries"]
-        self.assertEqual([e["thread_id"] for e in remaining], ["thr-not-due", "thr-unarchive-me"])
+        self.assertEqual(
+            [e["thread_id"] for e in remaining],
+            ["thr-not-due", "thr-unarchive-me", "thr-resume-no-archive", "thr-resume-me"],
+        )
+        resumed_entry = next(e for e in remaining if e["thread_id"] == "thr-resume-me")
+        self.assertEqual(resumed_entry["turn_id"], "turn-r1")
+        self.assertGreater(resumed_entry["archive_after"], now)
 
-        # 2. Manual unarchive removes that thread from pending queue too.
+        # 2. Resuming a pending-archive thread with --no-archive cancels its pending entry permanently.
+        code, receipt, _ = self.invoke("send", "--thread", "thr-resume-no-archive", "--no-archive", "--prompt-file", self.prompt, "--endpoint", server.endpoint)
+        self.assertEqual(code, 0)
+        self.assertEqual(receipt["status"], "completed")
+        self.assertEqual(receipt["archive_status"], "not_requested")
+        remaining = json.loads(self.archive_queue.read_text(encoding="utf-8"))["entries"]
+        self.assertEqual([e["thread_id"] for e in remaining], ["thr-not-due", "thr-unarchive-me", "thr-resume-me"])
+
+        # 3. Manual unarchive removes that thread from pending queue too.
         code, receipt, _ = self.invoke("unarchive", "--thread", "thr-unarchive-me", "--endpoint", server.endpoint)
         self.assertEqual(code, 0)
         remaining = json.loads(self.archive_queue.read_text(encoding="utf-8"))["entries"]
-        self.assertEqual([e["thread_id"] for e in remaining], ["thr-not-due"])
+        self.assertEqual([e["thread_id"] for e in remaining], ["thr-not-due", "thr-resume-me"])
 
         # 3. Corrupted queue file warns without failing a write command.
         self.archive_queue.write_text("{not-json", encoding="utf-8")

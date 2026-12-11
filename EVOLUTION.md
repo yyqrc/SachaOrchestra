@@ -4,8 +4,9 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.24`。发布身份以 annotated tag `v2.1.24` 及远端核对结果为准。
-- 当前源码版本：`2.1.24`。
+- 当前发布版本：`2.1.25`。发布身份以 annotated tag `v2.1.25` 及远端核对结果为准。
+- 当前源码版本：`2.1.25`。
+- `2.1.25` 修复 Antigravity 侧 Codex 桌面共享 `app-server` 协同（`codex_app_server.py`）延迟归档漏归档问题：`_is_thread_idle_at_completed_turn()` 放行 `notLoaded` 状态（避免闲置卸载后的已完成单轮线程在惰性扫描时被静默丢弃），且对原本已在延迟归档队列中的线程执行 `send --thread` 续聊（未传 `--no-archive`）时自动以新轮次顺延重新入队 30 分钟；同步更新 `runtime-adapter.md` 说明与 `tests/test_codex_app_server.py` 单测。该版经 20 项 `tests.test_codex_app_server` 单测、`cprobe` 差异核对与发布身份检查核实。
 - `2.1.24` 在 `planner/SKILL.md` 补充 Spec 送审或直接交用户审阅前的收口自检：要求先删掉不影响目标与验收的多余步骤、概念和铺垫，清掉 AI 套话、空洞修饰词和废话，只保留直接、克制、可执行的表达。该版经 `cprobe` 差异核对与发布身份检查核实。
 - `2.1.23` 优化 CBC（`cbc_acp.py`）只读审查效率与超时收口机制：将默认思考强度从 `high` 调整为 `medium`；工具白名单扩展为 `Read,Glob,Grep,Bash` 并在 CBC 角色模板中注入只读批量检索软约束（优先 `rg`、单次 `svn diff` 与脚本批量读多文件行段）；在 `acp_common.py` 重置新轮次 `prompt()` 状态并在 `cbc_acp.py` 新增两阶段软超时收口（`--wrapup-timeout`，默认 `90` 秒，`--timeout >= 120` 自动生效，探索触达软超时后以相同工具与思考档位重启进程 `session/resume` 维持 Prompt Cache 热命中并发送收口指令）；在 `external-agents.md` 同步更新 CBC 约定并新增第 6 节派发组织策略（并行分路与靶子聚焦），同步更新 `tests/test_cbc_acp.py` 与 `tests/test_agy_acp.py`。该版经 45 项 `test_cbc_acp` / `test_agy_acp` 单测、CLI 契约测试及本机真实 `codebuddy` 240s 热缓存软超时收口实测核实。
 - `2.1.22` 修复 `2.1.21` 简化 `cbc_acp.py` 时移除 `--allowedTools` 导致 CodeBuddy CLI 在 `--permission-mode dontAsk` 下拒绝 `Read / Glob / Grep` 只读工具的回归：补回裸工具名放行 `--allowedTools Read Glob Grep`（不再拼接复杂路径 glob 白名单），同步更新 `tests/test_agy_acp.py` 与 `tests/test_cli_contracts.py`。该版经 59 项 CBC/ACP/CLI 契约单测及本机真实 `codebuddy` 只读读取实测核实。

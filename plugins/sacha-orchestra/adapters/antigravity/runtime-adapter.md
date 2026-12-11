@@ -63,7 +63,7 @@ Sacha 在 Antigravity 中由主任务单会话直接推进，暂不启用原生�
   使用 [codex_app_server.py](scripts/codex_app_server.py) 连接本机回环共享 `app-server`（自动从 `CODEX_DESKTOP_HOST_STATE_FILE` / `~/.codex-desktop-host/state.json` 发现端点，也可用 `--endpoint` 或 `--state-file` 指定），支持 `probe`、`list`（加 `--archived` 可查已归档线程）、`status`、`send`、`interrupt`、`archive` 和 `unarchive`（沿用共享底座及桌面侧已下发的工具与 Computer Use 配置，实际工具以目标会话暴露为准）。按动作分别核对授权：
   - **只读探测（`probe` / `list` / `status`）**：有本机 Codex 调用或桌面协同授权即可执行，用来核实底座在线、线程状态和已归档线程 ID（纯只读，不扫描归档队列、不触发 `thread/archive`）。
   - **新建共享桌面会话（`send --cwd`）**：须已获 Codex 桌面协同授权；新建时必传简短的 `--title <任务名>`（建议 20 汉字 / 40 字符以内，不要照搬角色套话）。独占正常完成后默认延迟 30 分钟惰性归档（`--archive-delay`，默认 `1800` 秒，`0` 立即归档；需永久保留在活跃列表时加 `--no-archive`）。期间若用户继续对话、出现外来并发输入（`merged_concurrent`）或回合未正常完成，自动跳过归档且不影响回合结果。
-  - **向既有桌面线程发消息（`send --thread`）**：无论忙闲均须针对该唯一线程的明确发送授权；不得传 `--title`，默认不改归档状态（希望完成后归档显式加 `--archive`）。续接已归档线程前先 `unarchive --thread <threadId>`。
+  - **向既有桌面线程发消息（`send --thread`）**：无论忙闲均须针对该唯一线程的明确发送授权；不得传 `--title`；普通既有线程默认不改归档状态（希望完成后归档显式加 `--archive`），若该线程原本已在延迟归档队列中，干净完成后自动顺延重新入队（需取消归档加 `--no-archive`）。续接已归档线程前先 `unarchive --thread <threadId>`。
   - **归档与取消归档（`archive` / `unarchive`）**：恢复已归档任务线程用 `unarchive --thread <threadId>`（记不清 ID 先 `list --archived`）；归档用户既有活跃线程须获明确要求。
   - **只读与写入边界**：共享桌面会话不走 CLI 只读沙箱。做只读探索或评审时，在提示词写明只读边界并带 `--verify-readonly`（前后自动核对 Git `HEAD` 与工作区文件快照，有改动标 `readonly_violations` 并返回非零）；委派 GPT 实施或测试验证按既有实施授权和[单写入者边界](../../core/invariants.md#职责与写入边界)办理，收回后由主会话复审。
   - **并发与中断安全**：脚本严格按 `thread_id`/`turn_id` 过滤事件，拒绝向忙碌线程叠发，不替桌面端回答审批或动态工具请求；发现外来并发输入标 `merged_concurrent` 且超时绝不自动中断（仅新建独占线程超时尝试中断）；`turn/start` 响应丢失标 `turn_state="unknown"` 避免盲目重发。脚本是纯消费者，不启停桌面底座。
