@@ -176,7 +176,7 @@ def render_agents_block(project_rules: Mapping[str, bytes] | None = None) -> byt
 ## Sacha Orchestra 接入
 
 - 现状或可行性若能直接核实，按当前问题回答。用户转而要求准备方案或实施改动时，区分已查明的现状与这次新增或改动的操作。新操作的作用对象、结果或验收仍有实质取舍，或确需正式规划、协调、独立评审或恢复时，优先使用 `using-sacha` 入口，按入口卡读取必要规则。可以直接处理的任务按项目规则继续，按需使用领域技能并完成必要验证。
-- 规划或实施前（含直接修改），先用本次明确选择或仍有效的交接决定，否则从项目根读取 `{PROJECT_CONFIG}` 的 `implementation_policy`。缺省或无法核实时按 `strict` 固定关键步骤后实施。`adaptive` 允许在既定设计和验收内自行替换局部做法。高风险部分按严谨策略处理，具体边界见 Sacha 插件 `core/invariants.md` 的“实施策略”。
+- 规划或实施前（含直接修改），先用本次明确选择或仍有效的交接决定，否则从项目根读取 `{PROJECT_CONFIG}` 的 `implementation_policy`。缺省或无法核实时按 `strict` 固定关键步骤后实施。`adaptive` 允许在既定设计和验收内自行替换局部做法。高风险部分按严谨策略处理，具体边界见 Sacha 插件共同规则中的“实施策略”。
 - 其他项目接入信息按需从同一配置读取。委派和交接时带上生效策略及局部限制。临时选择不回写，不扩大授权或降低评审要求。只询问缺少的决定或授权。
 {AGENTS_END}"""
     body = text.encode("utf-8")

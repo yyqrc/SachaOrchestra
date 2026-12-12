@@ -32,35 +32,49 @@ def connection_path() -> Path:
 
 
 def configure_session(client, previous, selections):
-    saved_options = (previous or {}).get("config_options") or []
-    # An effort option may only reappear after the old model is restored.
-    ids = {kind: item["id"] for item in [*saved_options, *client.report["config_options"]]
-           if (kind := selection_kind(item))}
     requested = {}
     for selection in selections:
         key, _, value = selection.partition("=")
         requested[key] = value
-    if previous:
-        # Older receipts may have only config_options. Never restore unrelated settings.
-        prior = model_settings(saved_options)
-        for kind in ("model", "thinking"):
-            key = ids.get(kind, kind)
-            if key in requested:
-                continue
-            confirmed = previous["session"].get(f"confirmed_{kind}")
-            if confirmed and kind in prior and confirmed != prior[kind]:
-                raise AcpError(f"Conflicting previous ACP {kind} settings; pass --set-config {key}=VALUE")
-            value = confirmed or prior.get(kind)
-            if isinstance(value, str) and value.strip():
-                requested[key] = value
-            elif kind == "model":
-                raise AcpError(f"Missing previous ACP model; pass --set-config {key}=VALUE")
-    # Selecting a model can replace the available effort options.
-    keys = sorted(requested, key=lambda key: key != ids.get("model"))
-    configure(client, [f"{key}={requested[key]}" for key in keys])
+    session = (previous or {}).get("session", {})
+    prior = model_settings((previous or {}).get("config_options") or [])
+
+    def option_id(kind):
+        return next((item["id"] for item in client.report["config_options"]
+                     if selection_kind(item) == kind), None)
+
+    def previous_value(kind, key):
+        confirmed = session.get(f"confirmed_{kind}")
+        if confirmed and kind in prior and confirmed != prior[kind]:
+            raise AcpError(f"Conflicting previous ACP {kind} settings; pass --set-config {key}=VALUE")
+        value = confirmed or prior.get(kind)
+        return value if isinstance(value, str) and value.strip() else None
+
+    model_id = option_id("model") or "model"
+    model = requested.pop(model_id, None)
+    old_model = session.get("confirmed_model") or prior.get("model")
+    switching = model is not None and old_model is not None and model != old_model
+    if previous and model is None:
+        model = previous_value("model", model_id)
+        if model is None:
+            raise AcpError(f"Missing previous ACP model; pass --set-config {model_id}=VALUE")
+    if model is not None:
+        configure(client, [f"{model_id}={model}"])
+
+    # Only the selected model can tell us whether an effort option exists and what its ID is.
+    effort_id = option_id("thinking")
+    if previous and effort_id not in requested and (effort_id or not switching):
+        effort = previous_value("thinking", effort_id or "thought_level")
+        if effort is not None:
+            if not effort_id:
+                raise AcpError("Antigravity did not offer the previously confirmed thinking level")
+            requested[effort_id] = effort
+    configure(client, [f"{key}={value}" for key, value in requested.items()])
     settings = model_settings(client.report["config_options"])
     if "model" not in settings:
         raise AcpError("Antigravity did not confirm the active model")
+    if model is not None and settings["model"] != model:
+        raise AcpError("Dependent ACP options changed the selected model")
     for kind, value in settings.items():
         client.report["session"][f"confirmed_{kind}"] = value
 

@@ -91,6 +91,10 @@ def fake_omp_acp():
             text = params["prompt"][0]["text"]
             assert not text.lstrip().startswith("/"), f"Unframed slash command reached ACP prompt: {text!r}"
             _, _, body = text.partition("\n\n")
+            if body == "expired":
+                print("401 login required", file=sys.stderr, flush=True)
+                send(id=request["id"], result={"stopReason": "end_turn"})
+                raise SystemExit(3)
             if body == "model-change":
                 updated = [dict(o, currentValue="provider/alt-model") if o["id"] == "model" else o
                            for o in options]
@@ -157,6 +161,14 @@ class OmpDispatchTests(unittest.TestCase):
         self.assertIn("changed during the turn", result["error"])
         self.assertTrue(result["text"])
         self.assertEqual("unverified", result["readonly_check"])
+
+    def test_missing_git_snapshot_does_not_mask_login_failure(self):
+        prompt = self.user_home / "prompt.md"
+        prompt.write_text("expired", encoding="utf-8")
+        code, result, _ = self.invoke(self.user_home, "--prompt-file", str(prompt))
+        self.assertEqual((2, "incomplete", "unverified"), (code, result["status"], result["readonly_check"]))
+        self.assertIn("401", result["stderr"])
+        self.assertIn("登录", result["next_action"])
 
     def test_uses_omp_local_default_and_strips_provider_env_keys(self):
         with tempfile.TemporaryDirectory() as temp:

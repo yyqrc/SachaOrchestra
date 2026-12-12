@@ -17,6 +17,8 @@ from skill_assessment import (
     _parse_skill_identity,
 )
 from agents_block import (
+    LEGACY_PROJECT_RULES_HEADING,
+    PROJECT_RULES_BEGIN,
     _agents_bounds,
 )
 CONVENTIONAL_SKILL_ROOTS = (".agents/skills", ".codex/skills", ".claude/skills")
@@ -175,6 +177,16 @@ def _discover_project_integration(
     if agents_path.is_file():
         try:
             agents_text, _ = _read_discovery_text(agents_path, agents_rel)
+            # Existing managed instructions can reference plugin files. Only project
+            # text and embedded provider rules supply paths relative to this project.
+            content = agents_text.encode("utf-8")
+            bounds = _agents_bounds(content)
+            if bounds:
+                start, end = bounds
+                managed = content[start:end]
+                if LEGACY_PROJECT_RULES_HEADING.encode("utf-8") not in managed:
+                    _, _, rules = managed.partition(PROJECT_RULES_BEGIN.encode("utf-8"))
+                    agents_text = b"\n".join((content[:start], rules, content[end:])).decode("utf-8")
         except SetupError as exc:
             unresolved.append({"path": agents_rel, "reason": str(exc)})
     for raw in _extract_relative_paths(agents_text):

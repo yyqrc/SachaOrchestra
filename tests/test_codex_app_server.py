@@ -277,6 +277,32 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertFalse(any(m.get("id") in (901, 902) for m in server.received))
         self.assertEqual(json.loads(result_file.read_text(encoding="utf-8"))["last_message"], large_reply)
 
+    def test_interrupt_precedes_archive_migration_failure(self):
+        def handler(msg, send):
+            if msg.get("method") in ("initialize", "turn/interrupt"):
+                send({"id": msg["id"], "result": {}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+        self.archive_queue.write_text('{"version":1,"entries":[]}', encoding="utf-8")
+        # Prevent creation of the migration lock directory without changing permissions.
+        self.cli["ArchiveLifecycle"](self.archive_queue).root.write_bytes(b"occupied")
+        code, receipt, _ = self.invoke("interrupt", "--thread", "shared", "--turn", "active",
+                                       "--endpoint", server.endpoint)
+        self.assertEqual((0, "ok", True), (code, receipt["status"], receipt["interrupted"]))
+        self.assertTrue(receipt["warnings"])
+        self.assertFalse(receipt["errors"])
+        self.assertEqual([{"threadId": "shared", "turnId": "active"}],
+                         [m["params"] for m in server.received if m.get("method") == "turn/interrupt"])
+        self.assertTrue(self.archive_queue.is_file())
+
+        code, receipt, _ = self.invoke("send", "--cwd", self.work, "--prompt-file", self.prompt,
+                                       "--endpoint", server.endpoint)
+        self.assertEqual(2, code)
+        self.assertIsNone(receipt["session_model"])
+        self.assertIsNone(receipt["session_reasoning_effort"])
+        self.assertFalse(any(m.get("method") == "thread/start" for m in server.received))
+
     def test_resumed_thread_timeout_does_not_auto_interrupt_shared_turn_and_new_thread_does(self):
         def handler(msg, send):
             m = msg.get("method")

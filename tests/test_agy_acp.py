@@ -90,6 +90,12 @@ def fake_agent():
     }
     effort = {"id": "thought_level", "type": "select", "currentValue": "enabled" if codebuddy else "high",
               "options": [{"value": v} for v in ("low", "medium", "high", "xhigh", "max", "enabled")]}
+
+    def config_options():
+        if os.environ.get("SACHA_TEST_FIXED_DEFAULT") and model["currentValue"] == "gemini-default":
+            return [model]
+        return [model, effort]
+
     session = None
     while line := sys.stdin.readline():
         request = json.loads(line)
@@ -133,7 +139,7 @@ def fake_agent():
                             "content": {"type": "text", "text": "replayed"},
                         },
                     })
-            result = {"sessionId": session, "configOptions": [model, effort]}
+            result = {"sessionId": session, "configOptions": config_options()}
             if codebuddy:
                 result.update(currentAgentName="sacha-reviewer", configOptions=[model, effort])
         elif method == "session/set_config_option":
@@ -142,7 +148,7 @@ def fake_agent():
                 effort["currentValue"] = params["value"]
             else:
                 model["currentValue"] = params["value"]
-            result = {"configOptions": [model, effort]}
+            result = {"configOptions": config_options()}
         elif method == "session/prompt":
             assert params["sessionId"] == session
             text = params["prompt"][0]["text"]
@@ -322,6 +328,30 @@ class AcpClientTests(unittest.TestCase):
         self.assertEqual((2, "not_sent"), (code, refused["turn_state"]))
         code, explicit = self.invoke("recall", unknown, extra=("--set-config", "model=gemini-test"))
         self.assertEqual((0, "gemini-test", "alpha"), (code, explicit["session"]["confirmed_model"], explicit["text"]))
+
+    def test_resume_uses_effort_options_of_the_selected_model(self):
+        with patch.dict(os.environ, {"SACHA_TEST_FIXED_DEFAULT": "1"}):
+            code, first = self.invoke("remember alpha", extra=(
+                "--set-config", "thought_level=low", "--set-config", "model=gemini-test"))
+            self.assertEqual(0, code, first)
+            partial = {**first, "config_options": []}
+            for args, level in (((), "low"), (("--set-config", "thought_level=medium"), "medium")):
+                code, resumed = self.invoke("recall", partial, extra=args)
+                self.assertEqual((0, "alpha", "gemini-test", level),
+                                 (code, resumed["text"], resumed["session"]["confirmed_model"],
+                                  resumed["session"]["confirmed_thinking"]))
+
+            switch = ("--set-config", "model=gemini-default")
+            code, fixed = self.invoke("recall", first, extra=switch)
+            self.assertEqual((0, "alpha", "gemini-default"),
+                             (code, fixed["text"], fixed["session"]["confirmed_model"]))
+            self.assertNotIn("confirmed_thinking", fixed["session"])
+            code, refused = self.invoke("remember bad", first, extra=(*switch, "--set-config", "thought_level=low"))
+            self.assertEqual((2, "not_sent"), (code, refused["turn_state"]))
+            # The same model losing a previously confirmed option must still fail closed.
+            fixed["session"]["confirmed_thinking"] = "low"
+            code, refused = self.invoke("remember bad", fixed)
+            self.assertEqual((2, "not_sent"), (code, refused["turn_state"]))
 
     def test_live_selection_changes_invalidate_only_affected_confirmations(self):
         for prompt, field in (("model-change", "confirmed_model"), ("model-restore", "confirmed_model"),

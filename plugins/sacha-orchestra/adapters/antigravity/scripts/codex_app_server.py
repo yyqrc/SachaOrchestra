@@ -1113,6 +1113,8 @@ def main() -> int:
         receipt["readonly_check"] = "unverified" if args.verify_readonly else "not_requested"
         receipt["requested_model"] = args.model
         receipt["requested_reasoning_effort"] = args.reasoning_effort
+        receipt["session_model"] = None
+        receipt["session_reasoning_effort"] = None
         receipt["model_reroutes"] = []
         receipt["answer_messages"] = []
         receipt["next_action"] = None
@@ -1139,7 +1141,7 @@ def main() -> int:
         client = AppServerRpcClient(host, port, timeout=min(args.timeout, 15.0))
         client.initialize()
         receipt["reachable"] = True
-        if args.command in ("send", "interrupt", "archive", "unarchive"):
+        if args.command in ("send", "archive", "unarchive"):
             lifecycle.migrate(receipt["warnings"])
         if args.command == "probe":
             handle_probe(client, receipt)
@@ -1160,8 +1162,14 @@ def main() -> int:
             and receipt["status"] in ("ok", "completed")
             and receipt.get("archive_status") != "unknown"
         ):
-            skip_ids = {tid for tid in (getattr(args, "thread", None), receipt.get("thread_id")) if isinstance(tid, str) and tid}
-            _flush_pending_archives(client, lifecycle, args.timeout, receipt["warnings"], skip_thread_ids=skip_ids)
+            try:
+                # An interrupt must reach the server before any archive I/O or lock wait.
+                if args.command == "interrupt":
+                    lifecycle.migrate(receipt["warnings"])
+                skip_ids = {tid for tid in (getattr(args, "thread", None), receipt.get("thread_id")) if isinstance(tid, str) and tid}
+                _flush_pending_archives(client, lifecycle, args.timeout, receipt["warnings"], skip_thread_ids=skip_ids)
+            except (OSError, ValueError) as exc:
+                receipt["warnings"].append(f"Deferred pending archive sweep: {exc}")
     except (ValueError, OSError, EOFError, WebSocketError, RuntimeError, TimeoutError) as exc:
         receipt["errors"].append(str(exc))
     except KeyboardInterrupt:

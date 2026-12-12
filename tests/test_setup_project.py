@@ -415,7 +415,9 @@ class SetupProjectTests(ProjectTestCase):
         project = self.create_project("policy-refresh")
         agents = project / "AGENTS.md"
         header, footer = b"Local rules\n", b"\nLocal notes\n"
-        original = header + f"{generator.AGENTS_BEGIN}\nold\n{generator.AGENTS_END}".encode() + footer
+        (project / "core").mkdir()
+        (project / "core/invariants.md").write_text("Local file", encoding="utf-8")
+        original = header + f"{generator.AGENTS_BEGIN}\n`core/invariants.md`\n{generator.AGENTS_END}".encode() + footer
         agents.write_bytes(original)
         config = project / generator.PROJECT_CONFIG
         command = self.setup_cli_command(project)
@@ -427,7 +429,9 @@ class SetupProjectTests(ProjectTestCase):
 
         saved = invoke("--implementation-policy", "adaptive", "--write")
         self.assertFalse(saved["agents_block"]["enabled"])
-        self.assertTrue(saved["warnings"])
+        warning, = saved["warnings"]
+        self.assertEqual(("agents_block_not_refreshed", "AGENTS.md"), (warning["kind"], warning["path"]))
+        self.assertTrue(warning["reason"])
         self.assertEqual(original, agents.read_bytes())
         self.assertEqual("adaptive", json.loads(config.read_bytes())["implementation_policy"])
         before = config.read_bytes()
@@ -438,6 +442,18 @@ class SetupProjectTests(ProjectTestCase):
         self.assertEqual(header + generator.render_agents_block() + footer, agents.read_bytes())
         self.assertEqual(before, config.read_bytes())
         self.assertEqual("no_changes", invoke("--manage-agents", "--write")["transaction"])
+
+    def test_discover_paths_from_project_and_provider_rules_around_managed_instructions(self):
+        project = self.create_project("provider-paths")
+        for name in ("local.md", "provider.md", "tail.md"):
+            (project / name).write_text("Rule", encoding="utf-8")
+        self.apply_setup(self.config(project, project_rules_sources=(("domain:project-rules", b"Read `provider.md`"),)))
+        agents = project / "AGENTS.md"
+        agents.write_bytes(b"`local.md`\n" + agents.read_bytes() + b"\n`tail.md`")
+        result = generator.run_setup(self.config(project))
+        self.assertEqual("needs_decision", result["discovery"]["status"])
+        self.assertEqual({"local.md", "provider.md", "tail.md"},
+                         {item["path"] for item in result["discovery"]["unresolved"]})
 
     def test_implementation_policy_is_optional_preserved_and_validated(self):
         project = self.create_project("implementation-policy")

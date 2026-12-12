@@ -111,7 +111,9 @@ def check_readonly_snapshots(report: dict, snapshots: dict[Path, WorktreeSnapsho
         report.update(readonly_check="failed", readonly_violations=violations, status="error",
                       next_action="只读护栏触发：请先核对工作区意外改动再决定是否采纳本次回复。")
     elif missing or not snapshots:
-        report.update(readonly_check="unverified", next_action="缺少完整 Git 快照，只读未验证。")
+        report["readonly_check"] = "unverified"
+        if report.get("status") == "completed":
+            report["next_action"] = "缺少完整 Git 快照，只读未验证。"
     else:
         report["readonly_check"] = "passed"
 

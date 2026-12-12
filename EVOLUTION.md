@@ -4,9 +4,14 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.25`。发布身份以 annotated tag `v2.1.25` 及远端核对结果为准。
-- 当前源码版本：`2.1.25`。
-- 待发布 Scope：Codex 桌面协同延迟归档改为独立线程生命周期记录，使用会话级锁与意图代际协调续接、取消、完成与惰性扫描；首次写操作迁移旧队列并保留备份。升级前停止旧版脚本进程，不支持新旧脚本同时写入。CLI 参数与 30 分钟默认延迟不变。
+- 当前发布版本：`2.1.26`。发布身份以 annotated tag `v2.1.26` 及远端核对结果为准。
+- 当前源码版本：`2.1.26`。
+- 暂无待发布改动。
+- `2.1.26` 更新了 Codex 桌面适配、项目实施策略和跨模型协作。312 项单元测试通过，Gemini 复审通过。升级前请查看[兼容边界](#兼容边界)。
+  - Codex 桌面适配按会话核对模型、Code Mode、v2 协作和长任务能力，支持获准的 Astra 对照，保留默认子代理选型。统一单次外呼与正式评审的选路，更新六个手动技能。
+  - 项目实施策略覆盖直接修改、规划、实施、交接和评审。接入工具区分插件说明和项目规则，更新策略时保留结构化告警。
+  - Gemini、OMP 和 CBC 核对续接及回合内的模型和推理档位。共享桌面、队列和 CLI 按顺序保留分段答复，提示缺失的最终答复。只读核验区分检测到改动和缺少快照，保留登录失败提示。
+  - Codex 桌面延迟归档改为每个线程独立记录，使用会话级锁与意图代际协调续接、取消、完成与惰性扫描。首次写操作迁移旧队列并保留备份，`interrupt` 优先处理中断。CLI 参数与 30 分钟默认延迟不变。
 - `2.1.25` 修复 Antigravity 侧 Codex 桌面共享 `app-server` 协同（`codex_app_server.py`）延迟归档漏归档问题：`_is_thread_idle_at_completed_turn()` 放行 `notLoaded` 状态（避免闲置卸载后的已完成单轮线程在惰性扫描时被静默丢弃），且对原本已在延迟归档队列中的线程执行 `send --thread` 续聊（未传 `--no-archive`）时自动以新轮次顺延重新入队 30 分钟；同步更新 `runtime-adapter.md` 说明与 `tests/test_codex_app_server.py` 单测。该版经 20 项 `tests.test_codex_app_server` 单测、`cprobe` 差异核对与发布身份检查核实。
 - `2.1.24` 在 `planner/SKILL.md` 补充 Spec 送审或直接交用户审阅前的收口自检：要求先删掉不影响目标与验收的多余步骤、概念和铺垫，清掉 AI 套话、空洞修饰词和废话，只保留直接、克制、可执行的表达。该版经 `cprobe` 差异核对与发布身份检查核实。
 - `2.1.23` 优化 CBC（`cbc_acp.py`）只读审查效率与超时收口机制：将默认思考强度从 `high` 调整为 `medium`；工具白名单扩展为 `Read,Glob,Grep,Bash` 并在 CBC 角色模板中注入只读批量检索软约束（优先 `rg`、单次 `svn diff` 与脚本批量读多文件行段）；在 `acp_common.py` 重置新轮次 `prompt()` 状态并在 `cbc_acp.py` 新增两阶段软超时收口（`--wrapup-timeout`，默认 `90` 秒，`--timeout >= 120` 自动生效，探索触达软超时后以相同工具与思考档位重启进程 `session/resume` 维持 Prompt Cache 热命中并发送收口指令）；在 `external-agents.md` 同步更新 CBC 约定并新增第 6 节派发组织策略（并行分路与靶子聚焦），同步更新 `tests/test_cbc_acp.py` 与 `tests/test_agy_acp.py`。该版经 45 项 `test_cbc_acp` / `test_agy_acp` 单测、CLI 契约测试及本机真实 `codebuddy` 240s 热缓存软超时收口实测核实。
@@ -42,10 +47,13 @@
 
 ## 兼容边界
 
+- 升级前停止旧版桌面协同脚本进程。新旧脚本不能同时写入归档队列。
+- 项目未设置实施策略时保留原配置格式。写入 `implementation_policy` 前，先升级所有读取该项目配置的插件。`2.1.25` 会拒绝包含这个字段的 `.sacha/project.json`，即使值为 `strict`。
 - 支持 Codex 和 Antigravity。Claude Code、DeepSeek Harness（DSH）、Cursor 与 Pi 的旧适配或市场入口已移除。Codex 原生子代理要求当前 v2 能力，旧接口和型号自动回退已移除。
 - `2.1.0` 起不再内置 1.x `workflow-rule.md`（Schema v3/v4）迁移参数（`--migrate-legacy`）与文档生成器旧 `sections` / `ai_handoff` 输入格式；既有 `.sacha/project.json` 缺失但受管 `AGENTS.md` 仍引用它的保护，以及 `--replace-legacy-project-rules` 保持不变。
 - Codex 实施代理使用 `sacha-executor.toml`（`sacha_executor`）。获授权的 setup 仅清理归属和旧身份均匹配的 `sacha-executer.toml`，归属有冲突的文件及既有 DeepSeek 安装文件保留。
-- OMP（Oh My Pi）作为双宿主跨模型评审在 L2 双模型评审或用户明确指定时的外部代理，经 `omp_acp.py` 以 `read,grep,glob` 只读工具集配合 Git 前后快照校验执行 ACP 调用（日常主力在 Gemini 与 GPT 之间优先互配，不自动降级到 OMP）；默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `~/.sacha/omp.json` 覆盖。CBC 入口（`cbc_acp.py`）保留供用户显式指定使用，直接支持项目目录作 `--cwd`（仓库内自动借系统临时目录放置角色文件）并配合 Git 前后快照校验，新会话仍需显式或本机配置提供模型，自定义入口由发布目录外的本机配置（`~/.sacha/cbc.json`）提供。
+- OMP（Oh My Pi）作为双宿主跨模型评审在 L2 双模型评审或用户明确指定时的外部代理，经 `omp_acp.py` 以 `read,grep,glob` 只读工具集配合 Git 前后快照校验执行 ACP 调用（日常主力在 Gemini 与 GPT 之间优先互配，不自动降级到 OMP）。默认沿用本机 OMP 已配模型与思考强度，支持显式参数、环境变量与发布目录外的 `~/.sacha/omp.json` 覆盖。
+- CBC 入口（`cbc_acp.py`）保留供用户显式指定使用。项目目录可直接用作 `--cwd`，角色文件始终放在系统临时目录，Git 工作区使用前后快照校验。新会话仍需显式或本机配置提供模型，自定义入口由发布目录外的本机配置（`~/.sacha/cbc.json`）提供。
 - 发版与项目接入各自授权。旧项目文件及部署 Profile 由后续获授权的 setup 单独处理。历史 Spec 保留原状态，新 Spec 统一使用「待批准」「已批准」「已完成」。
 
 ## 后续方向

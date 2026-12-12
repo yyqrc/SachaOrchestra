@@ -202,7 +202,9 @@
 
 使用 [agy_acp.py](scripts/agy_acp.py)，读取 [setup-agents](../../skills/setup-agents/SKILL.md) 保存的连接和认证并随调用握手；缺少连接或认证配置时返回 `not_configured`。工作目录须已核实角色来源和权限；如果项目里存在同名角色或超出授权的资料，改用只放获准输入和角色配置的隔离目录。
 
-客户端以 `agy acp --agent <角色名> --sandbox` 启动，每个源目录单独传一次 `--add-dir`。先核对会话 `config_options` 公布的可用模型和推理级别：用户未指定时，普通探索可选默认或中等成本档位配 `thought_level=medium`，重要方案质询、方案评审、前端设计品味把关或高风险结果评审优先选高思考档位（如 `thought_level=high`，按实际可用选项确认）；用户指定了模型或推理级别时按指定传入（两项都指定时先选模型），并用回执核对生效值；续接优先使用本次显式选择，其余沿用上轮 `session` 的确认值或旧回执 `config_options` 中的有效值。此前型号缺失、证据冲突或服务不能确认时，在发送正文前停止。核对 `session.confirmed_model` 和 `session.confirmed_thinking`，缺少证据时不得认定精确匹配。
+客户端以 `agy acp --agent <角色名> --sandbox` 启动，每个源目录单独传一次 `--add-dir`。先核对会话 `config_options` 公布的可用模型和推理级别。用户未指定时，普通探索可选默认或中等成本档位配 `thought_level=medium`，重要方案质询、方案评审、前端设计品味把关或高风险结果评审优先选高思考档位（如 `thought_level=high`，按实际可用选项确认）。用户指定的模型或推理级别按指定传入，并用回执核对生效值。
+
+续接优先使用本次显式选择，其余沿用上轮 `session` 的确认值或旧回执 `config_options` 中的有效值。先选模型，再按该模型公布的选项设置推理级别。仅当显式换到不提供推理选项的另一型号时，才省略继承的档位。显式指定的档位不能省略。需要沿用的型号缺失、证据冲突或服务不能确认选择时，在发送正文前停止。核对 `session.confirmed_model` 和 `session.confirmed_thinking`，缺少证据时不得认定精确匹配。
 
 <a name="3-证据"></a>
 
