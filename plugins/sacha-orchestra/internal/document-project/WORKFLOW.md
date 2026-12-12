@@ -8,7 +8,7 @@
 
 1. **先识别调用入口，再决定是否读取 `.sacha/project.json`**：
    - **用户直接指定符合要求的项目内发布文档路径**：用户在文档请求里直接给出了项目 `root` 内的 Markdown 文件路径，且文档类型是 `change-archive` 或 `system-guide`。这种入口直接沿用该请求的写入授权（`trigger: "human-request"`），无需读取项目接入配置；根据文件是否存在选 `create` 或 `update`（更新时读取原文并算出 `expected_target_sha256`）。由配置派生的目录、Roadmap 和 Project Context 不走这个入口，即使请求里提到了路径，也按下面对应规则处理。
-   - **其他显式文档请求**：用户明确要求写文档，但未指定符合上述条件的发布文档路径时，按项目根目录的 `.sacha/project.json` 处理。如果缺少该配置，先按 [setup-project](../../skills/setup-project/SKILL.md) 补齐接入配置，只处理当前这次文档请求。
+   - **其他显式文档请求**：用户明确要求写文档，但未指定符合上述条件的发布文档路径时，按项目根目录的 `.sacha/project.json` 处理。缺配置时先准备可独立完成的正文。只有已获明确配置授权时才用 [setup-project](../../skills/setup-project/SKILL.md) 补齐，否则暂停依赖该配置的写入并说明缺项。
    - **由 Roadmap 技能调用**：直接沿用 Roadmap 选好的 `template_profile`、完整正文和写入参数（阶段、依赖和对应 Spec 由 Roadmap 决定）。
    - **由 `closeout` 转发的显式存档**：以 `trigger: "human-request"` 按显式请求处理，不读取、修改或替代 Spec。
    - **自动存档**：使用 `trigger: "goal-closeout"`，只采用已完成 Spec 对应的最终事实。
