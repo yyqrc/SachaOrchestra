@@ -74,7 +74,7 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 
 ## 4. CBC：CodeBuddy Code ACP（显式指定保留）
 
-仅在用户明确指定 CBC 时使用 [cbc_acp.py](../scripts/cbc_acp.py) 和本机已登录的 CodeBuddy CLI。`--cwd` 可直接传目标项目目录（当目录位于 Git 仓库内时，脚本自动在系统临时目录放置 `.codebuddy/agents/<role>.md` 并把项目目录挂入 `--add-dir`，不污染项目工作区）。
+仅在用户明确指定 CBC 时使用 [cbc_acp.py](../scripts/cbc_acp.py) 和本机已登录的 CodeBuddy CLI。`--cwd` 可直接传目标项目目录（脚本始终在系统临时目录放置 `.codebuddy/agents/<role>.md` 并把项目目录挂入 `--add-dir`，不污染项目工作区）。
 
 客户端以 `codebuddy --acp` 启动，在 `--permission-mode dontAsk` 下开放 `Read,Glob,Grep,Bash` 工具（通过角色提示词软约束 `Bash` 仅用于只读批量检索，如 `git diff`/`svn diff` 或脚本批量读多文件行段，减少串行轮次并避免 Prompt Cache 失效），不再手工拼接路径 glob 白名单。不要用 `cbc --print` 替代 ACP 会话调用。对目标 Git 工作区在回合前后自动核对 `HEAD` 与文件快照，发现只读期间有改动会记入 `readonly_violations` 并以非零退出；鉴权失败时在 `next_action` 提示执行 `codebuddy login` 且不要原地连续重试。
 
@@ -96,6 +96,8 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 回执只保存续接和取证必需的实际模型、启动路径及服务返回内容，保存在仓库外。`forced_shutdown` 表示客户端关闭标准输入后回收了仍在运行的进程；结合 `stop_reason` 和 `process_exit_code` 核对结果。
 
 ## 5. 结果与证据
+
+OMP 和 CBC 的 `readonly_check` 只反映 Git 快照中的净变化。`passed` 表示所有目标均完成核对且未检测到变化，`failed` 表示检测到改动，`unverified` 表示缺少完整快照，`not_requested` 表示没有发送任务。必须强制只读时，应选择具有相应限制的已授权通道。
 
 收到外部 Agent 的探索或评审回复后，主任务核对结果并立即在主会话发一条简短进度，说明实际使用的 Agent 和回复的核心意见（初评和每次复评分别汇报，评审要写出对方的结论），同时附上本轮原始结果或回执链接。会话 ID 仅在首次展示或发生变化时列出。
 

@@ -116,7 +116,9 @@ def fake_agent():
                 continue
             assert auth or cached_login == "active"
             session = params.get("sessionId") or uuid.uuid4().hex
-            state = Path(session + ".fake-session")
+            # CBC stores sessions outside the ephemeral staged role directory.
+            storage = Path(os.environ["SACHA_TEST_SESSION_DIR"]) if codebuddy else Path.cwd()
+            state = storage / (session + ".fake-session")
             if method == "session/new":
                 state.write_text("", encoding="utf-8")
             else:
@@ -131,7 +133,7 @@ def fake_agent():
                             "content": {"type": "text", "text": "replayed"},
                         },
                     })
-            result = {"sessionId": session, "configOptions": [model]}
+            result = {"sessionId": session, "configOptions": [model, effort]}
             if codebuddy:
                 result.update(currentAgentName="sacha-reviewer", configOptions=[model, effort])
         elif method == "session/set_config_option":
@@ -140,7 +142,7 @@ def fake_agent():
                 effort["currentValue"] = params["value"]
             else:
                 model["currentValue"] = params["value"]
-            result = {"configOptions": [model, effort] if codebuddy else [model]}
+            result = {"configOptions": [model, effort]}
         elif method == "session/prompt":
             assert params["sessionId"] == session
             text = params["prompt"][0]["text"]
@@ -276,6 +278,24 @@ class AcpClientTests(unittest.TestCase):
         first["session"]["agent"] = "sacha-reviewer"
         code, mismatch = self.invoke("recall", first)
         self.assertEqual((2, "not_sent"), (code, mismatch["turn_state"]))
+
+    def test_restore_model_and_effort_before_resume_or_load(self):
+        code, first = self.invoke("remember alpha", extra=(
+            "--set-config", "thought_level=low", "--set-config", "model=gemini-test"))
+        self.assertEqual(0, code, first)
+        for load in (False, True):
+            code, resumed = self.invoke("recall", first, load=load)
+            self.assertEqual(0, code, resumed)
+            self.assertEqual("alpha", resumed["text"])
+            self.assertEqual("gemini-test", resumed["session"]["confirmed_model"])
+            self.assertEqual("low", resumed["session"]["confirmed_thinking"])
+            self.assertEqual(first["session"], resumed["session"])
+        code, overridden = self.invoke("recall", first, extra=("--set-config", "thought_level=medium"))
+        self.assertEqual(0, code, overridden)
+        self.assertEqual("medium", overridden["session"]["confirmed_thinking"])
+        first["config_options"][0]["currentValue"] = "removed-model"
+        code, refused = self.invoke("recall", first)
+        self.assertEqual((2, "not_sent"), (code, refused["turn_state"]))
 
     def test_result_file_is_complete_utf8_and_can_be_resumed_without_rewriting(self):
         first_path = self.root / "初评.json"

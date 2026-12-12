@@ -23,7 +23,7 @@ sys.path[:0] = [str(script.parents[3] / "scripts")]
 try:
     from archive_lifecycle import ArchiveLifecycle
     from acp_common import (
-        auth_hint_for_error, check_result_file, diff_worktree_snapshots, emit_result, snapshot_git_worktree,
+        auth_hint_for_error, check_result_file, check_readonly_snapshots, emit_result, snapshot_git_worktree,
     )
 finally:
     del sys.path[:1]
@@ -736,6 +736,7 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
                 candidate = Path(thread["cwd"])
                 if candidate.is_dir():
                     verify_dir = candidate
+            session_config = resumed
             effective_policy = resumed.get("approvalPolicy") or thread.get("approvalPolicy")
             if isinstance(effective_policy, str) and effective_policy:
                 receipt["approval_policy"] = effective_policy
@@ -763,6 +764,7 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
             except (OSError, ValueError) as exc:
                 receipt["warnings"].append(f"Could not register auto-archive intent for thread {thread_id}: {exc}")
         receipt["cwd"] = str(cwd)
+        session_config = started
         effective_policy = started.get("approvalPolicy") or thread.get("approvalPolicy")
         if isinstance(effective_policy, str) and effective_policy:
             receipt["approval_policy"] = effective_policy
@@ -779,6 +781,8 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
                 receipt["warnings"].append(f"Could not set desktop thread title: {exc}")
 
     receipt["thread_id"] = thread_id
+    receipt["session_model"] = session_config.get("model")
+    receipt["session_reasoning_effort"] = session_config.get("reasoningEffort")
     # Discard stale buffered events collected prior to our turn/start, while noting any pre-existing turn IDs.
     for buffered in client.inbox:
         bparams = buffered.get("params") if isinstance(buffered.get("params"), dict) else {}
@@ -788,14 +792,11 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
                 existing_turn_ids.add(bturn)
     client.inbox.clear()
 
-    readonly_before = None
-    if getattr(args, "verify_readonly", False):
-        if verify_dir is None:
-            receipt["warnings"].append("--verify-readonly was requested, but target working directory could not be determined")
-        else:
-            readonly_before = snapshot_git_worktree(verify_dir)
-            if readonly_before is None:
-                receipt["warnings"].append(f"--verify-readonly skipped: {verify_dir} is not a Git worktree or git status failed")
+    snapshots = {}
+    if args.verify_readonly and verify_dir is not None:
+        snapshots[verify_dir] = snapshot_git_worktree(verify_dir)
+    elif args.verify_readonly:
+        receipt["warnings"].append("Unable to determine the target working directory")
 
     client_message_id = f"sacha-{uuid.uuid4()}"
     turn_params: dict[str, object] = {
@@ -845,7 +846,7 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
     receipt.update(turn_id=turn_id, turn_state="running")
 
     auto_archive = bool(args.archive) or ((created_new_thread or generation is not None) and not bool(args.no_archive))
-    last_message = None
+    seen_answers: set[str] = set()
     saw_turn_started = False
     seen_user_messages: set[str] = set()
     own_user_message_seen = False
@@ -870,7 +871,10 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
                 receipt["warnings"].append(f"Desktop interaction requested during turn: {method}")
                 continue
 
-            if method == "turn/started":
+            if method == "model/rerouted" and event_turn == turn_id:
+                receipt["model_reroutes"].append({key: params.get(key) for key in ("fromModel", "toModel", "reason")})
+                receipt["warnings"].append("Model rerouted during this turn; check model coverage")
+            elif method == "turn/started":
                 saw_turn_started = True
             elif method in ("item/started", "item/completed"):
                 item = params.get("item") if isinstance(params.get("item"), dict) else {}
@@ -885,11 +889,19 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
                     if len(seen_user_messages) > 1:
                         foreign_user_message_seen = True
                 elif method == "item/completed" and item_type == "agentMessage" and isinstance(item.get("text"), str):
-                    last_message = item["text"]
+                    phase = item.get("phase")
+                    if phase not in (None, "partial_answer", "final_answer") or not item["text"].strip():
+                        continue
+                    item_id = item.get("id")
+                    if isinstance(item_id, str) and item_id:
+                        if item_id in seen_answers:
+                            continue
+                        seen_answers.add(item_id)
+                    receipt["answer_messages"].append({"id": item_id, "phase": phase, "text": item["text"]})
+                    receipt["last_message"] = item["text"]
             elif method == "turn/completed":
                 finished = params.get("turn") if isinstance(params.get("turn"), dict) else {}
                 turn_status = finished.get("status") or "completed"
-                receipt["last_message"] = last_message
                 if foreign_user_message_seen or merged_into_existing or (
                     (not created_new_thread)
                     and (not saw_turn_started or not own_user_message_seen)
@@ -928,7 +940,6 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
         receipt["turn_state"] = "timeout" if isinstance(exc, TimeoutError) else "interrupted"
         receipt["archive_status"] = "skipped" if auto_archive else "not_requested"
         receipt["archived"] = None
-        receipt["last_message"] = last_message
         receipt["errors"].append(str(exc) or "Turn wait stopped before completion")
         # Only auto-interrupt a newly created thread exclusively owned by this invocation;
         # never auto-interrupt a resumed thread or a newly created thread with pre-existing/foreign input.
@@ -947,26 +958,19 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
             )
         return
 
-    if turn_cleanly_completed and readonly_before is not None and verify_dir is not None:
-        readonly_after = snapshot_git_worktree(verify_dir)
-        if readonly_after is None:
-            receipt["warnings"].append(f"--verify-readonly post-check failed: could not snapshot {verify_dir}")
-        else:
-            violations = diff_worktree_snapshots(readonly_before, readonly_after)
-            if violations:
-                receipt["readonly_violations"] = violations
-                receipt["status"] = "error"
-                receipt["warnings"].extend(violations)
-                receipt["errors"].append("Read-only verification failed: target worktree changed during turn")
-                receipt["next_action"] = "只读护栏触发：请先核对工作区意外改动再决定是否采纳本次回复。"
-                return
-
-    if turn_cleanly_completed:
-        receipt["next_action"] = (
-            "只读工作区核对通过；请逐条回代码核实对方意见后再采纳。"
-            if getattr(args, "verify_readonly", False)
-            else "请结合真实代码与实测证据核实回复结果后再采纳。"
-        )
+    if args.verify_readonly:
+        check_readonly_snapshots(receipt, snapshots)
+        if receipt["readonly_check"] == "failed":
+            receipt["warnings"].extend(receipt["readonly_violations"])
+            receipt["errors"].append("Read-only verification failed: target worktree changed during turn")
+            return
+        if receipt["readonly_check"] == "passed":
+            receipt["next_action"] = "只读工作区核对通过；请逐条回代码核实对方意见后再采纳。"
+    else:
+        receipt["next_action"] = "请结合真实代码与实测证据核实回复结果后再采纳。"
+    if not receipt["answer_messages"] or receipt["answer_messages"][-1]["phase"] == "partial_answer":
+        receipt["warnings"].append("No final answer received; turn completion alone does not establish a review verdict")
+        receipt["next_action"] += " 未收到完整答复，不能据此认定评审通过。"
 
     if turn_cleanly_completed and auto_archive:
         if generation is None:
@@ -1115,6 +1119,11 @@ def main() -> int:
         receipt["title"] = None
         receipt["approval_policy"] = None
         receipt["readonly_violations"] = []
+        receipt["readonly_check"] = "unverified" if args.verify_readonly else "not_requested"
+        receipt["requested_model"] = args.model
+        receipt["requested_reasoning_effort"] = args.reasoning_effort
+        receipt["model_reroutes"] = []
+        receipt["answer_messages"] = []
         receipt["next_action"] = None
         receipt["archive_status"] = "skipped" if auto_archive_requested else "not_requested"
         receipt["archived"] = None

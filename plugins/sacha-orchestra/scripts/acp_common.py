@@ -27,11 +27,14 @@ AUTH_ERROR_RE = re.compile(
 )
 
 
-def snapshot_git_worktree(directory: Path) -> tuple[str | None, dict[str, tuple[int, int] | None]] | None:
+WorktreeSnapshot = tuple[str, dict[str, tuple[str, str | None, int | None, int | None]]]
+
+
+def snapshot_git_worktree(directory: Path) -> WorktreeSnapshot | None:
     """Capture HEAD and dirty/untracked file metadata for a Git worktree; return None if not a Git repo."""
     try:
         head_proc = subprocess.run(
-            ["git", "-C", str(directory), "rev-parse", "HEAD"],
+            ["git", "-C", str(directory), "rev-parse", "--show-toplevel", "HEAD"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -50,45 +53,67 @@ def snapshot_git_worktree(directory: Path) -> tuple[str | None, dict[str, tuple[
     except (OSError, subprocess.SubprocessError):
         return None
 
-    head = head_proc.stdout.strip() or None
-    entries: dict[str, tuple[int, int] | None] = {}
-    tokens = status_proc.stdout.split(b"\0")
-    i = 0
-    while i < len(tokens):
-        token = tokens[i]
-        i += 1
-        if len(token) < 4:
+    root, sep, head = head_proc.stdout.rstrip("\n").rpartition("\n")
+    if not sep or not root or not head:
+        return None
+    # Porcelain v1 -z paths are relative to the repository, even from a subdirectory.
+    entries = {}
+    tokens = iter(status_proc.stdout.split(b"\0"))
+    for token in tokens:
+        if not token:
             continue
-        status_code = token[:2].decode("utf-8", errors="replace")
-        rel_path = token[3:].decode("utf-8", errors="replace")
-        if status_code[0] in ("R", "C") and i < len(tokens):
-            i += 1
-        full_path = directory / rel_path
+        code = token[:2].decode("ascii")
+        name = os.fsdecode(token[3:])
+        source = os.fsdecode(next(tokens, b"")) if "R" in code or "C" in code else None
+        if not name or source == "":
+            return None
         try:
-            st = full_path.lstat()
-            entries[rel_path] = (st.st_size, st.st_mtime_ns)
+            st = (Path(root) / name).lstat()
+            entries[name] = (code, source, st.st_size, st.st_mtime_ns)
+        except FileNotFoundError:
+            if "D" not in code:
+                return None
+            entries[name] = (code, source, None, None)
         except OSError:
-            entries[rel_path] = None
+            return None
     return head, entries
 
 
-def diff_worktree_snapshots(
-    before: tuple[str | None, dict[str, tuple[int, int] | None]],
-    after: tuple[str | None, dict[str, tuple[int, int] | None]],
-) -> list[str]:
+def diff_worktree_snapshots(before: WorktreeSnapshot, after: WorktreeSnapshot) -> list[str]:
     violations: list[str] = []
     head_before, files_before = before
     head_after, files_after = after
     if head_before != head_after:
         violations.append(f"Git HEAD changed during read-only turn: {head_before} -> {head_after}")
     changed_paths = sorted(
-        p for p in (set(files_before) | set(files_after)) if files_before.get(p) != files_after.get(p)
+        p for p in files_before.keys() | files_after.keys()
+        if p not in files_before or p not in files_after or files_before[p] != files_after[p]
     )
     if changed_paths:
         preview = ", ".join(changed_paths[:20])
         suffix = f" (+{len(changed_paths) - 20} more)" if len(changed_paths) > 20 else ""
         violations.append(f"Worktree files changed during read-only turn: {preview}{suffix}")
     return violations
+
+
+def check_readonly_snapshots(report: dict, snapshots: dict[Path, WorktreeSnapshot | None]) -> None:
+    violations = []
+    missing = []
+    for directory, before in snapshots.items():
+        after = snapshot_git_worktree(directory) if before is not None else None
+        if after is None:
+            missing.append(str(directory))
+        else:
+            violations.extend(diff_worktree_snapshots(before, after))
+    if missing:
+        report.setdefault("warnings", []).append("Git snapshot unavailable: " + ", ".join(missing))
+    if violations:
+        report.update(readonly_check="failed", readonly_violations=violations, status="error",
+                      next_action="只读护栏触发：请先核对工作区意外改动再决定是否采纳本次回复。")
+    elif missing or not snapshots:
+        report.update(readonly_check="unverified", next_action="缺少完整 Git 快照，只读未验证。")
+    else:
+        report["readonly_check"] = "passed"
 
 
 def auth_hint_for_error(message: str, login_hint: str) -> str | None:
@@ -427,7 +452,7 @@ def configure(client: AcpClient, requested: list[str]):
         raise AcpError("Dependent ACP options changed an explicit selection")
 
 
-def load_resume_session(path: Path | None, identity: dict, *, accept_termination=False, accept_cancelled=False):
+def load_resume_receipt(path: Path | None, identity: dict, *, accept_termination=False, accept_cancelled=False):
     if path is None:
         return None
     previous = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -449,7 +474,7 @@ def load_resume_session(path: Path | None, identity: dict, *, accept_termination
         or not session["sessionId"]
     ):
         raise AcpError("Continuation requires a matching settled session result")
-    return session
+    return previous
 
 
 def open_session(

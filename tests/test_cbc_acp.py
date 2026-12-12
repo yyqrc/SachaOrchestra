@@ -34,6 +34,7 @@ class CodeBuddyDispatchTests(unittest.TestCase):
         self.config.parent.mkdir()
         self.enterContext(patch.object(Path, "home", return_value=self.user_home))
         self.enterContext(patch.dict(cbc.os.environ, {
+            "SACHA_TEST_SESSION_DIR": str(self.user_home),
             "CODEX_HOME": str(self.codex_home), "SACHA_CBC_CONFIG": "",
             "SACHA_CBC_MODEL": DEFAULT_MODEL, "SACHA_CBC_THINKING": "", "SACHA_CBC_ENTRY": "",
             "GEMINI_API_KEY": "synthetic-parent-gemini-key",
@@ -307,6 +308,25 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                     with self.assertRaisesRegex(cbc.AcpError, "SACHA_CBC_ENTRY"):
                         cbc.launcher(str(shim))
 
+    def test_plain_cwd_preserves_existing_role_across_handshake_and_resume(self):
+        root = self.user_home / "plain"
+        role = root / ".codebuddy/agents/sacha-reviewer.md"
+        role.parent.mkdir(parents=True)
+        role.write_bytes(b"existing role")
+        receipt = self.user_home / "handshake.json"
+        code, first, _ = self.invoke(root, "--result-file", str(receipt))
+        self.assertEqual((0, "session_ready"), (code, first["status"]))
+        self.assertEqual(b"existing role", role.read_bytes())
+        prompt = self.user_home / "read.txt"
+        prompt.write_text("read-files " + json.dumps([str(role)]), encoding="utf-8")
+        code, resumed, _ = self.invoke(root, "--resume-result", str(receipt), "--prompt-file", str(prompt))
+        self.assertEqual(0, code, resumed)
+        self.assertEqual(first["session"], resumed["session"])
+        self.assertEqual("existing role", resumed["text"])
+        self.assertEqual("unverified", resumed["readonly_check"])
+        self.assertEqual([role], [path for path in root.rglob("*") if path.is_file()])
+        self.assertEqual(b"existing role", role.read_bytes())
+
     def test_git_repo_cwd_stages_role_outside_repo_without_polluting_worktree(self):
         with tempfile.TemporaryDirectory() as temp:
             repo = Path(temp).resolve() / "repo"
@@ -534,7 +554,11 @@ class CodeBuddyDispatchTests(unittest.TestCase):
                 self.assertEqual(start.call_args.args[0][-2:], ["--model", previous_model])
                 self.assertEqual((report["session_method"], report["session"]["confirmed_model"]),
                                  ("session/load", previous_model))
-                client.request.assert_any_call("session/load", cwd=str(cwd), mcpServers=[], sessionId=session_id)
+                argv, role_root = start.call_args.args[:2]
+                self.assertNotEqual(cwd, role_root)
+                self.assertFalse(role_root.exists())
+                self.assertEqual(str(cwd), argv[argv.index("--add-dir") + 1])
+                client.request.assert_any_call("session/load", cwd=str(role_root), mcpServers=[], sessionId=session_id)
                 self.assertEqual(client.request.call_count, 3)
 
                 receipt.write_text(json.dumps({**prior, "process_exit_code": None}), encoding="utf-8")

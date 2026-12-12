@@ -203,6 +203,8 @@ class ReleaseScriptTests(unittest.TestCase):
             for manifest in manifests:
                 original = manifest.read_text(encoding="utf-8")
                 fields = [("version", "999.0.0"), ("name", "wrong-plugin"), ("hooks", {})]
+                if manifest == manifests[0]:
+                    fields.append(("extensions", {"com.openai": {"hooks": "./empty-hooks.json"}}))
                 if manifest == manifests[1]:
                     fields.extend(("skills", value) for value in (
                         None, "./missing-skills/", "./README.md", "./core/", "../../tests", str(plugin / "skills"),

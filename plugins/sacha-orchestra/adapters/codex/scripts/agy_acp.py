@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 try:
     from acp_common import (
         ROLES, AcpClient, AcpError, RemoteError, check_result_file, configure,
-        emit_result, load_resume_session, open_session, resolve_read_dirs,
+        emit_result, load_resume_receipt, open_session, resolve_read_dirs,
     )
 finally:
     del sys.path[0]
@@ -29,6 +29,18 @@ CONNECTION_OWNER = "sacha-orchestra/setup-agents"
 
 def connection_path() -> Path:
     return Path.home() / ".sacha" / "agy.json"
+
+
+def model_settings(options):
+    # Reapply only the two selection families we own, never arbitrary receipt settings.
+    settings = {}
+    for option in options:
+        category = option.get("category") or option.get("id")
+        value = option.get("currentValue")
+        if (option.get("type") == "select" and category in {"model", "thought_level", "thinking"}
+                and isinstance(value, str) and value):
+            settings[option["id"]] = (category, value)
+    return settings
 
 
 def run(args, report: dict, env: dict[str, str]):
@@ -74,7 +86,7 @@ def run(args, report: dict, env: dict[str, str]):
         raise AcpError("Unsupported saved Antigravity authentication method")
 
     identity = {"runtime": RUNTIME, "cwd": str(cwd), "agent": args.agent, "auth": auth_method}
-    previous = load_resume_session(args.resume_result, identity)
+    previous = load_resume_receipt(args.resume_result, identity)
     report["invocation"] = {**identity, "executable": str(path), "read_dirs": read_dirs}
     argv = [str(path), "acp", "--disable-telemetry"]
     if not args.probe:
@@ -91,12 +103,26 @@ def run(args, report: dict, env: dict[str, str]):
         if args.probe:
             report["status"] = "initialized"
             return
-        open_session(client, identity, capabilities, previous_session=previous)
-        configure(client, args.set_config)
+        open_session(client, identity, capabilities, previous_session=previous["session"] if previous else None)
+        prior = model_settings(previous.get("config_options", [])) if previous else {}
+        requested = {key: value for key, (_, value) in prior.items()}
+        for selection in args.set_config:
+            key, _, value = selection.partition("=")
+            requested[key] = value
+        # Selecting a model may replace the available effort options.
+        categories = {item["id"]: item.get("category") or item["id"] for item in report["config_options"]}
+        keys = sorted(requested, key=lambda key: categories.get(key, key) != "model")
+        configure(client, [f"{key}={requested[key]}" for key in keys])
+        confirmed = model_settings(report["config_options"])
+        for category, value in confirmed.values():
+            field = "confirmed_model" if category == "model" else "confirmed_thinking"
+            report["session"][field] = value
         if prompt is None:
             report["status"] = "session_ready"
         else:
             client.prompt(prompt, args.timeout)
+            if model_settings(report["config_options"]) != confirmed:
+                raise AcpError("ACP model or thinking settings changed during the turn")
     finally:
         client.close()
 

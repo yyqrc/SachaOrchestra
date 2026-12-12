@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from acp_common import (
         ROLES, AcpClient, AcpError, RemoteError, auth_hint_for_error, check_result_file, configure,
-        diff_worktree_snapshots, emit_result, find_program, load_resume_session, open_session,
+        check_readonly_snapshots, emit_result, find_program, load_resume_receipt, open_session,
         resolve_read_dirs, snapshot_git_worktree,
     )
 finally:
@@ -188,7 +188,8 @@ def run(args, report):
     if prompt is not None and not prompt.strip():
         raise AcpError("Prompt file is empty")
     identity = {"runtime": "omp-acp", "cwd": str(cwd), "agent": args.agent, "auth": "local-config"}
-    previous = load_resume_session(args.resume_result, identity, accept_cancelled=True)
+    prior_receipt = load_resume_receipt(args.resume_result, identity, accept_cancelled=True)
+    previous = prior_receipt["session"] if prior_receipt else None
     saved = local_config()
     model = select_model(args.model, previous, saved)
     thinking = select_thinking(args.thinking, previous, saved)
@@ -226,7 +227,8 @@ def run(args, report):
         argv.extend(["--thinking", thinking])
 
     watched_dirs = [cwd, *(Path(d) for d in read_dirs if Path(d) != cwd)]
-    snapshots_before = {d: snap for d in watched_dirs if (snap := snapshot_git_worktree(d)) is not None}
+    snapshots_before = {d: snapshot_git_worktree(d) for d in watched_dirs} if prompt is not None else {}
+    report["readonly_check"] = "unverified" if prompt is not None else "not_requested"
 
     client = AcpClient(argv, cwd, env, report)
     try:
@@ -274,19 +276,11 @@ def run(args, report):
     finally:
         client.close()
 
-    if prompt is not None and snapshots_before:
-        violations: list[str] = []
-        for directory, before in snapshots_before.items():
-            after = snapshot_git_worktree(directory)
-            if after is not None:
-                violations.extend(diff_worktree_snapshots(before, after))
-        if violations:
-            report["readonly_violations"] = violations
-            report.update(status="error", error="Read-only verification failed: target worktree changed during turn")
-            report["next_action"] = "只读护栏触发：请先核对工作区意外改动再决定是否采纳本次回复。"
-            return
-
-    if report["status"] == "completed":
+    if prompt is not None:
+        check_readonly_snapshots(report, snapshots_before)
+        if report["readonly_check"] == "failed":
+            report["error"] = "Read-only verification failed: target worktree changed during turn"
+    if report["status"] == "completed" and report["readonly_check"] == "passed":
         report["next_action"] = "请逐条回代码核实对方意见后再采纳。"
 
 

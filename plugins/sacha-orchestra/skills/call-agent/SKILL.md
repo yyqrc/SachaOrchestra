@@ -13,7 +13,7 @@ description: 日常单次调用本机外部 Agent（GPT/Codex、OMP、CBC，或 
 
 - **看方案 / 审改动 / 独立出方案 / 随便问（只读）**：
   - Antigravity 主会话优先用本机 Codex 桌面协同（[codex_app_server.py](../../adapters/antigravity/scripts/codex_app_server.py) `send --cwd <项目目录> --title <简短标题> --approval-policy never --verify-readonly`，底座离线时回退 [codex_exec.py](../../adapters/antigravity/scripts/codex_exec.py)）。
-  - 指定 **OMP** 或 **CBC** 时，直接用 [omp_acp.py](../../scripts/omp_acp.py) 或 [cbc_acp.py](../../scripts/cbc_acp.py)（直接传 `--cwd <项目目录>`，自带只读工具集和 Git 前后快照校验）。
+  - 指定 **OMP** 或 **CBC** 时，直接用 [omp_acp.py](../../scripts/omp_acp.py) 或 [cbc_acp.py](../../scripts/cbc_acp.py)（直接传 `--cwd <项目目录>`，核对 [Git 快照结果](../../adapters/external-agents.md#5-结果与证据)，CBC 的 Bash 仅靠提示限制用途）。
   - Codex 主会话优先按[Codex 适配器](../../adapters/codex/runtime-adapter.md#32-antigravity-acp)调用 Gemini。
 - **派活实施 / 测试验证（写入）**：须已有明确实施或测试授权，按[单写入者边界](../../core/invariants.md#职责与写入边界)用 [codex_app_server.py](../../adapters/antigravity/scripts/codex_app_server.py) 委派给本机 Codex（默认 `--approval-policy never`，不传 `--verify-readonly`）。
 

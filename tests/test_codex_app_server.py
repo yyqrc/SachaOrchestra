@@ -836,13 +836,15 @@ class CodexAppServerTests(unittest.TestCase):
             archive_status="skipped",
             archived=None,
             last_message=None,
+            answer_messages=[],
+            model_reroutes=[],
             errors=[],
             warnings=[],
         )
         args = self.cli["build_parser"]().parse_args(
             ["send", "--cwd", str(self.work), "--prompt-file", str(self.prompt)]
         )
-        self.cli["handle_send"](client, args, direct_receipt)
+        self.cli["handle_send"](client, args, direct_receipt, self.cli["ArchiveLifecycle"](self.archive_queue))
         self.assertTrue(direct_receipt.injected)
         self.assertEqual(direct_receipt["status"], "completed")
         self.assertEqual(direct_receipt["turn_state"], "completed")
@@ -1432,6 +1434,47 @@ class CodexAppServerTests(unittest.TestCase):
             )
         self.assertEqual(ctx.exception.code, 2)
 
+    def test_model_and_answer_evidence_belongs_to_current_turn(self):
+        phases = [("progress", "commentary"), ("A", "partial_answer"), ("A", "partial_answer"),
+                  ("B", "final_answer"), ("late", "commentary")]
+
+        def handler(msg, send):
+            method = msg.get("method")
+            if method == "initialize":
+                send({"id": msg["id"], "result": {"ok": True}})
+            elif method == "thread/start":
+                send({"id": msg["id"], "result": {"thread": {"id": "t"}, "model": "first",
+                                                  "reasoningEffort": "high"}})
+            elif method == "turn/start":
+                send({"id": msg["id"], "result": {"turn": {"id": "r"}}})
+                current = {"threadId": "t", "turnId": "r"}
+                for turn in ("other", "r"):
+                    send({"method": "model/rerouted", "params": {**current, "turnId": turn,
+                          "fromModel": "first", "toModel": "second", "reason": "fixture"}})
+                for text, phase in phases:
+                    item = {"id": text, "type": "agentMessage", "text": text, "phase": phase}
+                    send({"method": "item/completed", "params": {**current, "item": item}})
+                send({"method": "turn/completed", "params": {"threadId": "t",
+                      "turn": {"id": "r", "status": "completed"}}})
+
+        server = FakeAppServer(handler)
+        self.addCleanup(server.close)
+        args = ("--endpoint", server.endpoint, "send", "--cwd", self.work, "--prompt-file", self.prompt,
+                "--model", "requested", "--reasoning-effort", "medium", "--no-archive")
+        code, report, _ = self.invoke(*args)
+        self.assertEqual(0, code)
+        self.assertEqual(("requested", "first", "medium", "high"), (
+            report["requested_model"], report["session_model"],
+            report["requested_reasoning_effort"], report["session_reasoning_effort"]))
+        self.assertEqual(["second"], [entry["toModel"] for entry in report["model_reroutes"]])
+        self.assertEqual(["A", "B"], [item["text"] for item in report["answer_messages"]])
+        self.assertEqual("B", report["last_message"])
+        phases[:] = phases[:1]
+        code, report, _ = self.invoke(*args)
+        self.assertEqual((0, "completed", None, []), (code, report["turn_state"],
+                                                     report["last_message"], report["answer_messages"]))
+        self.assertTrue(report["warnings"])
+
     def test_verify_readonly_detects_worktree_mutation_and_auth_error_sets_next_action(self):
         import subprocess
         git_repo = self.root / "repo"
@@ -1458,7 +1501,11 @@ class CodexAppServerTests(unittest.TestCase):
                     return
                 send({"id": msg["id"], "result": {"thread": {"id": "thr-ro"}}})
             elif m == "turn/start":
-                if mutate["flag"]:
+                if mutate["flag"] == "delete":
+                    tracked.unlink()
+                elif mutate["flag"] == "stage":
+                    subprocess.run(["git", "-C", str(git_repo), "add", "app.txt"], check=True)
+                elif mutate["flag"]:
                     (git_repo / "sneaky.txt").write_text("touched\n", encoding="utf-8")
                 send({"id": msg["id"], "result": {"turn": {"id": "turn-ro"}}})
                 send({"method": "item/completed", "params": {"threadId": "thr-ro", "turnId": "turn-ro", "item": {"type": "agentMessage", "text": "reviewed"}}})
@@ -1488,6 +1535,28 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(receipt["status"], "error")
         self.assertTrue(any("sneaky.txt" in v for v in receipt["readonly_violations"]))
         self.assertIn("只读护栏触发", receipt["next_action"])
+
+        args = ("--endpoint", server.endpoint, "send", "--prompt-file", self.prompt,
+                "--verify-readonly", "--no-archive", "--cwd")
+        nested = git_repo / "nested"
+        nested.mkdir()
+        mutate["flag"] = "delete"
+        code, receipt, _ = self.invoke(*args, nested)
+        self.assertEqual((2, "failed"), (code, receipt["readonly_check"]))
+        self.assertIn("app.txt", receipt["readonly_violations"][0])
+        tracked.write_text("modified", encoding="utf-8")
+        mutate["flag"] = "stage"
+        code, receipt, _ = self.invoke(*args, nested)
+        self.assertEqual((2, "failed"), (code, receipt["readonly_check"]))
+        mutate["flag"] = False
+        code, receipt, _ = self.invoke(*args, self.work)
+        self.assertEqual((0, "unverified"), (code, receipt["readonly_check"]))
+        self.assertNotIn("通过", receipt["next_action"])
+        common = sys.modules["acp_common"]
+        with patch.object(common, "snapshot_git_worktree", return_value=None):
+            code, receipt, _ = self.invoke(*args, git_repo)
+        self.assertEqual((0, "unverified"), (code, receipt["readonly_check"]))
+        self.assertNotIn("通过", receipt["next_action"])
 
         # Auth error surfaces login next_action hint
         mutate["flag"] = False

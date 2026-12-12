@@ -1,7 +1,6 @@
 """Dispatch a read-only Sacha role through the local CodeBuddy Code CLI."""
 
 import argparse
-import contextlib
 import json
 import math
 import os
@@ -15,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
     from acp_common import (
         ROLES, AcpClient, AcpError, RemoteError, auth_hint_for_error, available_values, check_result_file,
-        configure, diff_worktree_snapshots, emit_result, find_program, load_resume_session, npm_shim_entry,
+        configure, check_readonly_snapshots, emit_result, find_program, load_resume_receipt, npm_shim_entry,
         open_session, resolve_read_dirs, snapshot_git_worktree,
     )
 finally:
@@ -124,10 +123,6 @@ def launcher(entry=None):
     return [node, str(path)]
 
 
-def _inside_git_repo(directory: Path) -> bool:
-    return any((parent / ".git").exists() for parent in (directory, *directory.parents))
-
-
 def prepare_role(role_root: Path, role: str):
     frontmatter, _, body = (TEMPLATES / role / "agent.md").read_text(encoding="utf-8").partition("\n---\n")
     description = next(line for line in frontmatter.splitlines() if line.startswith("description: "))
@@ -148,23 +143,20 @@ def run(args, report):
     if prompt is not None and not prompt.strip():
         raise AcpError("Prompt file is empty")
     identity = {"runtime": "cbc-acp", "cwd": str(cwd), "agent": args.agent, "auth": "cached-login"}
-    previous = load_resume_session(args.resume_result, identity, accept_termination=True)
+    prior_receipt = load_resume_receipt(args.resume_result, identity, accept_termination=True)
+    previous = prior_receipt["session"] if prior_receipt else None
     saved = local_config()
     model = select_model(args.model, previous, saved)
     thinking, strict_thinking = select_thinking(getattr(args, "thinking", None), previous, saved)
     argv = launcher(os.environ.get("SACHA_CBC_ENTRY") or saved.get("entry"))
 
     watched_dirs = [cwd, *(Path(d) for d in read_dirs if Path(d) != cwd)]
-    snapshots_before = {d: snap for d in watched_dirs if (snap := snapshot_git_worktree(d)) is not None}
+    snapshots_before = {d: snapshot_git_worktree(d) for d in watched_dirs} if prompt is not None else {}
+    report["readonly_check"] = "unverified" if prompt is not None else "not_requested"
 
-    with contextlib.ExitStack() as stack:
-        if _inside_git_repo(cwd):
-            # Keep .codebuddy/agents/<role>.md out of the user's Git worktree.
-            role_root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="sacha-cbc-role-"))).resolve()
-            effective_read_dirs = [str(cwd), *(d for d in read_dirs if d != str(cwd))]
-        else:
-            role_root = cwd
-            effective_read_dirs = read_dirs
+    with tempfile.TemporaryDirectory(prefix="sacha-cbc-role-") as temp:
+        role_root = Path(temp).resolve()
+        effective_read_dirs = [str(d) for d in watched_dirs]
         prepare_role(role_root, args.agent)
         env = dict(os.environ, DISABLE_AUTOUPDATER="1", CODEBUDDY_DISABLE_PARENT_MEMORY="1",
                    CODEBUDDY_DISABLE_AUTO_MEMORY="1", CODEBUDDY_CODE_DISABLE_AUTO_MEMORY="1")
@@ -174,8 +166,7 @@ def run(args, report):
         report["invocation"] = {
             **identity, "launcher": argv, "model": model, "thinking": thinking, "read_dirs": read_dirs,
         }
-        if effective_read_dirs:
-            argv = [*argv, "--add-dir", *effective_read_dirs]
+        argv = [*argv, "--add-dir", *effective_read_dirs]
 
         def start_session_client(previous_session):
             session_client = AcpClient(
@@ -269,19 +260,11 @@ def run(args, report):
                 ),
             }
 
-    if prompt is not None and snapshots_before:
-        violations: list[str] = []
-        for directory, before in snapshots_before.items():
-            after = snapshot_git_worktree(directory)
-            if after is not None:
-                violations.extend(diff_worktree_snapshots(before, after))
-        if violations:
-            report["readonly_violations"] = violations
-            report.update(status="error", error="Read-only verification failed: target worktree changed during turn")
-            report["next_action"] = "只读护栏触发：请先核对工作区意外改动再决定是否采纳本次回复。"
-            return
-
-    if report["status"] == "completed":
+    if prompt is not None:
+        check_readonly_snapshots(report, snapshots_before)
+        if report["readonly_check"] == "failed":
+            report["error"] = "Read-only verification failed: target worktree changed during turn"
+    if report["status"] == "completed" and report["readonly_check"] == "passed":
         report["next_action"] = "请逐条回代码核实对方意见后再采纳。"
 
 

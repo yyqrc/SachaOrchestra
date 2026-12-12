@@ -66,7 +66,7 @@ Sacha 在 Antigravity 中由主任务单会话直接推进，暂不启用原生�
   - **向既有桌面线程发消息（`send --thread`）**：无论忙闲均须针对该唯一线程的明确发送授权；不得传 `--title`；普通既有线程默认不改归档状态（希望完成后归档显式加 `--archive`），若该线程原本有待处理的延迟归档意图，干净完成后自动按新轮次顺延（需取消归档加 `--no-archive`）。续接已归档线程前先 `unarchive --thread <threadId>`。
   - **归档与取消归档（`archive` / `unarchive`）**：恢复已归档任务线程用 `unarchive --thread <threadId>`（记不清 ID 先 `list --archived`）；成功的手动归档或取消归档同时废止该线程当前归档意图（旧任务完成不得重新登记）；归档用户既有活跃线程须获明确要求。
   - **归档状态存储**：各线程独立记录归档意图，使用会话级跨进程锁协调扫描、续接、取消与完成，不锁住完整回合；未完成意图不参与扫描。默认目录为 `~/.sacha/codex-pending-archive.json.d/`，沿用 `SACHA_CODEX_ARCHIVE_QUEUE` 指定旧 JSON 路径并在其后追加 `.d` 作为新目录。升级前先停止旧版脚本进程；首次写命令自动导入旧队列并保留备份，只读命令不迁移。新版协作进程之间的锁不约束 Codex Desktop 原生客户端，归档前仍核对服务端状态和最新轮次。
-  - **只读与写入边界**：共享桌面会话不走 CLI 只读沙箱。做只读探索或评审时，在提示词写明只读边界并带 `--verify-readonly`（前后自动核对 Git `HEAD` 与工作区文件快照，有改动标 `readonly_violations` 并返回非零）；委派 GPT 实施或测试验证按既有实施授权和[单写入者边界](../../core/invariants.md#职责与写入边界)办理，收回后由主会话复审。
+  - **只读与写入边界**：共享桌面会话不走 CLI 只读沙箱。做只读探索或评审时，在提示词写明只读边界并带 `--verify-readonly`（`readonly_check` 为 `passed` 仅说明 Git 快照未检测到净变化，`failed` 列出 `readonly_violations` 并返回非零，`unverified` 不可当作已通过）；委派 GPT 实施或测试验证按既有实施授权和[单写入者边界](../../core/invariants.md#职责与写入边界)办理，收回后由主会话复审。
   - **并发与中断安全**：脚本严格按 `thread_id`/`turn_id` 过滤事件，拒绝向忙碌线程叠发，不替桌面端回答审批或动态工具请求；发现外来并发输入标 `merged_concurrent` 且超时绝不自动中断（仅新建独占线程超时尝试中断）；`turn/start` 响应丢失标 `turn_state="unknown"` 避免盲目重发。脚本是纯消费者，不启停桌面底座。
 
   ```text
@@ -149,7 +149,8 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 - **插件加载与技能发现**：以宿主加载结果（`LanguageServerService/GetAllPlugins`，使用 `x-codeium-csrf-token` 请求头，注意与第 5 节 `ConversationService` 的 `x-antigravity-csrf-token` 区分）、实际插件路径和技能目录为准。
 - **会话轨迹与后台任务**：会话轨迹位于 `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`<appDataDir>` 优先取 `ANTIGRAVITY_APP_DATA_DIR`）；其中大字段会被截断（带 `truncated_fields`）且参数带额外转义引号，查完整参数或输出时读取同目录 `transcript_full.jsonl`。后台命令停写以 `manage_task(list/kill)` 终态和实际工作区状态为准。
 - **跨模型本机 Codex CLI**：保存 [codex_exec.py](scripts/codex_exec.py) 完整 JSON 回执，核对 `session_id`、`turn_state`、`process_exit_code`、`last_message`、`usage`、错误和警告；需要核对实际模型或强度时查看回执来源（来自 CLI 事件或显式配置，字段为空表示未记录），查原始轨迹时按会话 ID 只读查 `rollout-*.jsonl`。
-- **Codex 桌面会话协同**：走共享底座时保存 [codex_app_server.py](scripts/codex_app_server.py) 回执，核对 `endpoint`、`thread_id`、`turn_id`、`turn_state`、`last_message`、`warnings`、`errors`，以及 `send` 的 `title`、`approval_policy`、`readonly_violations`、`next_action`、`archive_status` / `archive_after` / `archived`；走队列回退时保存 [codex_queue.py](scripts/codex_queue.py) 回执，核对 `thread_id`、`rollout_path`、`baseline_line`、`last_line`、`message_seen` / `message_line`、`turn_state`、`turn_id` 与 `last_message`。
+- **桌面回合证据**：`send` 按顺序读取 `answer_messages` 的分段与最终答复，`last_message` 仅为末段。没有阶段标记的旧回执需核对内容，只有进度、部分答复或缺裁决都不能判通过。区分请求值 `requested_model` / `requested_reasoning_effort`、会话返回值 `session_model` / `session_reasoning_effort` 和本轮 `model_reroutes`。缺失字段或未观察到改派不证明实际型号，精确型号和异构覆盖必须另核实。
+- **Codex 桌面会话协同**：走共享底座时保存 [codex_app_server.py](scripts/codex_app_server.py) 回执，核对 `endpoint`、`thread_id`、`turn_id`、`turn_state`、`last_message`、`warnings`、`errors`，以及 `send` 的 `title`、`approval_policy`、`readonly_check`、`next_action`、`archive_status` / `archive_after` / `archived`；走队列回退时保存 [codex_queue.py](scripts/codex_queue.py) 回执，核对 `thread_id`、`rollout_path`、`baseline_line`、`last_line`、`message_seen` / `message_line`、`turn_state`、`turn_id` 与 `last_message`。
 - **跨模型本机 OMP / CBC ACP**：核对回执的 `sessionId`、`confirmed_model`（OMP 含 `confirmed_thinking`）、`turn_state`、`stop_reason`、`process_exit_code`、`usage` / `usage_updates` 及实际回复。
 - **实际改动与独立会话**：代码改动以 `cprobe` / VCS 差异、文件回读和原始验证为准；迁移、后续规划与反馈分别记录目标身份、创建或查询结果、`state.runState`、可读接收内容和实际结果，无法向既有会话追加消息时明确说明缺口。
 

@@ -168,9 +168,11 @@ def main() -> int:
             except SyntaxError as exc:
                 failures.append(f"Python entrypoint syntax is invalid: {entrypoint.name}: {exc}")
 
+    extensions = agent_plugin_manifest.get("extensions", {}) if isinstance(agent_plugin_manifest, dict) else {}
+    openai_extension = extensions.get("com.openai") if isinstance(extensions, dict) else None
     manifest_has_hooks = any(
         isinstance(candidate, dict) and "hooks" in candidate
-        for candidate in (manifest, agent_plugin_manifest)
+        for candidate in (manifest, agent_plugin_manifest, openai_extension)
     )
     check(
         not manifest_has_hooks and not (PLUGIN / "hooks").exists(),
