@@ -4,7 +4,7 @@
 
 ## 工作区与发布边界
 
-- 本仓库只发布 `plugins/sacha-orchestra`，优先面向 Codex 和 Antigravity（反重力）两个宿主。发布根目录下的 `plugin.json`（开放标准，供 Antigravity 加载）和 `.codex-plugin/plugin.json`（供 Codex 加载）是两份部署清单。Codex 支持原生子代理派发，Antigravity 由主会话直接推进；跨模型探索和独立评审按各自适配器执行。
+- 本仓库只发布 `plugins/sacha-orchestra`，优先面向 Codex 和 Antigravity（反重力）两个宿主。发布根目录下的 `plugin.json`（开放标准，供 Antigravity 和支持该标准的 Codex 加载）和 `.codex-plugin/plugin.json`（Codex 兼容清单）是两份部署清单。Codex 支持原生子代理派发，Antigravity 由主会话直接推进；跨模型探索和独立评审按各自适配器执行。
 - 仓库根的 `AGENTS.md`、`README.md`、`PLUGIN_DESIGN.md`、`EVOLUTION.md`，以及 `.agents/skills/**`、`docs/**`、`tests/**` 仅供开发维护使用，不进入发布插件。插件安装后需要用到的规则和本地引用必须在 `plugins/sacha-orchestra/` 内完整可达，不能把运行时逻辑甩给开发文档链接。
 - 全局授权、安全、用户改动保护和证据底线持续生效。默认以当前主力高能力模型作为主要使用对象，按实际风险选做法，避免重复确认、提前停止和低收益机制，但不因为模型能力强就放宽产品边界。
 
@@ -17,7 +17,7 @@
 | `docs/CONTEXT.md` | 开发侧术语索引：汇总插件内共享术语的定义位置、使用方和核验重点，也收录纯开发术语（发布插件不读） |
 | `docs/release.md` | 用户明确要求发版或安装时查阅的操作指南；具体执行由 `scripts/release.py` 负责 |
 | `EVOLUTION.md` | 当前发布版本、待发布范围、破坏性变更边界、成熟度与长期方向（Git 标签标记已发布版本） |
-| `plugins/sacha-orchestra/plugin.json`、`plugins/sacha-orchestra/.codex-plugin/plugin.json` | 当前源码版本与部署元数据（前者给 Antigravity，后者给 Codex） |
+| `plugins/sacha-orchestra/plugin.json`、`plugins/sacha-orchestra/.codex-plugin/plugin.json` | 当前源码版本与部署元数据（开放标准与 Codex 兼容清单） |
 | `.agents/plugins/marketplace.json` | Codex 仓库本地市场入口，只记录部署路径 |
 | `plugins/sacha-orchestra/skills/using-sacha/SKILL.md` | 智能入口判断、显式请求分流、领域技能加载和恢复定位 |
 | `PLUGIN_DESIGN.md` | 开发和评审用的顶层设计：全流程骨架、角色和技能职责、规则归属与修改顺序（不随插件发布） |
