@@ -411,6 +411,34 @@ class SetupProjectTests(ProjectTestCase):
         self.assertEqual(2, process.returncode)
         self.assertEqual([], list(legacy.iterdir()))
 
+    def test_policy_only_setup_and_managed_instruction_refresh(self):
+        project = self.create_project("policy-refresh")
+        agents = project / "AGENTS.md"
+        header, footer = b"Local rules\n", b"\nLocal notes\n"
+        original = header + f"{generator.AGENTS_BEGIN}\nold\n{generator.AGENTS_END}".encode() + footer
+        agents.write_bytes(original)
+        config = project / generator.PROJECT_CONFIG
+        command = self.setup_cli_command(project)
+
+        def invoke(*args):
+            result = subprocess.run([*command, *args], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+
+        saved = invoke("--implementation-policy", "adaptive", "--write")
+        self.assertFalse(saved["agents_block"]["enabled"])
+        self.assertTrue(saved["warnings"])
+        self.assertEqual(original, agents.read_bytes())
+        self.assertEqual("adaptive", json.loads(config.read_bytes())["implementation_policy"])
+        before = config.read_bytes()
+        preview = invoke("--manage-agents")
+        self.assertEqual(["AGENTS.md"], preview["changed_files"])
+        self.assertEqual(original, agents.read_bytes())
+        invoke("--manage-agents", "--write", "--expected-agents-sha256", digest(agents))
+        self.assertEqual(header + generator.render_agents_block() + footer, agents.read_bytes())
+        self.assertEqual(before, config.read_bytes())
+        self.assertEqual("no_changes", invoke("--manage-agents", "--write")["transaction"])
+
     def test_implementation_policy_is_optional_preserved_and_validated(self):
         project = self.create_project("implementation-policy")
         path = project / generator.PROJECT_CONFIG

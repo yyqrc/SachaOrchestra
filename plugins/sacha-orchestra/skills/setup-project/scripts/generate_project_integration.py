@@ -558,6 +558,11 @@ def run_setup(
             "project_rules": project_rules,
         }
         policy = config.implementation_policy
+        if policy is not None and not config.manage_agents:
+            result["warnings"].append(
+                "Project instructions were not refreshed. For direct edits, verify the existing policy "
+                "guidance or refresh the managed block with --manage-agents."
+            )
         if policy is None:
             policy = existing_values.get("implementation_policy")
         if policy is not None:
@@ -766,7 +771,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--visible-project-skill", action="append", default=[])
     parser.add_argument("--project-skill-evidence", action="append", default=[])
     parser.add_argument("--project-skill-evidence-file", type=Path, action="append", default=[])
-    parser.add_argument("--manage-agents", action="store_true")
+    parser.add_argument("--manage-agents", action="store_true",
+                        help="Create or refresh the project instructions, including policy guidance for direct edits")
     parser.add_argument("--expected-agents-sha256")
     parser.add_argument("--expected-project-config-sha256")
     parser.add_argument(

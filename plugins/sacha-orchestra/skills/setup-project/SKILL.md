@@ -25,7 +25,7 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
 1. **校验本地技能与证据**：[生成器](scripts/generate_project_integration.py)用 PyYAML 校验本地技能元数据，核对正文、SHA-256、路径和可见性。[项目技能证据](references/project-skill-evidence.md)可用 `--project-skill-evidence` 传单个 JSON 对象，或用可重复的 `--project-skill-evidence-file <path>` 读取 UTF-8 JSON 文件（单对象或对象数组），合并校验。技能评估只保存规范技能身份和加载策略。发现缺口或冲突先用已有配置和可读证据解决，仍不满足要求时保留原配置并按第 6 步处理。缺少 PyYAML 时直接报错，不自动安装依赖。
 2. **配置文档位置**：首次接入默认 Spec 目录为 `docs/plan`；刷新时沿用已配置的 Spec `base`、Roadmap `root` 和 Project Documentation `root`，变更须依据明确项目约定或用户决定。生成器会从 `<spec-base>` 派生 `<spec-base>/plan` 和 `<spec-base>/CONTEXT.md`，原样保存 Roadmap `root`，并生成 `<YYYY-MM-DD>-<short-slug>-roadmap.md` 文件模式。项目根之外的路径标为 `non-portable`，文件系统根目录视为无效。
 3. **模板目录（可选）**：绑定模板目录时，生成器校验 `profiles.json`，接入配置只保存目录类型和路径；具体模板选择见 [`document-project`](../../internal/document-project/WORKFLOW.md#动作顺序)。
-4. **更新 AGENTS 受管块**：读取受管块，按归属标记保留适用项、刷新同源资源、合并新来源；替换来源不明的旧段必须有用户明确指定的来源并核对原始资源，旧的 `SOURCE SHA-256` 随内容刷新一并移除。
+4. **更新 AGENTS 受管块**：项目接入或刷新包含受管块时传 `--manage-agents`，确保直接处理也会读取实施策略。仅获准改配置时保留项目指令，说明未刷新受管块的影响。读取受管块，按归属标记保留适用项、刷新同源资源、合并新来源；替换来源不明的旧段必须有用户明确指定的来源并核对原始资源，旧的 `SOURCE SHA-256` 随内容刷新一并移除。
 5. **预览与原子落盘**：刷新时让生成器复用已有配置，只传本次要改的项（须整组提交的绑定列表保留原有其他项）。默认先只读预览 `changed_files` 和 `project_config`；有明确配置或刷新授权时，用 `--write`（或等价的 `--commit`）一步落盘。更新已有文件时，通过 `--expected-agents-sha256` / `--expected-project-config-sha256` 核对写入前的原文件哈希，并执行原子写入与回滚保护。
 6. **只问真正无法确定的变化**：配置变动后核对实际差异，只有会影响权限、写入位置或实际行为，且靠已有配置、项目规则和用户决定仍无法确定时，才向用户确认缺项。
 

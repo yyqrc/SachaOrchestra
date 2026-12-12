@@ -93,7 +93,7 @@ def _check_missing_project_config_reference(agents_path: Path) -> None:
     bounds = _agents_bounds(text)
     if bounds is not None:
         managed = text[bounds[0]:bounds[1]].decode("utf-8")
-        if f"读取 `{PROJECT_CONFIG}`" in managed:
+        if f"`{PROJECT_CONFIG}`" in managed:
             raise SetupError("Managed AGENTS references a missing .sacha/project.json; restore the configuration")
 
 
