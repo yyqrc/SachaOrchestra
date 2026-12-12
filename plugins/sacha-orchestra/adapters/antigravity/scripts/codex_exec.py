@@ -15,7 +15,7 @@ import tempfile
 # Load shared receipt helpers from the plugin root.
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 try:
-    from acp_common import check_result_file, emit_result, find_program, npm_shim_entry
+    from acp_common import CodexAnswers, check_result_file, emit_result, find_program, npm_shim_entry
 finally:
     del sys.path[0]
 
@@ -120,6 +120,7 @@ class WindowsJob:
 
 
 def decode_events(stream, receipt):
+    answers = CodexAnswers(receipt)
     completed = failed = False
     expected_session = receipt["session_id"]
     observed_session = None
@@ -159,8 +160,8 @@ def decode_events(stream, receipt):
         elif kind == "item.completed":
             item = event.get("item")
             if isinstance(item, dict):
-                if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
-                    receipt["last_message"] = item["text"]
+                if item.get("type") == "agent_message":
+                    answers.add(item.get("text"), item.get("phase", event.get("phase")), item.get("id"))
                 elif item.get("type") == "error" and isinstance(item.get("message"), str):
                     receipt["errors"].append(item["message"])
     if observed_session:
@@ -168,7 +169,10 @@ def decode_events(stream, receipt):
             receipt["errors"].append("Codex reported a different session ID than the resume receipt")
             return False
         receipt["session_id"] = observed_session
-    return completed and not failed and observed_session is not None
+    if completed and not failed and observed_session is not None:
+        answers.warn_if_incomplete()
+        return True
+    return False
 
 
 def execute(argv, cwd, prompt, timeout, receipt):
@@ -295,7 +299,7 @@ def main():
 
     receipt = dict(status="error", turn_state="not_sent", process_exit_code=None, session_id=None,
                    cwd=None, model=None, reasoning_effort=None, last_message=None, usage=None,
-                   errors=[], warnings=[])
+                   answer_messages=[], errors=[], warnings=[])
     try:
         check_result_file(args.result_file)
     except OSError as exc:

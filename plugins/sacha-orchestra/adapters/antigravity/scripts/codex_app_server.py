@@ -23,7 +23,8 @@ sys.path[:0] = [str(script.parents[3] / "scripts")]
 try:
     from archive_lifecycle import ArchiveLifecycle
     from acp_common import (
-        auth_hint_for_error, check_result_file, check_readonly_snapshots, emit_result, snapshot_git_worktree,
+        CodexAnswers, auth_hint_for_error, check_result_file, check_readonly_snapshots,
+        emit_result, snapshot_git_worktree,
     )
 finally:
     del sys.path[:1]
@@ -846,7 +847,7 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
     receipt.update(turn_id=turn_id, turn_state="running")
 
     auto_archive = bool(args.archive) or ((created_new_thread or generation is not None) and not bool(args.no_archive))
-    seen_answers: set[str] = set()
+    answers = CodexAnswers(receipt)
     saw_turn_started = False
     seen_user_messages: set[str] = set()
     own_user_message_seen = False
@@ -888,17 +889,8 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
                         foreign_user_message_seen = True
                     if len(seen_user_messages) > 1:
                         foreign_user_message_seen = True
-                elif method == "item/completed" and item_type == "agentMessage" and isinstance(item.get("text"), str):
-                    phase = item.get("phase")
-                    if phase not in (None, "partial_answer", "final_answer") or not item["text"].strip():
-                        continue
-                    item_id = item.get("id")
-                    if isinstance(item_id, str) and item_id:
-                        if item_id in seen_answers:
-                            continue
-                        seen_answers.add(item_id)
-                    receipt["answer_messages"].append({"id": item_id, "phase": phase, "text": item["text"]})
-                    receipt["last_message"] = item["text"]
+                elif method == "item/completed" and item_type == "agentMessage":
+                    answers.add(item.get("text"), item.get("phase"), item.get("id"))
             elif method == "turn/completed":
                 finished = params.get("turn") if isinstance(params.get("turn"), dict) else {}
                 turn_status = finished.get("status") or "completed"
@@ -968,8 +960,7 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
             receipt["next_action"] = "只读工作区核对通过；请逐条回代码核实对方意见后再采纳。"
     else:
         receipt["next_action"] = "请结合真实代码与实测证据核实回复结果后再采纳。"
-    if not receipt["answer_messages"] or receipt["answer_messages"][-1]["phase"] == "partial_answer":
-        receipt["warnings"].append("No final answer received; turn completion alone does not establish a review verdict")
+    if answers.warn_if_incomplete():
         receipt["next_action"] += " 未收到完整答复，不能据此认定评审通过。"
 
     if turn_cleanly_completed and auto_archive:

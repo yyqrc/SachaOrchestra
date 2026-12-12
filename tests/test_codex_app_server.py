@@ -1469,6 +1469,10 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(["second"], [entry["toModel"] for entry in report["model_reroutes"]])
         self.assertEqual(["A", "B"], [item["text"] for item in report["answer_messages"]])
         self.assertEqual("B", report["last_message"])
+        phases[:] = phases[:2]
+        code, report, _ = self.invoke(*args)
+        self.assertEqual((0, "completed", "A"), (code, report["turn_state"], report["last_message"]))
+        self.assertTrue(any("No final answer" in warning for warning in report["warnings"]))
         phases[:] = phases[:1]
         code, report, _ = self.invoke(*args)
         self.assertEqual((0, "completed", None, []), (code, report["turn_state"],

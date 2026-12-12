@@ -51,10 +51,10 @@ def event(kind, **payload):
     return {"type": "event_msg", "payload": {"type": kind, **payload}}
 
 
-def message(role, text, turn):
+def message(role, text, turn, **fields):
     return {
         "type": "response_item", "payload": {
-            "type": "message", "role": role,
+            "type": "message", "role": role, **fields,
             "content": [{"type": "input_text" if role == "user" else "output_text", "text": text}],
             "internal_chat_message_metadata_passthrough": {"turn_id": turn},
         },
@@ -172,6 +172,49 @@ class CodexQueueTests(unittest.TestCase):
         self.assertIn("could not resume", receipt["warnings"][0])
         self.assertEqual(receipt, json.loads(self.result_file.read_bytes()))
 
+    def test_answer_segments_exclude_other_turns_replays_and_late_progress(self):
+        first = message("assistant", "第一段", "target", id="a", phase="partial_answer")
+        self.append(message("assistant", "旧答复", "other", id="a", phase="final_answer"),
+                    first, first,
+                    message("assistant", "第一段", "target", id="b", phase="partial_answer"),
+                    message("assistant", "结论", "target", id="c", phase="final_answer"),
+                    message("assistant", "进度", "target", phase="commentary"),
+                    event("task_complete", turn_id="target", last_agent_message="进度"))
+        code, receipt, _ = self.invoke("--after-line", 1, wait_only=True)
+        self.assertEqual((0, "结论", []), (code, receipt["last_message"], receipt["warnings"]))
+        self.assertEqual([
+            {"id": "a", "phase": "partial_answer", "text": "第一段"},
+            {"id": "b", "phase": "partial_answer", "text": "第一段"},
+            {"id": "c", "phase": "final_answer", "text": "结论"},
+        ], receipt["answer_messages"])
+
+    def test_task_complete_cannot_promote_progress_or_partial_to_final(self):
+        for phase, expected in (("commentary", None), ("partial_answer", "片段")):
+            with self.subTest(phase=phase):
+                baseline = len(self.rollout.read_bytes().splitlines())
+                self.append(message("assistant", "片段", "target", phase=phase),
+                            event("task_complete", turn_id="target", last_agent_message=" 片段 "))
+                code, receipt, _ = self.invoke("--after-line", baseline, wait_only=True)
+                self.assertEqual((0, "completed", expected), (code, receipt["turn_state"], receipt["last_message"]))
+                self.assertTrue(any("No final answer" in line for line in receipt["warnings"]))
+
+    def test_wait_only_after_start_handles_items_without_turn_ids(self):
+        self.append(message("assistant", "第一段", None, phase="partial_answer"),
+                    message("assistant", "进度", None, phase="commentary"),
+                    event("task_complete", turn_id="target", last_agent_message="进度"))
+        code, receipt, _ = self.invoke("--after-line", 1, wait_only=True)
+        self.assertEqual((0, "第一段"), (code, receipt["last_message"]))
+        self.assertTrue(any("No final answer" in line for line in receipt["warnings"]))
+
+    def test_queue_uses_distinct_legacy_completion_after_progress(self):
+        code, receipt, _ = self.invoke(chunks=[
+            line(message("user", PROMPT, "target")),
+            line(message("assistant", "进度", "target", phase="commentary")),
+            line(event("task_complete", turn_id="target", last_agent_message="结论")),
+        ])
+        self.assertEqual((0, "结论"), (code, receipt["last_message"]))
+        self.assertEqual([{"id": None, "phase": None, "text": "结论"}], receipt["answer_messages"])
+
     def test_desktop_consumes_queued_user_message_marked_not_client_authored(self):
         queued = message("user", PROMPT, "queued-turn")
         queued["metadata"] = {"client_authored": False}
@@ -229,6 +272,7 @@ class CodexQueueTests(unittest.TestCase):
             code, resumed["turn_state"], resumed["last_message"], resumed["last_line"],
         ))
         self.assertFalse(resumed["message_seen"])
+        self.assertEqual(["实际回复"], [m["text"] for m in resumed["answer_messages"]])
         self.assertEqual(sent, self.calls.read_bytes())
 
     def test_timeout_after_consumption_guides_wait_from_message_line(self):

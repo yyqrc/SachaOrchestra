@@ -560,6 +560,35 @@ def resolve_read_dirs(directories: list[Path]) -> list[str]:
     return read_dirs
 
 
+class CodexAnswers:
+    """Collect completed answer items for one Codex turn, including unphased legacy items."""
+
+    def __init__(self, receipt: dict):
+        self.receipt = receipt
+        self.messages = receipt.setdefault("answer_messages", [])
+        self.seen: set[str] = set()
+
+    def add(self, text, phase=None, item_id=None):
+        if phase not in (None, "partial_answer", "final_answer") or not isinstance(text, str) or not text.strip():
+            return
+        if not isinstance(item_id, str) or not item_id:
+            item_id = None
+        else:
+            if item_id in self.seen:
+                return
+            self.seen.add(item_id)
+        self.messages.append({"id": item_id, "phase": phase, "text": text})
+        self.receipt["last_message"] = text
+
+    def warn_if_incomplete(self) -> bool:
+        if self.messages and self.messages[-1]["phase"] != "partial_answer":
+            return False
+        self.receipt["warnings"].append(
+            "No final answer received; turn completion alone does not establish a review verdict"
+        )
+        return True
+
+
 def check_result_file(path: Path | None):
     if path is None:
         return

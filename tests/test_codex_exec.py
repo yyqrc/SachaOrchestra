@@ -54,8 +54,19 @@ if mode == "plain-failed":
     print("x" * 250 + " auth helper unavailable", file=sys.stderr)
     print("  ", file=sys.stderr)
     sys.exit(9)
-emit({"type": "item.completed", "item": {"type": "agent_message", "text": "Earlier"}})
-emit({"type": "item.completed", "item": {"type": "agent_message", "text": "只读结果"}})
+if mode in ("answers", "progress", "partial"):
+    def message(item_id, phase, text):
+        emit({"type": "item.completed", "item": {
+            "type": "agent_message", "id": item_id, "phase": phase, "text": text}})
+    if mode != "progress":
+        message("a", "partial_answer", "第一段")
+        message("a", "partial_answer", "第一段")
+    if mode == "answers":
+        message("b", "final_answer", "结论")
+    message("c", "commentary", "正在检查")
+else:
+    emit({"type": "item.completed", "item": {"type": "agent_message", "text": "Earlier"}})
+    emit({"type": "item.completed", "item": {"type": "agent_message", "text": "只读结果"}})
 emit({"type": "item.completed", "item": {"type": "mcp_tool_call", "result": "unrelated metadata"}})
 emit({"type": "turn.completed", "usage": {
     "input_tokens": 12, "cached_input_tokens": 3, "cache_write_input_tokens": 0,
@@ -124,11 +135,29 @@ class CodexExecTests(unittest.TestCase):
         self.assertEqual(report["process_exit_code"], 0)
         self.assertEqual(report["session_id"], SESSION_ID)
         self.assertEqual(report["last_message"], "只读结果")
+        self.assertEqual(["Earlier", "只读结果"], [m["text"] for m in report["answer_messages"]])
         self.assertEqual(report["usage"], {
             "input_tokens": 12, "cached_input_tokens": 3, "cache_write_input_tokens": 0,
             "output_tokens": 4, "reasoning_output_tokens": 1,
         })
         self.assertNotIn("unrelated metadata", json.dumps(report))
+
+    def test_answer_segments_exclude_progress_and_repeated_ids(self):
+        code, report, _ = self.invoke("--cwd", self.work, mode="answers")
+        self.assertEqual((0, "结论"), (code, report["last_message"]))
+        self.assertEqual([
+            {"id": "a", "phase": "partial_answer", "text": "第一段"},
+            {"id": "b", "phase": "final_answer", "text": "结论"},
+        ], report["answer_messages"])
+        self.assertEqual([], report["warnings"])
+
+    def test_completed_without_final_answer_warns_but_keeps_partial_evidence(self):
+        for mode, expected in (("progress", None), ("partial", "第一段")):
+            with self.subTest(mode=mode):
+                code, report, _ = self.invoke("--cwd", self.work, mode=mode)
+                self.assertEqual((0, "completed", expected), (code, report["turn_state"], report["last_message"]))
+                self.assertEqual(int(expected is not None), len(report["answer_messages"]))
+                self.assertTrue(any("No final answer" in line for line in report["warnings"]))
 
     def test_resume_uses_parent_sandbox_and_saved_launch_settings(self):
         code, report, _ = self.invoke("--resume-result", self.previous(), "--skip-git-repo-check")

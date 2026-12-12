@@ -14,7 +14,7 @@ import time
 script = Path(__file__).resolve()
 sys.path[:0] = [str(script.parent), str(script.parents[3] / "scripts")]
 try:
-    from acp_common import check_result_file, emit_result
+    from acp_common import CodexAnswers, check_result_file, emit_result
     from codex_exec import launcher
 finally:
     del sys.path[:2]
@@ -131,7 +131,8 @@ class TurnWatch:
         self.prompt = prompt
         self.receipt = receipt
         self.active_turn = None
-        self.assistant = (None, None)
+        # In wait-only mode the target turn may first be identified at task_complete.
+        self.pending = []
 
     def observe(self, record):
         payload = object_value(record.get("payload"))
@@ -161,18 +162,29 @@ class TurnWatch:
         if record.get("type") == "response_item" and kind == "message" and payload.get("role") == "assistant":
             text = message_text(payload)
             if isinstance(text, str) and text.strip():
-                self.assistant = (turn, text)
+                item_id = payload.get("id") or payload.get("item_id")
+                self.pending.append((turn or target, text, payload.get("phase"), item_id))
         if record.get("type") != "event_msg" or kind not in ("task_complete", "turn_aborted"):
             return False
         receipt["turn_id"] = target or turn
         if kind == "turn_aborted":
             receipt.update(turn_state="aborted", reason=payload.get("reason"))
         else:
-            text = payload.get("last_agent_message")
-            assistant_turn, assistant_text = self.assistant
-            if not isinstance(text, str) or not text.strip():
-                text = assistant_text if not (turn and assistant_turn and turn != assistant_turn) else None
-            receipt.update(status="completed", turn_state="completed", last_message=text)
+            answers = CodexAnswers(receipt)
+            summary = payload.get("last_agent_message")
+            if not isinstance(summary, str):
+                summary = None
+            for source_turn, text, phase, item_id in self.pending:
+                if source_turn and receipt["turn_id"] and source_turn != receipt["turn_id"]:
+                    continue
+                answers.add(text, phase, item_id)
+                # A completion can echo a progress update or partial answer without its phase.
+                if summary and summary.strip() == text.strip():
+                    summary = None
+            if summary and not any(item["phase"] == "final_answer" for item in answers.messages):
+                answers.add(summary)
+            answers.warn_if_incomplete()
+            receipt.update(status="completed", turn_state="completed")
         return True
 
     def matches_message(self, payload, meta):
@@ -271,7 +283,7 @@ def main():
     receipt = dict(status="error", turn_state="not_sent", thread_id=args.thread, queued_message_id=None,
                    rollout_path=None, baseline_line=None, last_line=None, message_seen=False,
                    message_line=None, turn_id=None, queue_exit_code=None, last_message=None, reason=None,
-                   errors=[], warnings=[])
+                   answer_messages=[], errors=[], warnings=[])
     try:
         check_result_file(args.result_file)
     except OSError as exc:
