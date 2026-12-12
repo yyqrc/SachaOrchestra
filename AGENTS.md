@@ -10,26 +10,19 @@
 
 ## 负责文件与直接入口
 
-| 路径 | 负责内容与用途 |
+开发侧由 `PLUGIN_DESIGN.md` 说明流程、职责和修改顺序，`.agents/skills/` 只辅助维护。`.agents/plugins/marketplace.json` 只记录部署路径，源码版本和元数据见两份部署清单，发布脚本为 `scripts/release.py`。
+
+运行时从 `plugins/sacha-orchestra/` 定位，最小用法见该目录的 `README.md`。
+
+| 判断或操作 | 负责文件（相对发布根目录） |
 | --- | --- |
-| `.agents/skills/*` | Sacha 仓库自身的开发、维护、评审和运行场景工作流（不进入发布插件，不定义运行时产品流程） |
-| `docs/AGENTS.md` | 开发文档的身份、放置、读取和历史记录处理规则 |
-| `docs/CONTEXT.md` | 开发侧术语索引：汇总插件内共享术语的定义位置、使用方和核验重点，也收录纯开发术语（发布插件不读） |
-| `docs/release.md` | 用户明确要求发版或安装时查阅的操作指南；具体执行由 `scripts/release.py` 负责 |
-| `EVOLUTION.md` | 当前发布版本、待发布范围、破坏性变更边界、成熟度与长期方向（Git 标签标记已发布版本） |
-| `plugins/sacha-orchestra/plugin.json`、`plugins/sacha-orchestra/.codex-plugin/plugin.json` | 当前源码版本与部署元数据（开放标准与 Codex 兼容清单） |
-| `.agents/plugins/marketplace.json` | Codex 仓库本地市场入口，只记录部署路径 |
-| `plugins/sacha-orchestra/skills/using-sacha/SKILL.md` | 智能入口判断、显式请求分流、领域技能加载和恢复定位 |
-| `PLUGIN_DESIGN.md` | 开发和评审用的顶层设计：全流程骨架、角色和技能职责、规则归属与修改顺序（不随插件发布） |
-| `plugins/sacha-orchestra/README.md` | 发布插件入口、最小用法和运行时规则导航 |
-| `plugins/sacha-orchestra/core/invariants.md` | 跨角色授权、写入与评审独立性底线、证据和完成状态、共享术语 |
-| `plugins/sacha-orchestra/core/interaction.md` | Sacha 进度、可见/实测证据、多轮决策对齐和等待回复要求 |
-| `plugins/sacha-orchestra/skills/{explore,planner,executor,reviewer}/SKILL.md` | 四个核心角色的进入、动作和交付规则 |
-| `plugins/sacha-orchestra/internal/{manager,closeout,document-project}/WORKFLOW.md` | 内部协调与交接、Spec 原位完成和项目文档写入流程 |
-| `plugins/sacha-orchestra/adapters/<runtime>/runtime-adapter.md` | 单一宿主的发现、调用、选型、回退、恢复和取证（跨模型选路见 Codex 适配器第 3.2 节、Antigravity 适配器第 4 节；适配器不反向定义流程关口） |
-| `plugins/sacha-orchestra/adapters/external-agents.md`、`plugins/sacha-orchestra/scripts/{acp_common.py,omp_acp.py,cbc_acp.py}` | 双宿主共用的外部只读调用、续接、回执约定，以及 ACP 客户端实现 |
-| `plugins/sacha-orchestra/skills/*` | 宿主中立的公开技能规则；不新增流程节点，不复制核心规则判断或适配器参数 |
-| `plugins/sacha-orchestra/internal/*` | 按路径读取的内部流程与资源，不进入宿主的技能发现目录 |
+| 请求分流、领域技能加载与恢复 | `skills/using-sacha/SKILL.md` |
+| 授权、写入、评审独立性、证据、完成状态与术语 | `core/invariants.md` |
+| 进度、实测展示、决策与等待 | `core/interaction.md` |
+| 角色的进入、动作和交付 | `skills/{explore,planner,executor,reviewer}/SKILL.md` |
+| 协调交接、Spec 收尾、项目文档 | `internal/{manager,closeout,document-project}/WORKFLOW.md`，仅按路径读取 |
+| 宿主调用、选型、回退、恢复和取证 | `adapters/<runtime>/runtime-adapter.md`，跨模型选路见 Codex 第 3.2 节、Antigravity 第 4 节 |
+| 外部只读调用、续接与回执 | `adapters/external-agents.md` 和 `scripts/{acp_common.py,omp_acp.py,cbc_acp.py}` |
 
 ## 按任务读取
 
@@ -54,7 +47,7 @@
 
 ## 内容归属与同步
 
-- 每项事实只由负责文件完整定义一次，遇到越权复制的副本直接删掉或改成最短引用。顶层设计画全景，核心规则管跨角色底线，技能和内部流程管各自步骤，适配器管宿主参数。
+- 每项事实只由负责文件完整定义一次，其他地方只留必要引用。顶层设计画全景，核心规则管跨角色底线，公开技能保持宿主中立，内部流程不进技能发现目录。技能不新增流程节点，适配器不定义流程关口。
 - Codex 型号、推理强度、创建参数和回退只在 Codex 适配器维护，其他文档不抄型号表。
 - 单次任务的临时决定留在当次记录里，不为对称造新字段、状态或分类。
 - 共享术语的含义或边界变化时，同次更新负责文件和所有使用方；名称、位置或使用方变化时同步 `docs/CONTEXT.md`。`base`、`root`、`path`、`reference` 沿用共同规则定义，不混用。

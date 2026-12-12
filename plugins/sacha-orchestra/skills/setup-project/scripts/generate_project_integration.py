@@ -743,7 +743,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--human-guide")
     parser.add_argument("--implementation-policy", choices=shared.IMPLEMENTATION_POLICIES,
-                        help="Project implementation default. Omit to preserve the existing setting (default: strict).")
+                        help="Set the project policy. Omit to preserve the current setting. "
+                             "If unset, use adaptive for routine, reversible local work and strict otherwise. "
+                             "High-risk changes always use strict.")
     parser.add_argument("--documentation-policy", choices=tuple(sorted(DOCUMENTATION_POLICIES)))
     parser.add_argument("--documentation-root-kind", choices=tuple(sorted(shared.PATH_KINDS)))
     parser.add_argument(

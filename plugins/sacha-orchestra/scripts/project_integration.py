@@ -178,7 +178,7 @@ def parse_project_config(data: bytes, error: type[RuntimeError]) -> dict:
     if config.get("generator") != CONFIG_GENERATOR or type(version) is not int or version != SCHEMA_VERSION:
         raise error("Project configuration must use the managed JSON schema version 2")
     policy_field = " implementation_policy" if "implementation_policy" in config else ""
-    if config.get("implementation_policy", "strict") not in IMPLEMENTATION_POLICIES:
+    if policy_field and config["implementation_policy"] not in IMPLEMENTATION_POLICIES:
         raise error("Project configuration has invalid implementation_policy")
     fields(config, "generator schema_version agents_path human_guide scm_provider spec_storage "
            "roadmap_storage documentation rule_bindings ignored_rule_candidates skill_root_bindings "
