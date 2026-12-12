@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import io
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import runpy
@@ -141,6 +142,35 @@ class FakeAppServer:
             pass
 
 
+def _concurrent_sweep_worker(legacy_path, barrier, result):
+    cli = runpy.run_path(str(SCRIPT))
+    store = cli["ArchiveLifecycle"](Path(legacy_path))
+    original_pending = store.pending
+
+    def synchronized_pending(warnings):
+        entries = original_pending(warnings)
+        barrier.wait(10)
+        return entries
+
+    store.pending = synchronized_pending
+    calls = []
+
+    class Client:
+        inbox = []
+
+        def request(self, method, params, timeout=None):
+            calls.append((method, params["threadId"]))
+            if method == "thread/read":
+                return {"thread": {"status": {"type": "idle"}, "turns": [{"id": "old", "status": "completed"}]}}
+            if method == "thread/archive":
+                return {}
+            raise AssertionError(method)
+
+    warnings = []
+    cli["_flush_pending_archives"](Client(), store, 5, warnings)
+    result.put((calls, warnings))
+
+
 class CodexAppServerTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -152,6 +182,9 @@ class CodexAppServerTests(unittest.TestCase):
         self.prompt.write_text("检查桌面窗口并回复结论", encoding="utf-8")
         self.archive_queue = self.root / "pending-archive.json"
         self.cli = runpy.run_path(str(SCRIPT))
+
+    def pending_archives(self):
+        return self.cli["ArchiveLifecycle"](self.archive_queue).pending([])
 
     def invoke(self, *args, env=None):
         out, err = io.StringIO(), io.StringIO()
@@ -237,7 +270,7 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertIsInstance(receipt["archive_after"], float)
         self.assertEqual(receipt["last_message"], large_reply)
         self.assertFalse(any(m.get("method") == "thread/archive" for m in server.received))
-        queued = json.loads(self.archive_queue.read_text(encoding="utf-8"))["entries"]
+        queued = self.pending_archives()
         self.assertEqual([e["thread_id"] for e in queued], ["thr-new"])
         self.assertEqual(queued[0]["turn_id"], "turn-1")
         self.assertTrue(any("item/commandExecution/requestApproval" in w for w in receipt["warnings"]))
@@ -1143,8 +1176,8 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(receipt["archive_status"], "scheduled")
         self.assertGreater(receipt["archive_after"], now)
         self.assertEqual(archived_ids, ["thr-due-clean", "thr-due-not-loaded"])
-        remaining = json.loads(self.archive_queue.read_text(encoding="utf-8"))["entries"]
-        self.assertEqual(
+        remaining = self.pending_archives()
+        self.assertCountEqual(
             [e["thread_id"] for e in remaining],
             ["thr-not-due", "thr-unarchive-me", "thr-resume-no-archive", "thr-resume-me"],
         )
@@ -1157,14 +1190,14 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(receipt["status"], "completed")
         self.assertEqual(receipt["archive_status"], "not_requested")
-        remaining = json.loads(self.archive_queue.read_text(encoding="utf-8"))["entries"]
-        self.assertEqual([e["thread_id"] for e in remaining], ["thr-not-due", "thr-unarchive-me", "thr-resume-me"])
+        remaining = self.pending_archives()
+        self.assertCountEqual([e["thread_id"] for e in remaining], ["thr-not-due", "thr-unarchive-me", "thr-resume-me"])
 
         # 3. Manual unarchive removes that thread from pending queue too.
         code, receipt, _ = self.invoke("unarchive", "--thread", "thr-unarchive-me", "--endpoint", server.endpoint)
         self.assertEqual(code, 0)
-        remaining = json.loads(self.archive_queue.read_text(encoding="utf-8"))["entries"]
-        self.assertEqual([e["thread_id"] for e in remaining], ["thr-not-due", "thr-resume-me"])
+        remaining = self.pending_archives()
+        self.assertCountEqual([e["thread_id"] for e in remaining], ["thr-not-due", "thr-resume-me"])
 
         # 3. Corrupted queue file warns without failing a write command.
         self.archive_queue.write_text("{not-json", encoding="utf-8")
@@ -1172,6 +1205,77 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(receipt["status"], "ok")
         self.assertTrue(any("Could not read pending archive queue" in w for w in receipt["warnings"]))
+
+    def test_sweep_revalidates_cancelled_or_rescheduled_candidates(self):
+        store = self.cli["ArchiveLifecycle"](self.archive_queue)
+        for tid in ("cancel", "renew", "due"):
+            with store.lock(tid):
+                generation = store.begin(tid, requested=True, inherit=False)
+                store.complete(tid, generation, "old", 1, 1)
+        original_pending = store.pending
+        calls = []
+
+        class Client:
+            inbox = []
+
+            def request(self, method, params, timeout=None):
+                calls.append((method, params["threadId"]))
+                if method == "thread/read":
+                    return {"thread": {"status": {"type": "idle"}, "turns": [{"id": "old", "status": "completed"}]}}
+                if method == "thread/unarchive":
+                    return {"thread": {"id": params["threadId"]}}
+                if method == "thread/archive":
+                    return {}
+                raise AssertionError(method)
+
+        client = Client()
+
+        def change_after_snapshot(warnings):
+            snapshot = original_pending(warnings)
+            from types import SimpleNamespace
+            self.cli["handle_unarchive"](client, SimpleNamespace(thread="cancel"), {"warnings": warnings}, store)
+            for tid in ("renew", "new"):
+                with store.lock(tid):
+                    generation = store.begin(tid, requested=True, inherit=False)
+                    store.complete(tid, generation, "new-turn", time.time(), 1800)
+            return snapshot
+
+        warnings = []
+        with patch.object(store, "pending", change_after_snapshot):
+            self.cli["_flush_pending_archives"](client, store, 5, warnings)
+        self.assertEqual(calls, [("thread/unarchive", "cancel"), ("thread/read", "due"), ("thread/archive", "due")])
+        self.assertEqual(warnings, [])
+        self.assertCountEqual([e["thread_id"] for e in store.pending([])], ["renew", "new"])
+        self.assertEqual(store.read("renew")["turn_id"], "new-turn")
+
+    def test_two_processes_sweeping_same_generation_archive_once(self):
+        store = self.cli["ArchiveLifecycle"](self.archive_queue)
+        with store.lock("due"):
+            generation = store.begin("due", requested=True, inherit=False)
+            store.complete("due", generation, "old", 1, 1)
+        ctx = multiprocessing.get_context("spawn")
+        barrier = ctx.Barrier(2)
+        result = ctx.Queue()
+        processes = [ctx.Process(target=_concurrent_sweep_worker, args=(str(self.archive_queue), barrier, result)) for _ in range(2)]
+        try:
+            for proc in processes:
+                proc.start()
+            outputs = [result.get(timeout=15) for _ in processes]
+            for proc in processes:
+                proc.join(15)
+                self.assertEqual(proc.exitcode, 0)
+            calls = [call for process_calls, warnings in outputs for call in process_calls]
+            self.assertEqual(calls, [("thread/read", "due"), ("thread/archive", "due")])
+            self.assertTrue(all(not warnings for _, warnings in outputs))
+            self.assertIsNone(store.read("due"))
+        finally:
+            for proc in processes:
+                if proc.pid is not None:
+                    if proc.is_alive():
+                        proc.terminate()
+                    proc.join(5)
+                    proc.close()
+            result.close()
 
     def test_readonly_commands_do_not_sweep_pending_archives(self):
         thread_states: dict[str, dict] = {
@@ -1230,6 +1334,7 @@ class CodexAppServerTests(unittest.TestCase):
         self.assertEqual(archived_ids, [])
         self.assertEqual(read_ids, ["thr-other"])
         self.assertEqual(self.archive_queue.read_text(encoding="utf-8"), initial_queue)
+        self.assertFalse(self.cli["ArchiveLifecycle"](self.archive_queue).root.exists())
 
     def test_send_approval_policy_passthrough_receipt_and_mismatch_warning(self):
         seen_params: list[tuple[str, dict]] = []

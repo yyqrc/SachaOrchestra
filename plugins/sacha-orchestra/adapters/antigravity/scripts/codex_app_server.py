@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from contextlib import ExitStack
 import hashlib
 import json
 import math
@@ -20,6 +21,7 @@ import uuid
 script = Path(__file__).resolve()
 sys.path[:0] = [str(script.parents[3] / "scripts")]
 try:
+    from archive_lifecycle import ArchiveLifecycle
     from acp_common import (
         auth_hint_for_error, check_result_file, diff_worktree_snapshots, emit_result, snapshot_git_worktree,
     )
@@ -33,7 +35,6 @@ DEFAULT_ENDPOINT = "ws://127.0.0.1:45231"
 CLIENT_INFO = {"name": "sacha-antigravity", "title": "Sacha Antigravity Adapter", "version": "1.0.0"}
 MAX_TITLE_CHARS = 60
 DEFAULT_ARCHIVE_DELAY_SECONDS = 1800.0
-ARCHIVE_QUEUE_VERSION = 1
 APPROVAL_POLICIES = ("untrusted", "on-failure", "on-request", "never")
 DEFAULT_APPROVAL_POLICY = "never"
 
@@ -83,87 +84,6 @@ def default_archive_queue_file() -> Path:
     return (Path.home() / ".sacha" / "codex-pending-archive.json").resolve()
 
 
-def _load_pending_archives(queue_file: Path, warnings: list[str]) -> list[dict]:
-    if not queue_file.is_file():
-        return []
-    try:
-        data = json.loads(queue_file.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as exc:
-        warnings.append(f"Could not read pending archive queue {queue_file}: {exc}")
-        return []
-    raw_entries = data.get("entries") if isinstance(data, dict) else None
-    if not isinstance(raw_entries, list):
-        return []
-    entries: list[dict] = []
-    seen: set[str] = set()
-    for item in raw_entries:
-        if not isinstance(item, dict):
-            continue
-        tid = item.get("thread_id")
-        turn_id = item.get("turn_id")
-        archive_after = item.get("archive_after")
-        if (
-            isinstance(tid, str)
-            and tid
-            and tid not in seen
-            and isinstance(turn_id, str)
-            and turn_id
-            and isinstance(archive_after, (int, float))
-            and math.isfinite(archive_after)
-        ):
-            seen.add(tid)
-            entries.append({
-                "thread_id": tid,
-                "turn_id": turn_id,
-                "completed_at": item.get("completed_at"),
-                "archive_after": float(archive_after),
-            })
-    return entries
-
-
-def _save_pending_archives(queue_file: Path, entries: list[dict]) -> None:
-    queue_file.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps({"version": ARCHIVE_QUEUE_VERSION, "entries": entries}, ensure_ascii=False, indent=2) + "\n"
-    tmp_file = queue_file.with_name(f".{queue_file.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
-    try:
-        tmp_file.write_text(payload, encoding="utf-8")
-        os.replace(tmp_file, queue_file)
-    finally:
-        if tmp_file.exists():
-            try:
-                tmp_file.unlink()
-            except OSError:
-                pass
-
-
-def _upsert_pending_archive(queue_file: Path, thread_id: str, turn_id: str, now: float, delay_seconds: float, warnings: list[str]) -> float:
-    entries = _load_pending_archives(queue_file, warnings)
-    archive_after = now + delay_seconds
-    updated = [e for e in entries if e["thread_id"] != thread_id]
-    updated.append({
-        "thread_id": thread_id,
-        "turn_id": turn_id,
-        "completed_at": now,
-        "archive_after": archive_after,
-    })
-    _save_pending_archives(queue_file, updated)
-    return archive_after
-
-
-def _remove_pending_archive(queue_file: Path, thread_id: str, warnings: list[str]) -> bool:
-    if not queue_file.is_file():
-        return False
-    entries = _load_pending_archives(queue_file, warnings)
-    updated = [e for e in entries if e["thread_id"] != thread_id]
-    if len(updated) == len(entries):
-        return False
-    try:
-        _save_pending_archives(queue_file, updated)
-    except OSError as exc:
-        warnings.append(f"Could not update pending archive queue {queue_file}: {exc}")
-    return True
-
-
 def _is_thread_idle_at_completed_turn(thread_info: dict | None, turn_id: str) -> bool:
     if not isinstance(thread_info, dict):
         return False
@@ -184,67 +104,53 @@ def _is_thread_idle_at_completed_turn(thread_info: dict | None, turn_id: str) ->
 
 def _flush_pending_archives(
     client: AppServerRpcClient,
-    queue_file: Path,
+    lifecycle: ArchiveLifecycle,
     timeout: float,
     warnings: list[str],
     skip_thread_ids: set[str] | None = None,
 ) -> None:
-    """Best-effort sweep of due pending archive entries without affecting the primary command."""
-    if not queue_file.is_file():
-        return
-    entries = _load_pending_archives(queue_file, warnings)
-    if not entries:
-        return
-    now = time.time()
+    """Best-effort sweep; never commit changes from a stale directory snapshot."""
     skip = skip_thread_ids or set()
-    kept: list[dict] = []
-    changed = False
     rpc_timeout = min(timeout, 5.0)
     try:
-        for idx, entry in enumerate(entries):
-            tid = entry["thread_id"]
-            if tid in skip or now < entry["archive_after"]:
-                kept.append(entry)
+        for candidate in lifecycle.pending(warnings):
+            tid = candidate["thread_id"]
+            if tid in skip or time.time() < candidate["archive_after"]:
                 continue
             try:
-                read_res = client.request("thread/read", {"threadId": tid, "includeTurns": True}, timeout=rpc_timeout)
-            except (TimeoutError, EOFError, OSError, WebSocketError) as exc:
-                warnings.append(f"Deferred pending archive sweep on thread {tid}: thread/read failed ({exc or type(exc).__name__})")
-                kept.extend(entries[idx:])
-                break
-            except RuntimeError as exc:
-                warnings.append(f"Dropped pending archive for thread {tid}: thread/read failed ({exc})")
-                changed = True
-                continue
+                with lifecycle.lock(tid, timeout=rpc_timeout):
+                    entry = lifecycle.read(tid)
+                    if entry != candidate or time.time() < entry["archive_after"]:
+                        continue
+                    try:
+                        read_res = client.request("thread/read", {"threadId": tid, "includeTurns": True}, timeout=rpc_timeout)
+                    except (TimeoutError, EOFError, OSError, WebSocketError) as exc:
+                        warnings.append(f"Deferred pending archive sweep on thread {tid}: thread/read failed ({exc or type(exc).__name__})")
+                        break
+                    except RuntimeError as exc:
+                        warnings.append(f"Dropped pending archive for thread {tid}: thread/read failed ({exc})")
+                        lifecycle.clear(tid)
+                        continue
 
-            thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else None
-            if not _is_thread_idle_at_completed_turn(thread_info, entry["turn_id"]):
-                changed = True
-                continue
+                    thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else None
+                    if not _is_thread_idle_at_completed_turn(thread_info, entry["turn_id"]):
+                        lifecycle.clear(tid)
+                        continue
 
-            client.inbox.clear()
-            try:
-                client.request("thread/archive", {"threadId": tid}, timeout=rpc_timeout)
-                changed = True
-            except (TimeoutError, EOFError, OSError, WebSocketError) as exc:
-                if _has_archived_notification(client.inbox, tid):
-                    changed = True
-                else:
-                    warnings.append(f"Deferred pending archive sweep on thread {tid}: thread/archive failed ({exc or type(exc).__name__})")
-                    kept.extend(entries[idx:])
-                    break
-            except RuntimeError as exc:
-                warnings.append(f"Dropped pending archive for thread {tid}: thread/archive rejected ({exc})")
-                changed = True
+                    client.inbox.clear()
+                    try:
+                        client.request("thread/archive", {"threadId": tid}, timeout=rpc_timeout)
+                    except (TimeoutError, EOFError, OSError, WebSocketError) as exc:
+                        if not _has_archived_notification(client.inbox, tid):
+                            warnings.append(f"Deferred pending archive sweep on thread {tid}: thread/archive failed ({exc or type(exc).__name__})")
+                            break
+                    except RuntimeError as exc:
+                        warnings.append(f"Dropped pending archive for thread {tid}: thread/archive rejected ({exc})")
+                    lifecycle.clear(tid)
+            except (OSError, ValueError) as exc:
+                warnings.append(f"Deferred archive lifecycle update for thread {tid}: {exc}")
     except KeyboardInterrupt:
         warnings.append("Deferred remaining pending archive sweep due to KeyboardInterrupt")
-        return
-
-    if changed:
-        try:
-            _save_pending_archives(queue_file, kept)
-        except OSError as exc:
-            warnings.append(f"Could not save pending archive queue {queue_file}: {exc}")
 
 
 def default_state_file() -> Path:
@@ -551,26 +457,25 @@ def handle_list(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
     receipt.update(status="ok", reachable=True, archived=archived, threads=threads)
 
 
-def handle_archive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, queue_file: Path) -> None:
-    client.request("thread/archive", {"threadId": args.thread})
-    _remove_pending_archive(queue_file, args.thread, receipt["warnings"])
-    receipt.update(status="ok", reachable=True, thread_id=args.thread, archived=True)
+def handle_archive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, lifecycle: ArchiveLifecycle) -> None:
+    with lifecycle.lock(args.thread):
+        client.request("thread/archive", {"threadId": args.thread})
+        receipt.update(thread_id=args.thread, archived=True)
+        lifecycle.clear(args.thread)
+    receipt.update(status="ok", reachable=True)
 
 
-def handle_unarchive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, queue_file: Path) -> None:
-    result = client.request("thread/unarchive", {"threadId": args.thread})
-    thread = result.get("thread") if isinstance(result.get("thread"), dict) else {}
-    tid = thread.get("id") or args.thread
-    _remove_pending_archive(queue_file, args.thread, receipt["warnings"])
+def handle_unarchive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, lifecycle: ArchiveLifecycle) -> None:
+    with lifecycle.lock(args.thread):
+        result = client.request("thread/unarchive", {"threadId": args.thread})
+        thread = result.get("thread") if isinstance(result.get("thread"), dict) else {}
+        tid = thread.get("id") or args.thread
+        receipt.update(thread_id=tid, archived=False, cwd=thread.get("cwd"))
+        lifecycle.clear(args.thread)
     if tid != args.thread:
-        _remove_pending_archive(queue_file, tid, receipt["warnings"])
-    receipt.update(
-        status="ok",
-        reachable=True,
-        thread_id=tid,
-        archived=False,
-        cwd=thread.get("cwd"),
-    )
+        with lifecycle.lock(tid):
+            lifecycle.clear(tid)
+    receipt.update(status="ok", reachable=True)
 
 
 def handle_status(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
@@ -744,7 +649,8 @@ def _archive_after_turn(
 
 def _schedule_archive_after_turn(
     client: AppServerRpcClient,
-    queue_file: Path,
+    lifecycle: ArchiveLifecycle,
+    generation: str,
     thread_id: str,
     turn_id: str,
     existing_turn_ids: set[str],
@@ -761,9 +667,14 @@ def _schedule_archive_after_turn(
                 f"Skipped auto-archive for thread {thread_id}: observed another turn or active status on this thread"
             )
             return
-        archive_after = _upsert_pending_archive(queue_file, thread_id, turn_id, time.time(), delay_seconds, receipt["warnings"])
+        with lifecycle.lock(thread_id):
+            archive_after = lifecycle.complete(thread_id, generation, turn_id, time.time(), delay_seconds)
+        if archive_after is None:
+            receipt.update(archive_status="skipped", archived=None)
+            receipt["warnings"].append(f"Skipped auto-archive for thread {thread_id}: intent was cancelled or superseded")
+            return
         receipt.update(archive_status="scheduled", archived=None, archive_after=archive_after)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         receipt.update(archive_status="skipped", archived=None)
         receipt["warnings"].append(
             f"Turn completed, but could not schedule delayed auto-archive for {thread_id}: {exc}"
@@ -776,45 +687,58 @@ def _schedule_archive_after_turn(
             )
 
 
-def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, queue_file: Path | None = None) -> None:
+def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, lifecycle: ArchiveLifecycle) -> None:
+    with ExitStack() as cleanup:
+        _handle_send(client, args, receipt, lifecycle, cleanup)
+
+
+def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, lifecycle: ArchiveLifecycle, cleanup: ExitStack) -> None:
     prompt = args.prompt_file.read_text(encoding="utf-8-sig")
     if not prompt.strip() or "\0" in prompt:
         raise ValueError("--prompt-file must contain nonempty text without NUL")
 
     created_new_thread = False
+    generation: str | None = None
     existing_turn_ids: set[str] = set()
     verify_dir: Path | None = None
     if args.thread:
-        read_res = client.request("thread/read", {"threadId": args.thread, "includeTurns": True})
-        thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else {}
-        if isinstance(thread_info.get("cwd"), str) and thread_info["cwd"].strip():
-            candidate = Path(thread_info["cwd"])
-            if candidate.is_dir():
-                verify_dir = candidate
-        status = thread_info.get("status")
-        status_type = status.get("type") if isinstance(status, dict) else status
-        turns = thread_info.get("turns") or []
-        for entry in turns:
-            if isinstance(entry, dict) and isinstance(entry.get("id"), str):
-                existing_turn_ids.add(entry["id"])
-        has_in_progress = any(isinstance(entry, dict) and entry.get("status") == "inProgress" for entry in turns)
-        if status_type == "active" or has_in_progress:
-            receipt.update(thread_id=args.thread, turn_state="busy")
-            receipt["errors"].append("Target desktop thread is currently active; wait for completion or interrupt first")
-            return
-        resume_params: dict[str, object] = {"threadId": args.thread}
-        if args.approval_policy:
-            resume_params["approvalPolicy"] = args.approval_policy
-        resumed = client.request("thread/resume", resume_params)
-        thread = resumed.get("thread") if isinstance(resumed.get("thread"), dict) else {"id": args.thread}
-        thread_id = thread.get("id") or args.thread
-        if verify_dir is None and isinstance(thread.get("cwd"), str) and thread["cwd"].strip():
-            candidate = Path(thread["cwd"])
-            if candidate.is_dir():
-                verify_dir = candidate
-        effective_policy = resumed.get("approvalPolicy") or thread.get("approvalPolicy")
-        if isinstance(effective_policy, str) and effective_policy:
-            receipt["approval_policy"] = effective_policy
+        with lifecycle.lock(args.thread):
+            read_res = client.request("thread/read", {"threadId": args.thread, "includeTurns": True})
+            thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else {}
+            if isinstance(thread_info.get("cwd"), str) and thread_info["cwd"].strip():
+                candidate = Path(thread_info["cwd"])
+                if candidate.is_dir():
+                    verify_dir = candidate
+            status = thread_info.get("status")
+            status_type = status.get("type") if isinstance(status, dict) else status
+            turns = thread_info.get("turns") or []
+            for entry in turns:
+                if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+                    existing_turn_ids.add(entry["id"])
+            has_in_progress = any(isinstance(entry, dict) and entry.get("status") == "inProgress" for entry in turns)
+            if status_type == "active" or has_in_progress:
+                receipt.update(thread_id=args.thread, turn_state="busy")
+                receipt["errors"].append("Target desktop thread is currently active; wait for completion or interrupt first")
+                return
+            resume_params: dict[str, object] = {"threadId": args.thread}
+            if args.approval_policy:
+                resume_params["approvalPolicy"] = args.approval_policy
+            resumed = client.request("thread/resume", resume_params)
+            thread = resumed.get("thread") if isinstance(resumed.get("thread"), dict) else {"id": args.thread}
+            thread_id = thread.get("id") or args.thread
+            if thread_id != args.thread:
+                raise RuntimeError("thread/resume returned an unexpected thread id")
+            generation = lifecycle.begin(thread_id, requested=bool(args.archive), inherit=not bool(args.no_archive))
+            if generation is not None:
+                cleanup.callback(lifecycle.abandon, thread_id, generation, receipt["warnings"])
+                receipt["archive_status"] = "skipped"
+            if verify_dir is None and isinstance(thread.get("cwd"), str) and thread["cwd"].strip():
+                candidate = Path(thread["cwd"])
+                if candidate.is_dir():
+                    verify_dir = candidate
+            effective_policy = resumed.get("approvalPolicy") or thread.get("approvalPolicy")
+            if isinstance(effective_policy, str) and effective_policy:
+                receipt["approval_policy"] = effective_policy
     else:
         cwd = args.cwd.resolve(strict=True)
         if not cwd.is_dir():
@@ -831,6 +755,13 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
         if not isinstance(thread_id, str) or not thread_id:
             raise RuntimeError("thread/start did not return a thread id")
         created_new_thread = True
+        if not args.no_archive:
+            try:
+                with lifecycle.lock(thread_id):
+                    generation = lifecycle.begin(thread_id, requested=True, inherit=False)
+                    cleanup.callback(lifecycle.abandon, thread_id, generation, receipt["warnings"])
+            except (OSError, ValueError) as exc:
+                receipt["warnings"].append(f"Could not register auto-archive intent for thread {thread_id}: {exc}")
         receipt["cwd"] = str(cwd)
         effective_policy = started.get("approvalPolicy") or thread.get("approvalPolicy")
         if isinstance(effective_policy, str) and effective_policy:
@@ -848,13 +779,6 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                 receipt["warnings"].append(f"Could not set desktop thread title: {exc}")
 
     receipt["thread_id"] = thread_id
-    if queue_file is None:
-        queue_file = default_archive_queue_file()
-    was_pending_archive = False
-    if not created_new_thread:
-        was_pending_archive = _remove_pending_archive(queue_file, thread_id, receipt["warnings"])
-        if was_pending_archive and not bool(args.no_archive):
-            receipt["archive_status"] = "skipped"
     # Discard stale buffered events collected prior to our turn/start, while noting any pre-existing turn IDs.
     for buffered in client.inbox:
         bparams = buffered.get("params") if isinstance(buffered.get("params"), dict) else {}
@@ -920,7 +844,7 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
         )
     receipt.update(turn_id=turn_id, turn_state="running")
 
-    auto_archive = bool(args.archive) or ((created_new_thread or was_pending_archive) and not bool(args.no_archive))
+    auto_archive = bool(args.archive) or ((created_new_thread or generation is not None) and not bool(args.no_archive))
     last_message = None
     saw_turn_started = False
     seen_user_messages: set[str] = set()
@@ -1045,11 +969,15 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
         )
 
     if turn_cleanly_completed and auto_archive:
+        if generation is None:
+            receipt.update(archive_status="skipped", archived=None)
+            return
         archive_delay = getattr(args, "archive_delay", DEFAULT_ARCHIVE_DELAY_SECONDS)
         if archive_delay > 0:
             _schedule_archive_after_turn(
                 client,
-                queue_file,
+                lifecycle,
+                generation,
                 thread_id,
                 turn_id,
                 existing_turn_ids,
@@ -1058,15 +986,24 @@ def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
                 receipt,
             )
         else:
-            _archive_after_turn(
-                client,
-                thread_id,
-                turn_id,
-                existing_turn_ids,
-                saw_other_turn_event,
-                min(args.timeout, 15.0),
-                receipt,
-            )
+            try:
+                with lifecycle.lock(thread_id):
+                    if not lifecycle.owns(thread_id, generation):
+                        receipt.update(archive_status="skipped", archived=None)
+                        receipt["warnings"].append(f"Skipped auto-archive for thread {thread_id}: intent was cancelled or superseded")
+                        return
+                    _archive_after_turn(
+                        client,
+                        thread_id,
+                        turn_id,
+                        existing_turn_ids,
+                        saw_other_turn_event,
+                        min(args.timeout, 15.0),
+                        receipt,
+                    )
+            except (OSError, ValueError) as exc:
+                receipt.update(archive_status="skipped", archived=None)
+                receipt["warnings"].append(f"Could not check auto-archive intent for thread {thread_id}: {exc}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1190,7 +1127,7 @@ def main() -> int:
         return emit_result(receipt, None, 4)
 
     client: AppServerRpcClient | None = None
-    queue_file = default_archive_queue_file()
+    lifecycle = ArchiveLifecycle(default_archive_queue_file())
     try:
         endpoint, host, port, meta = resolve_endpoint(args.endpoint, args.state_file)
         receipt.update(
@@ -1202,6 +1139,8 @@ def main() -> int:
         client = AppServerRpcClient(host, port, timeout=min(args.timeout, 15.0))
         client.initialize()
         receipt["reachable"] = True
+        if args.command in ("send", "interrupt", "archive", "unarchive"):
+            lifecycle.migrate(receipt["warnings"])
         if args.command == "probe":
             handle_probe(client, receipt)
         elif args.command == "list":
@@ -1211,18 +1150,18 @@ def main() -> int:
         elif args.command == "interrupt":
             handle_interrupt(client, args, receipt)
         elif args.command == "archive":
-            handle_archive(client, args, receipt, queue_file)
+            handle_archive(client, args, receipt, lifecycle)
         elif args.command == "unarchive":
-            handle_unarchive(client, args, receipt, queue_file)
+            handle_unarchive(client, args, receipt, lifecycle)
         elif args.command == "send":
-            handle_send(client, args, receipt, queue_file)
+            handle_send(client, args, receipt, lifecycle)
         if (
             args.command in ("send", "interrupt", "archive", "unarchive")
             and receipt["status"] in ("ok", "completed")
             and receipt.get("archive_status") != "unknown"
         ):
             skip_ids = {tid for tid in (getattr(args, "thread", None), receipt.get("thread_id")) if isinstance(tid, str) and tid}
-            _flush_pending_archives(client, queue_file, args.timeout, receipt["warnings"], skip_thread_ids=skip_ids)
+            _flush_pending_archives(client, lifecycle, args.timeout, receipt["warnings"], skip_thread_ids=skip_ids)
     except (ValueError, OSError, EOFError, WebSocketError, RuntimeError, TimeoutError) as exc:
         receipt["errors"].append(str(exc))
     except KeyboardInterrupt:
