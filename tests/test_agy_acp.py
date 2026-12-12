@@ -151,6 +151,16 @@ def fake_agent():
                 padding = common.STDERR_LIMIT + 8 - len(ending)
                 sys.stderr.buffer.write(b"x" * padding + ending)
                 sys.stderr.buffer.flush()
+            if text in ("model-change", "model-restore", "thinking-change", "unrelated-update"):
+                changed = [dict(model, currentValue="gemini-test"), effort]
+                if text == "thinking-change":
+                    changed = [model, dict(effort, currentValue="low")]
+                if text == "unrelated-update":
+                    changed = [effort, model, {"id": "mode", "type": "select", "currentValue": "plan"}]
+                for options in ([changed, [model, effort]] if text == "model-restore" else [changed]):
+                    send(method="session/update", params={"sessionId": session, "update": {
+                        "sessionUpdate": "config_option_update", "configOptions": options,
+                    }})
             if text.startswith("usage"):
                 send(method="session/update", params={
                     "sessionId": "different-session", "update": {**USAGE_UPDATE, "used": 888888},
@@ -296,6 +306,35 @@ class AcpClientTests(unittest.TestCase):
         first["config_options"][0]["currentValue"] = "removed-model"
         code, refused = self.invoke("recall", first)
         self.assertEqual((2, "not_sent"), (code, refused["turn_state"]))
+
+    def test_resume_with_partial_model_evidence_never_silently_defaults(self):
+        _, first = self.invoke("remember alpha", extra=(
+            "--set-config", "model=gemini-test", "--set-config", "thought_level=low"))
+        legacy = {**first, "session": {k: v for k, v in first["session"].items()
+                                      if not k.startswith("confirmed_")}}
+        for receipt in (legacy, {**first, "config_options": []},
+                        {**first, "config_options": first["config_options"][1:]}):
+            code, result = self.invoke("recall", receipt)
+            self.assertEqual((0, "gemini-test", "low", "alpha"), (
+                code, result["session"]["confirmed_model"], result["session"]["confirmed_thinking"], result["text"]))
+        unknown = {**legacy, "config_options": []}
+        code, refused = self.invoke("remember should-not-run", unknown)
+        self.assertEqual((2, "not_sent"), (code, refused["turn_state"]))
+        code, explicit = self.invoke("recall", unknown, extra=("--set-config", "model=gemini-test"))
+        self.assertEqual((0, "gemini-test", "alpha"), (code, explicit["session"]["confirmed_model"], explicit["text"]))
+
+    def test_live_selection_changes_invalidate_only_affected_confirmations(self):
+        for prompt, field in (("model-change", "confirmed_model"), ("model-restore", "confirmed_model"),
+                              ("thinking-change", "confirmed_thinking")):
+            with self.subTest(prompt=prompt):
+                code, report = self.invoke(prompt)
+                self.assertEqual((2, "error", "terminal"), (code, report["status"], report["turn_state"]))
+                self.assertNotIn(field, report["session"])
+                self.assertIn("changed during the turn", report["error"])
+                code, refused = self.invoke("recall", report)
+                self.assertEqual((2, "not_sent"), (code, refused["turn_state"]))
+        code, stable = self.invoke("unrelated-update")
+        self.assertEqual((0, "completed"), (code, stable["status"]))
 
     def test_result_file_is_complete_utf8_and_can_be_resumed_without_rewriting(self):
         first_path = self.root / "初评.json"

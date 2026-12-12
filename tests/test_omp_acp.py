@@ -91,6 +91,12 @@ def fake_omp_acp():
             text = params["prompt"][0]["text"]
             assert not text.lstrip().startswith("/"), f"Unframed slash command reached ACP prompt: {text!r}"
             _, _, body = text.partition("\n\n")
+            if body == "model-change":
+                updated = [dict(o, currentValue="provider/alt-model") if o["id"] == "model" else o
+                           for o in options]
+                send(method="session/update", params={"sessionId": session_id, "update": {
+                    "sessionUpdate": "config_option_update", "configOptions": updated,
+                }})
             if body == "wait":
                 waiting_id = request["id"]
                 continue
@@ -140,6 +146,17 @@ class OmpDispatchTests(unittest.TestCase):
                 patch.object(client_module, "launcher", return_value=command) as launch:
             code = client_module.main()
         return code, json.loads(out.getvalue()), launch
+
+    def test_model_change_during_review_invalidates_receipt(self):
+        prompt = self.user_home / "prompt.md"
+        prompt.write_text("model-change", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as cwd:
+            code, result, _ = self.invoke(cwd, "--prompt-file", str(prompt))
+        self.assertEqual((2, "error", "terminal"), (code, result["status"], result["turn_state"]))
+        self.assertNotIn("confirmed_model", result["session"])
+        self.assertIn("changed during the turn", result["error"])
+        self.assertTrue(result["text"])
+        self.assertEqual("unverified", result["readonly_check"])
 
     def test_uses_omp_local_default_and_strips_provider_env_keys(self):
         with tempfile.TemporaryDirectory() as temp:

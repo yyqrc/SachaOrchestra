@@ -171,6 +171,28 @@ class RemoteError(AcpError):
         self.code = error.get("code")
 
 
+def selection_kind(option: dict) -> str | None:
+    if option.get("type") == "select":
+        category = option.get("category") or option.get("id")
+        if category in ("thought_level", "thinking"):
+            return "thinking"
+        if category == "model":
+            return "model"
+    return None
+
+
+def model_settings(options) -> dict[str, str]:
+    settings = {}
+    for option in options:
+        kind = selection_kind(option)
+        value = option.get("currentValue")
+        if kind and isinstance(value, str) and value.strip():
+            if kind in settings and settings[kind] != value:
+                raise AcpError(f"Conflicting ACP {kind} selections")
+            settings[kind] = value
+    return settings
+
+
 class AcpClient:
     def __init__(self, argv: list[str], cwd: Path, env: dict[str, str], report: dict):
         self.process = subprocess.Popen(
@@ -326,7 +348,16 @@ class AcpClient:
             if content.get("type") == "text" and isinstance(content.get("text"), str):
                 self.chunks.append(content["text"])
         elif kind == "config_option_update":
-            self.report["config_options"] = update.get("configOptions", [])
+            # Remember even a temporary switch. A later update may restore the initial model.
+            self.report["config_options"] = update.get("configOptions") or []
+            current = model_settings(self.report["config_options"])
+            if current != self.initial_settings:
+                self.selection_error = self.selection_error or (
+                    f"ACP model or thinking settings changed during the turn: {self.initial_settings} -> {current}"
+                )
+                for key, value in self.initial_settings.items():
+                    if current.get(key) != value:
+                        self.report["session"].pop(f"confirmed_{key}", None)
         elif kind == "usage_update":
             # Keep provider fields and repeated snapshots intact; they are not additive deltas.
             self.report["usage_updates"].append(update)
@@ -343,6 +374,8 @@ class AcpClient:
 
     def prompt(self, text: str, timeout: float):
         now = time.monotonic()
+        self.initial_settings = model_settings(self.report["config_options"])
+        self.selection_error = None
         self.prompting = True
         self.prompt_started_at = now
         self.last_update_at = now
@@ -388,6 +421,10 @@ class AcpClient:
             self.next_heartbeat_at = math.inf
             self.report["text"] = "".join(self.chunks)
 
+        # Drain the terminal event and retain the reply for diagnosis, never for coverage.
+        if self.selection_error:
+            self.report.update(status="error", error=self.selection_error)
+            return
         self.report["status"] = (
             "completed" if reason == "end_turn" and self.report["text"].strip()
             and not self.cancel_reason else "incomplete"

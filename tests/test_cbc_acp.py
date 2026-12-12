@@ -50,6 +50,17 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             code = client_module.main()
         return code, json.loads(out.getvalue()), launch
 
+    def test_model_change_during_review_invalidates_receipt(self):
+        prompt = self.user_home / "prompt.md"
+        prompt.write_text("model-change", encoding="utf-8")
+        with tempfile.TemporaryDirectory() as cwd:
+            code, result, _ = self.invoke(cwd, "--prompt-file", str(prompt))
+        self.assertEqual((2, "error", "terminal"), (code, result["status"], result["turn_state"]))
+        self.assertNotIn("confirmed_model", result["session"])
+        self.assertIn("changed during the turn", result["error"])
+        self.assertTrue(result["text"])
+        self.assertEqual("unverified", result["readonly_check"])
+
     def test_source_and_cache_share_user_level_config(self):
         plugin = SCRIPT.parents[1]
         cache = self.codex_home / "plugins" / "cache" / plugin.name

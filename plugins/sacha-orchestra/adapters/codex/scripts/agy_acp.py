@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 try:
     from acp_common import (
         ROLES, AcpClient, AcpError, RemoteError, check_result_file, configure,
-        emit_result, load_resume_receipt, open_session, resolve_read_dirs,
+        emit_result, load_resume_receipt, model_settings, open_session, resolve_read_dirs, selection_kind,
     )
 finally:
     del sys.path[0]
@@ -31,16 +31,38 @@ def connection_path() -> Path:
     return Path.home() / ".sacha" / "agy.json"
 
 
-def model_settings(options):
-    # Reapply only the two selection families we own, never arbitrary receipt settings.
-    settings = {}
-    for option in options:
-        category = option.get("category") or option.get("id")
-        value = option.get("currentValue")
-        if (option.get("type") == "select" and category in {"model", "thought_level", "thinking"}
-                and isinstance(value, str) and value):
-            settings[option["id"]] = (category, value)
-    return settings
+def configure_session(client, previous, selections):
+    saved_options = (previous or {}).get("config_options") or []
+    # An effort option may only reappear after the old model is restored.
+    ids = {kind: item["id"] for item in [*saved_options, *client.report["config_options"]]
+           if (kind := selection_kind(item))}
+    requested = {}
+    for selection in selections:
+        key, _, value = selection.partition("=")
+        requested[key] = value
+    if previous:
+        # Older receipts may have only config_options. Never restore unrelated settings.
+        prior = model_settings(saved_options)
+        for kind in ("model", "thinking"):
+            key = ids.get(kind, kind)
+            if key in requested:
+                continue
+            confirmed = previous["session"].get(f"confirmed_{kind}")
+            if confirmed and kind in prior and confirmed != prior[kind]:
+                raise AcpError(f"Conflicting previous ACP {kind} settings; pass --set-config {key}=VALUE")
+            value = confirmed or prior.get(kind)
+            if isinstance(value, str) and value.strip():
+                requested[key] = value
+            elif kind == "model":
+                raise AcpError(f"Missing previous ACP model; pass --set-config {key}=VALUE")
+    # Selecting a model can replace the available effort options.
+    keys = sorted(requested, key=lambda key: key != ids.get("model"))
+    configure(client, [f"{key}={requested[key]}" for key in keys])
+    settings = model_settings(client.report["config_options"])
+    if "model" not in settings:
+        raise AcpError("Antigravity did not confirm the active model")
+    for kind, value in settings.items():
+        client.report["session"][f"confirmed_{kind}"] = value
 
 
 def run(args, report: dict, env: dict[str, str]):
@@ -104,25 +126,11 @@ def run(args, report: dict, env: dict[str, str]):
             report["status"] = "initialized"
             return
         open_session(client, identity, capabilities, previous_session=previous["session"] if previous else None)
-        prior = model_settings(previous.get("config_options", [])) if previous else {}
-        requested = {key: value for key, (_, value) in prior.items()}
-        for selection in args.set_config:
-            key, _, value = selection.partition("=")
-            requested[key] = value
-        # Selecting a model may replace the available effort options.
-        categories = {item["id"]: item.get("category") or item["id"] for item in report["config_options"]}
-        keys = sorted(requested, key=lambda key: categories.get(key, key) != "model")
-        configure(client, [f"{key}={requested[key]}" for key in keys])
-        confirmed = model_settings(report["config_options"])
-        for category, value in confirmed.values():
-            field = "confirmed_model" if category == "model" else "confirmed_thinking"
-            report["session"][field] = value
+        configure_session(client, previous, args.set_config)
         if prompt is None:
             report["status"] = "session_ready"
         else:
             client.prompt(prompt, args.timeout)
-            if model_settings(report["config_options"]) != confirmed:
-                raise AcpError("ACP model or thinking settings changed during the turn")
     finally:
         client.close()
 

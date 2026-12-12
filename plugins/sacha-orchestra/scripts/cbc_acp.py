@@ -232,7 +232,7 @@ def run(args, report):
             # CodeBuddy may stay alive after stdin closes, even after end_turn.
             client.close(accept_termination=True)
 
-        if (prompt is not None and wrapup_budget > 0
+        if (prompt is not None and wrapup_budget > 0 and report["status"] == "incomplete"
                 and report.get("cancel_requested") == "timeout"
                 and report.get("turn_state") == "terminal"
                 and isinstance((report.get("session") or {}).get("sessionId"), str)):
