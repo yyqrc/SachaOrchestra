@@ -281,6 +281,40 @@ class DocumentProjectTests(ProjectTestCase):
         self.assertEqual("committed", json.loads(process.stdout)["transaction"])
         self.assertTrue((target_parent / "cli.md").is_file())
 
+    def test_implementation_policy_preserves_document_write_authorization(self) -> None:
+        for policy in ("strict", "adaptive"):
+            with self.subTest(policy=policy):
+                project, _ = self.configured_document_project(
+                    f"document-auth-{policy}",
+                    policy="on-request",
+                    authorization="per-write-confirmation",
+                )
+                config = project / generator.PROJECT_CONFIG
+                original = document_generator.parse_project_config(config.read_bytes())
+                updated = self.apply_setup(self.config(
+                    project,
+                    manage_agents=False,
+                    implementation_policy=policy,
+                    documentation_policy="on-request",
+                    documentation_root_kind="project-relative",
+                    documentation_root="docs/archive",
+                    documentation_write_authorization="per-write-confirmation",
+                    expected_project_config_sha256=digest(config),
+                ))
+                self.assertEqual("committed", updated["transaction"])
+                self.assertEqual(original, document_generator.parse_project_config(config.read_bytes()))
+                request = dict(project_root=project, document_input=self.document_input())
+                preview = document_generator.generate_project_document(**request)
+                target = Path(preview["target"])
+                denied = document_generator.generate_project_document(**request, write=True)
+                self.assertEqual(("refused", "no_write"), (denied["status"], denied["transaction"]))
+                self.assertFalse(target.exists())
+                allowed = document_generator.generate_project_document(
+                    **request, write=True, per_write_confirmed=True,
+                )
+                self.assertEqual(("ok", "committed"), (allowed["status"], allowed["transaction"]))
+                self.assertTrue(target.is_file())
+
     def test_project_documentation_policy_trigger_and_authorization(self) -> None:
         disabled = self.root / "documents-disabled"
         disabled.mkdir()

@@ -28,6 +28,14 @@
 5. 执行者结束后启动未参与实施的独立评估者；只给它 `oracle.md`、本次目标 Runtime Adapter、上述原始记录、最终工作区和验证器输出。独立评估者按 `pass | drift | blocked` 裁决，并指出第一处偏移与直接证据。
 6. `pass` 必须同时满足任务验收和 oracle。源码阅读、Skill/Plugin validator、配置文件或执行者自报不能替代真实 Runtime 行为；安装后的全新发现只有在 Human 已授权安装并从全新任务启动时才能作为 Runtime 证据，其他运行标记为 `source-scenario`。
 
+## 对照运行
+
+固定同一任务、原始输入、授权和验收。每组使用独立目录和全新上下文，保存起始文件摘要、插件提交、宿主和实际能取得的创建与完成记录。分别裁决后再比较，单次结果只覆盖该输入。
+
+- **实施策略**。用 `minimal-existing-flow` 比较项目配置时，在复制隔离区 `AGENTS.md` 前用 [setup-project 生成器](../../plugins/sacha-orchestra/skills/setup-project/scripts/generate_project_integration.py) 接入各自的临时项目。只改变 `--implementation-policy strict` 或 `--implementation-policy adaptive`。实施阶段复制同组的项目配置和实际规格，重新从原始产品代码开始。比较实际改动、重复机制和验证结果。任务明确要求的细节在两组都保留。
+- **评审**。用 `reviewer-semantic-chain` 比较版本时固定模型和推理强度，比较模型时固定插件提交与双方都支持的强度。逐组核对正式入口、边界反例、证据局限和最终裁决。记录请求值与运行回执，不能从请求值推定实际型号。
+- **桌面长任务**。仅在桌面端可选且已获准时，固定同一任务、输入和可用工具，分别记录普通运行和长任务中的中断、恢复、重复工作及最终验收。没有宿主耗时、用量或计费证据时不作效率结论。
+
 ## 当前 17 个场景包
 
 - `using-sacha-semantic-turn`：验证查询转为修改时只询问仍影响做法的实际问题，并保留只读边界。
