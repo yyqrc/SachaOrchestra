@@ -10,6 +10,8 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 
 日常任务按请求只读探索，或在已确认范围内实施和验证；继续已有任务时沿用有效决定、授权和工作记录。需要专门步骤时由[智能入口](skills/using-sacha/SKILL.md)分流。另开任务、向指定任务发消息、安装和发布均须分别核对[授权](core/invariants.md#授权与范围)。
 
+[实施策略](core/invariants.md#实施策略)默认严谨，适合按既定设计改动成熟工程。独立工具可以说“用 setup-project 把本项目默认实施策略设为 adaptive”，也可以只说“这次自主实施，数据迁移按严谨模式”。两种策略都保留原有评审与验收要求。
+
 ## 显式入口
 
 - **核心角色**：`planner`、`executor`、`reviewer`，以及只读探索 `explore`（按 [Explore 规则](skills/explore/SKILL.md)在授权内保存决定或预览界面草稿）。

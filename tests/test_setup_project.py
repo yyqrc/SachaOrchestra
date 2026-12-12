@@ -411,6 +411,42 @@ class SetupProjectTests(ProjectTestCase):
         self.assertEqual(2, process.returncode)
         self.assertEqual([], list(legacy.iterdir()))
 
+    def test_implementation_policy_is_optional_preserved_and_validated(self):
+        project = self.create_project("implementation-policy")
+        path = project / generator.PROJECT_CONFIG
+        command = self.setup_cli_command(project)
+
+        def invoke(*args, expected=0):
+            result = subprocess.run([*command, *args], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
+            return json.loads(result.stdout) if result.stdout else None
+
+        invoke("--write")
+        legacy = path.read_bytes()
+        self.assertNotIn("implementation_policy", json.loads(legacy))
+        self.assertEqual("no_changes", invoke("--write")["transaction"])
+        self.assertEqual(legacy, path.read_bytes())
+        for policy in ("adaptive", "strict"):
+            before = path.read_bytes()
+            options = ("--implementation-policy", policy)
+            preview = invoke(*options)
+            self.assertEqual(before, path.read_bytes())
+            planned = json.loads(preview["project_config"]["planned_content"])
+            self.assertEqual({**json.loads(legacy), "implementation_policy": policy}, planned)
+            invoke("--write", *options, "--expected-project-config-sha256", digest(path))
+            saved = path.read_bytes()
+            self.assertEqual(planned, json.loads(saved))
+            self.assertEqual("no_changes", invoke("--write")["transaction"])
+            self.assertEqual(saved, path.read_bytes())
+        invoke("--write", "--implementation-policy", "loose", expected=2)
+        self.assertEqual(saved, path.read_bytes())
+        for invalid in (None, True, [], "loose"):
+            malformed = json.dumps({**planned, "implementation_policy": invalid}).encode()
+            path.write_bytes(malformed)
+            result = invoke("--write", "--expected-project-config-sha256", digest(path), expected=2)
+            self.assertIn("implementation_policy", str(result["conflicts"]))
+            self.assertEqual(malformed, path.read_bytes())
+
     def test_setup_cli_accepts_body_assessed_project_skill(self) -> None:
         project = self.root / "project-skill-cli"
         skill = self.create_project_skill(

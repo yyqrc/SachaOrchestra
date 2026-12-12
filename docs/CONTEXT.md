@@ -18,7 +18,8 @@
 | 执行任务迁移 | [Manager 流程](../plugins/sacha-orchestra/internal/manager/WORKFLOW.md#执行任务迁移) | `PLUGIN_DESIGN.md`、`planner`、`executor`、`manager`、适配器 | 核对普通批准是否留在当前任务，另开新任务是否取得用户明确批准并满足迁移前提 |
 | 反馈移交 | [Manager 流程](../plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交) | `PLUGIN_DESIGN.md`、`sacha-feedback`、`manager`、适配器 | 核对是否只在另一真实任务显式调用时触发，以及查找、去重和交接责任边界 |
 | `base`、`root`、`path`、`reference` | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `setup-project`、`document-project`、`planner`、`explore`、`reviewer`、适配器 | 核对输入目录、生效根目录、直接文件路径和非文件引用是否各用其位、不混用 |
-| Project Integration（项目接入配置） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `using-sacha`、`setup-project`、角色技能、`document-project`、`roadmap` | 核对 `.sacha/project.json` 是否只放接入配置与技能策略，不存任务进度或临时授权 |
+| 实施策略（`implementation_policy`） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#实施策略) | `setup-project`、`using-sacha`、规划、协调、实施与评审 | 核对项目默认值、单次覆盖、局部风险收紧及交接，避免误当授权或降低验收 |
+| Project Integration（项目接入配置） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `using-sacha`、`setup-project`、角色技能、`document-project`、`roadmap` | 核对 `.sacha/project.json` 是否只放项目级配置与策略，不存任务进度或临时授权 |
 | 规范技能（canonical Skill） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `using-sacha`、`setup-project`、角色技能、适配器 | 核对技能身份能否按当前宿主目录唯一定位，以及别名或内部工作单元是否被误作技能身份 |
 | 技能加载策略 | [using-sacha](../plugins/sacha-orchestra/skills/using-sacha/SKILL.md#领域技能加载) | `using-sacha`、`setup-project`、四个角色技能 | 核对四种策略（`on-demand`、`change-authorized`、`review-only`、`risk-matched`）的读取条件和独立动作授权 |
 | Project Context（项目上下文） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `setup-project`、`document-project`、`planner` | 核对是否只保存跨任务稳定的项目术语和约束，不替代接入配置、任务状态或 Spec |

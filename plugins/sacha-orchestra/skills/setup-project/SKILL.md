@@ -22,7 +22,7 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
 
 ## 动作顺序
 
-1. **校验本地技能与证据**：[生成器](scripts/generate_project_integration.py)用 PyYAML 校验本地技能元数据，核对正文、SHA-256、路径和可见性。[项目技能证据](references/project-skill-evidence.md)可用 `--project-skill-evidence` 传单个 JSON 对象，或用可重复的 `--project-skill-evidence-file <path>` 读取 UTF-8 JSON 文件（单对象或对象数组），合并校验。接入配置只保存规范技能身份和加载策略。发现缺口或冲突先用已有配置和可读证据解决，仍不满足要求时保留原配置并按第 6 步处理。缺少 PyYAML 时直接报错，不自动安装依赖。
+1. **校验本地技能与证据**：[生成器](scripts/generate_project_integration.py)用 PyYAML 校验本地技能元数据，核对正文、SHA-256、路径和可见性。[项目技能证据](references/project-skill-evidence.md)可用 `--project-skill-evidence` 传单个 JSON 对象，或用可重复的 `--project-skill-evidence-file <path>` 读取 UTF-8 JSON 文件（单对象或对象数组），合并校验。技能评估只保存规范技能身份和加载策略。发现缺口或冲突先用已有配置和可读证据解决，仍不满足要求时保留原配置并按第 6 步处理。缺少 PyYAML 时直接报错，不自动安装依赖。
 2. **配置文档位置**：首次接入默认 Spec 目录为 `docs/plan`；刷新时沿用已配置的 Spec `base`、Roadmap `root` 和 Project Documentation `root`，变更须依据明确项目约定或用户决定。生成器会从 `<spec-base>` 派生 `<spec-base>/plan` 和 `<spec-base>/CONTEXT.md`，原样保存 Roadmap `root`，并生成 `<YYYY-MM-DD>-<short-slug>-roadmap.md` 文件模式。项目根之外的路径标为 `non-portable`，文件系统根目录视为无效。
 3. **模板目录（可选）**：绑定模板目录时，生成器校验 `profiles.json`，接入配置只保存目录类型和路径；具体模板选择见 [`document-project`](../../internal/document-project/WORKFLOW.md#动作顺序)。
 4. **更新 AGENTS 受管块**：读取受管块，按归属标记保留适用项、刷新同源资源、合并新来源；替换来源不明的旧段必须有用户明确指定的来源并核对原始资源，旧的 `SOURCE SHA-256` 随内容刷新一并移除。
@@ -31,6 +31,7 @@ description: 仅在用户明确要求配置或更新 Sacha 项目接入时使用
 
 ### 生成器常用参数
 
+- 项目默认[实施策略](../../core/invariants.md#实施策略)用 `--implementation-policy strict` 或 `--implementation-policy adaptive`。仅在用户明确设置项目默认值时传入，刷新省略则保留原值，未配置的项目不补字段。旧版严格校验顶层字段，混用旧版时先升级所有读取此配置的插件。
 - 规格与路线图：`--spec-base-kind` / `--spec-base`、`--roadmap-root-kind` / `--roadmap-root`
 - 项目文档：`--documentation-policy`、`--documentation-root-kind` / `--documentation-root`、`--documentation-write-authorization`
 - 版本控制与规则：`--scm-provider`、`--rule-binding '<path>::<purpose>::<load-policy>'`、`--ignore-rule-candidate <path>`

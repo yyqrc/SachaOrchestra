@@ -132,6 +132,7 @@ class SetupConfig:
     project_rules_sources: tuple[tuple[str, bytes], ...] = ()
     remove_project_rules_skills: tuple[str, ...] = ()
     replace_legacy_project_rules: bool = False
+    implementation_policy: str | None = None
 
 
 def _base_result(
@@ -556,6 +557,11 @@ def run_setup(
             "skill_loadings": effective_skill_loadings,
             "project_rules": project_rules,
         }
+        policy = config.implementation_policy
+        if policy is None:
+            policy = existing_values.get("implementation_policy")
+        if policy is not None:
+            project_config["implementation_policy"] = policy
         generated = (json.dumps(project_config, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
         shared.parse_project_config(generated, SetupError)
         action = "unchanged" if generated == config_preimage else ("update" if config_existed else "create")
@@ -729,6 +735,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Exact Roadmap storage root; setup preserves it without appending directories",
     )
     parser.add_argument("--human-guide")
+    parser.add_argument("--implementation-policy", choices=shared.IMPLEMENTATION_POLICIES,
+                        help="Project implementation default. Omit to preserve the existing setting (default: strict).")
     parser.add_argument("--documentation-policy", choices=tuple(sorted(DOCUMENTATION_POLICIES)))
     parser.add_argument("--documentation-root-kind", choices=tuple(sorted(shared.PATH_KINDS)))
     parser.add_argument(
@@ -801,6 +809,7 @@ def main() -> int:
         roadmap_root_kind=args.roadmap_root_kind,
         roadmap_root=args.roadmap_root,
         human_guide=args.human_guide,
+        implementation_policy=args.implementation_policy,
         documentation_policy=args.documentation_policy,
         documentation_root_kind=args.documentation_root_kind,
         documentation_root=args.documentation_root,

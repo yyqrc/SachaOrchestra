@@ -20,6 +20,7 @@ PROJECT_CONFIG = ".sacha/project.json"
 CONFIG_GENERATOR = "sacha-orchestra:setup-project"
 LEGACY_WORKFLOW_MARKER = f"<!-- Generator: {CONFIG_GENERATOR} -->"
 SCHEMA_VERSION = 2
+IMPLEMENTATION_POLICIES = ("strict", "adaptive")
 DOCUMENTATION_POLICIES = {"disabled", "on-request", "required-at-closeout"}
 WRITE_AUTHORIZATIONS = {"bounded-closeout", "per-write-confirmation"}
 PATH_KINDS = {"project-relative", "external-absolute"}
@@ -176,9 +177,12 @@ def parse_project_config(data: bytes, error: type[RuntimeError]) -> dict:
     version = config.get("schema_version")
     if config.get("generator") != CONFIG_GENERATOR or type(version) is not int or version != SCHEMA_VERSION:
         raise error("Project configuration must use the managed JSON schema version 2")
+    policy_field = " implementation_policy" if "implementation_policy" in config else ""
+    if config.get("implementation_policy", "strict") not in IMPLEMENTATION_POLICIES:
+        raise error("Project configuration has invalid implementation_policy")
     fields(config, "generator schema_version agents_path human_guide scm_provider spec_storage "
            "roadmap_storage documentation rule_bindings ignored_rule_candidates skill_root_bindings "
-           "skill_loadings project_rules", "top-level")
+           "skill_loadings project_rules" + policy_field, "top-level")
     relative_path(config["agents_path"], "Project AGENTS", error)
     if config["human_guide"] is not None:
         relative_path(config["human_guide"], "Human Guide", error)
