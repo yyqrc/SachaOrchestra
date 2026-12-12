@@ -30,9 +30,9 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [echo](skills/echo/SKILL.md)：用自己的话复述对目标和问题的理解。
 - [decode](skills/decode/SKILL.md)：帮用户补齐准确表达想法所需的词汇。
 - [cure](skills/cure/SKILL.md)：针对反复出现的真实错误提出防错方案和验证方法（只提建议，不执行）。
-- [roast](skills/roast/SKILL.md)：站在反对者角度提前挑出当前想法或方案最致命的漏洞与隐藏前提（只提建议，不执行）。
-- [trim](skills/trim/SKILL.md)：对当前方案或实现做减法，找出可直接删掉而不影响核心目标的步骤、抽象或功能（只提建议，不执行）。
-- [sharpen](skills/sharpen/SKILL.md)：把粗糙想法或提示词改写得更深入、精准和专业，只返回打磨后的版本而不执行。
+- [roast](skills/roast/SKILL.md)：站在最强反对者角度找反例、隐藏前提与失败路径，再核实质疑能否成立（只提建议，不执行）。
+- [trim](skills/trim/SKILL.md)：说明删除各项的具体损失，找出可删除、合并或用简单做法替代的部分（只提建议，不执行）。
+- [sharpen](skills/sharpen/SKILL.md)：把粗糙想法打磨成指令，保留原意并明确约束和验收，只返回改写稿。
 - [ggo](skills/ggo/SKILL.md)：在既有授权与单写入者边界内把实施、必要单测与真实入口实测交给本机 Codex（GPT）执行，由当前会话复审把关并核对实测证据、小问题自决并打回返修直到达标；遇方向/范围变更、超授权动作、实测缺少权限/环境前提或僵持时暂停询问，不把未实测项当达标结案（不进入 `pick` 常规推荐）。
 - [unslop](skills/unslop/SKILL.md)：去掉文档、文案或说明里的 AI 套话、空洞修饰词和废话，保留直接克制的自然表达。
 - [prove](skills/prove/SKILL.md)：要求拿出真实运行输出或前后对比证据，直接证明改动按预期生效。
@@ -47,9 +47,9 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [pure](skills/pure/SKILL.md)：纯结构重构护栏，先锁行为基线、重构期间严禁顺手改逻辑，改完拿前后对比证明对外行为零变化。
 - [sketch](skills/sketch/SKILL.md)：写新功能或大改前先不写实现代码，只勾勒核心数据结构、接口签名、模块边界与调用关系供确认。
 - [no-comments](skills/no-comments/SKILL.md)：先别改代码，清查复述代码的废话注释和替 hack 辩护的注释，区分直接删除与改结构，只留极少数外部硬约束说明。
-- [gap](skills/gap/SKILL.md)：先别改代码，对照一开始的目标和要求逐条核账，指出哪些真正落了地、哪些被悄悄缩水或放松了标准、哪些还遗漏没做。
-- [invariant](skills/invariant/SKILL.md)：先别改代码，找出这里所有的隐式不变量和隐藏假设，逐条给出严格证明或直接构造具体反例。
-- [100x](skills/100x/SKILL.md)：先别改代码，按快 100 倍的极限目标跳出局部微优化，给出算法、数据结构或架构级的数量级提速方案与量化验证方法。
+- [gap](skills/gap/SKILL.md)：对照最初目标和已确认的调整核账，检查落实、缩水、遗漏与超出范围的部分（只提建议，不执行）。
+- [invariant](skills/invariant/SKILL.md)：找出隐式不变量和隐藏假设，尝试证明或证伪，标明证据缺口和验证方法（只提建议，不执行）。
+- [100x](skills/100x/SKILL.md)：以提速 100 倍为目标，找出根本瓶颈、可能上限、突破条件和量化验证方法（只提建议，不执行）。
 
 ## 运行规则导航
 

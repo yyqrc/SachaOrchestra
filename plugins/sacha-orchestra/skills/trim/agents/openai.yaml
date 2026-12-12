@@ -1,5 +1,5 @@
 interface:
   display_name: "Trim"
-  short_description: "审视当前方案或实现，找出可以直接删掉而不影响核心目标的步骤、抽象或功能"
+  short_description: "说明删除各项的具体损失，找出可删除、合并或用简单做法替代的部分"
 policy:
   allow_implicit_invocation: false

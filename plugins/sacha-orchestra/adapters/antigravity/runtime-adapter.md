@@ -50,8 +50,8 @@ Sacha 在 Antigravity 中由主任务单会话直接推进，暂不启用原生�
 - **日常外部探索、方案评审与 L1 结果评审**：优先调用本机 Codex（GPT），重点排查 Gemini 执行时可能漏掉的边界、失败路径、契约或测试疏漏（同时约束 GPT 只凭真实可达风险提意见，不借评审要求新增无依据防御）。
 - **桌面线程与禁用渠道**：向既有活跃桌面会话发消息会改变该线程状态，须有针对该线程的单独授权。禁止使用 `agy-powertools_external` MCP 或其 Direct-API 路线。安装、全局配置或认证变更须单独授权。
 - **回退与 L2 组合**：
-  - 方案评审和 L1 中，若本机 Codex 不可用或未获授权：只有在已有新建会话授权时，才按第 5 节用 `CreateConversation` 创建未参与当前工作的独立顶层会话；无此授权则暂停并报告缺口（遵循[选路共用原则](../external-agents.md#选路共用原则)不自动改派 OMP）。
-  - L2 双模型评审采用「本机 Codex（GPT）+ 本机 OMP `sacha-reviewer`（Opus；用户明确指定 CBC 时可用 CBC）」，形成“GPT 查边界漏洞与测试实证 + Opus 查设计精简、反过度防御、前端品味与需求完整”的互补覆盖。若 OMP 一路不可用或无法满足模型、独立性要求时，另有创建授权才可改用未参与当前方案或实现的独立顶层 Antigravity 会话。
+  - 方案评审和 L1 中，若本机 Codex 不可用或未获授权且符合[替代条件](../external-agents.md#2-失败和恢复)，只有在已有新建会话授权时，才按第 5 节用 `CreateConversation` 创建未参与当前工作的独立顶层会话；无此授权则暂停并报告缺口（遵循[选路共用原则](../external-agents.md#选路共用原则)不自动改派 OMP）。
+  - L2 双模型评审采用「本机 Codex（GPT）+ 本机 OMP `sacha-reviewer`（使用 Opus 需核对实际型号，用户明确指定 CBC 时可用 CBC）」，形成“GPT 查边界漏洞与测试实证 + Opus 查设计精简、反过度防御、前端品味与需求完整”的互补覆盖。若 OMP 一路不可用或无法满足模型、独立性要求时，仅当该替代路线符合原覆盖要求且已有创建授权时才可改用未参与当前方案或实现的独立顶层 Antigravity 会话。
 
 调用准备、失败处理和超时恢复遵循[共用调用约定](../external-agents.md#1-调用和续接)和[失败和恢复](../external-agents.md#2-失败和恢复)。
 
@@ -98,7 +98,7 @@ Sacha 在 Antigravity 中由主任务单会话直接推进，暂不启用原生�
 
 ### 4.3 本机 OMP ACP 与 CBC ACP
 
-按[选路共用原则](../external-agents.md#选路共用原则)获准启用 OMP 或 CBC 时：OMP 使用 [omp_acp.py](../../scripts/omp_acp.py)（按 [OMP 配置说明](../external-agents.md#3-ompoh-my-pi-acp)准备仓库外隔离工作目录与获准源目录，默认沿用本机模型与思考强度）；CBC 使用 [cbc_acp.py](../../scripts/cbc_acp.py)（按 [CBC 配置说明](../external-agents.md#4-cbccodebuddy-code-acp显式指定保留)准备隔离目录、CLI 登录和模型）。脑暴或 Grill 传 `--agent sacha-explorer`，评审传 `--agent sacha-reviewer`，材料、续接和回执遵循[共用调用约定](../external-agents.md#1-调用和续接)。
+按[选路共用原则](../external-agents.md#选路共用原则)获准启用 OMP 或 CBC 时：OMP 使用 [omp_acp.py](../../scripts/omp_acp.py)（按 [OMP 配置说明](../external-agents.md#3-ompoh-my-pi-acp)指定获准项目与源目录，默认沿用本机模型与思考强度）；CBC 使用 [cbc_acp.py](../../scripts/cbc_acp.py)（按 [CBC 配置说明](../external-agents.md#4-cbccodebuddy-code-acp显式指定保留)指定获准目录、CLI 登录和模型）。脑暴或 Grill 传 `--agent sacha-explorer`，评审传 `--agent sacha-reviewer`，材料、续接和回执遵循[共用调用约定](../external-agents.md#1-调用和续接)。
 
 ## 5. 独立用户会话：迁移、后续规划与反馈
 

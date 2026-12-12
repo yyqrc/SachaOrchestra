@@ -1,5 +1,5 @@
 interface:
   display_name: "100x"
-  short_description: "先别改代码，按快 100 倍的极限目标跳出局部微优化，给出数量级提速方案与验证方法"
+  short_description: "以提速 100 倍为目标，找出根本瓶颈、可能上限、突破条件和量化验证方法"
 policy:
   allow_implicit_invocation: false
