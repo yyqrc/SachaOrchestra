@@ -4,7 +4,7 @@
 
 ## 工作区与发布边界
 
-- 本仓库只发布 `plugins/sacha-orchestra`，优先面向 Codex 和 Antigravity（反重力）两个宿主。发布根目录下的 `plugin.json`（开放标准，供 Antigravity 和支持该标准的 Codex 加载）和 `.codex-plugin/plugin.json`（Codex 兼容清单）是两份部署清单。Codex 支持原生子代理派发，Antigravity 由主会话直接推进；跨模型探索和独立评审按各自适配器执行。
+- 本仓库只发布 `plugins/sacha-orchestra`，优先面向 Codex 和 Antigravity（反重力）两个宿主。发布根目录下的 `plugin.json`（开放标准，供 Antigravity 和支持该标准的 Codex 加载）和 `.codex-plugin/plugin.json`（Codex 兼容清单）是两份部署清单。Codex 和 Antigravity 均按各自适配器支持原生子代理派发（Antigravity 同时支持 `run_workflow` 分阶段编排）；跨模型探索和独立评审按各自适配器执行。
 - 仓库根的 `AGENTS.md`、`README.md`、`PLUGIN_DESIGN.md`、`EVOLUTION.md`，以及 `.agents/skills/**`、`docs/**`、`tests/**` 仅供开发维护使用，不进入发布插件。插件安装后需要用到的规则和本地引用必须在 `plugins/sacha-orchestra/` 内完整可达，不能把运行时逻辑甩给开发文档链接。
 - 全局授权、安全、用户改动保护和证据底线持续生效。默认以当前主力高能力模型作为主要使用对象，按实际风险选做法，避免重复确认、提前停止和低收益机制，但不因为模型能力强就放宽产品边界。
 

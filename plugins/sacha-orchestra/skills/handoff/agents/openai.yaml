@@ -1,0 +1,5 @@
+interface:
+  display_name: "Handoff"
+  short_description: "跨阶段换脑或零继承移交前，按原始证据压缩输出四段交接摘要（含已证伪死胡同）"
+policy:
+  allow_implicit_invocation: false

@@ -4,9 +4,10 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.29`。发布身份以 annotated tag `v2.1.29` 及远端核对结果为准。
-- 当前源码版本：`2.1.29`。
+- 当前发布版本：`2.1.30`。发布身份以 annotated tag `v2.1.30` 及远端核对结果为准。
+- 当前源码版本：`2.1.30`。
 - 暂无待发布改动。
+- `2.1.30` 在 Antigravity 适配器正式启用原生子代理（`define_subagent`/`invoke_subagent`/`send_message`/`manage_subagents`，含单层派发与只读 L1 复核回退）、`run_workflow` 分阶段编排与长程任务护栏（里程碑落盘、反例防放水与正反经验分级沉淀）；新增纯手动一句话技能 `handoff`（公开技能总数 36，一句话技能 26）；将 `reviewer` 画面验收泛化覆盖至图形/渲染修复对照；同步 `PLUGIN_DESIGN.md`、`README.md`、`WORKFLOW.md`、`validate_release_coherence.py` 与 `test_release.py`。该版经 `validate_skill.py`（`handoff`/`reviewer`）、发布一致性校验、312 项全量单测及 `test_release`/`test_skill_validation` 41 项单测核实。
 - `2.1.29` 调整未指定实施策略时的默认行为，普通、可回退的局部工作可自主决定实现细节，高风险部分仍按严谨策略处理。区分方案与结果评审的证据，按需记录人工核验与复评信息，界面返工须指出违反的设计要求或具体使用影响。312 项单元测试和材质处理、导出名称复核两个源码场景通过。
 - `2.1.28` 精简派发说明，保留授权边界、指定检查和验收条件，接收方按实际风险选择其余验证。
 - `2.1.27` 统一外部评审说明和 Reviewer 模板的界面证据要求。方案评审看设计与草稿，结果评审核对实际渲染画面和样式组件代码。Codex 适配器移除 `/goal` 相关说明。
@@ -44,7 +45,7 @@
 
 ## 关键基线
 
-- 发布包保留 35 个公开技能和两份宿主清单。Antigravity 的普通调查、规划、实施和自检由主会话推进，原生子代理派发保持暂停。跨模型探索和独立评审以适配器为准。
+- 发布包保留 36 个公开技能和两份宿主清单。Codex 与 Antigravity 均按各自适配器支持原生子代理派发（Antigravity 同时支持 `run_workflow` 分阶段编排与长程换脑交接）。跨模型探索和独立评审以适配器为准。
 - 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 

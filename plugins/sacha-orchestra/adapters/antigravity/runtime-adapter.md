@@ -1,10 +1,10 @@
 # Antigravity（反重力）运行时适配器
 
-> 说明 Antigravity 下的插件发现、用户交互、主任务单会话执行、跨模型探索与独立评审、独立会话以及取证方式。当前暂不启用 Antigravity 原生子代理。
+> 说明 Antigravity 下的插件发现、用户交互、原生子代理与工作流编排、长程分阶段护栏、跨模型探索与独立评审、独立会话以及取证方式。
 
 ## 1. 边界与发现
 
-常规交互和单会话执行看第 1–3 节；跨模型探索或独立评审补读第 4 节；独立用户会话迁移、后续规划或反馈看第 5 节；需要取证看第 6 节。
+常规交互、原生子代理与 `run_workflow` 看第 1–3 节；跨模型探索或外部独立评审补读第 4 节；独立顶层会话迁移、后续规划或反馈看第 5 节；需要取证看第 6 节。
 
 本适配器把各角色和流程已经确定的动作映射到 Antigravity 工具。授权与证据遵循[共同规则](../../core/invariants.md)，提问与交付遵循[交互规则](../../core/interaction.md)，跨模型探索见 [Explore](../../skills/explore/SKILL.md#工作与交付)，评审进入条件与覆盖见 [Reviewer](../../skills/reviewer/SKILL.md#进入评审)，交接与恢复见[协调流程](../../internal/manager/WORKFLOW.md#恢复与交接)。
 
@@ -32,14 +32,41 @@ Antigravity **不读取** `agents/openai.yaml`，需要关闭隐式加载的显�
 
 信息顺序遵循交互规则，不把 Codex 的通道名、技能语法或完成指令套用到 Antigravity。
 
-## 3. 主任务单会话执行（暂不启用原生子代理）
+## 3. 原生子代理、动态工作流与长程执行
 
-Sacha 在 Antigravity 中由主任务单会话直接推进，暂不启用原生子代理派发：
+Antigravity 主任务可按依赖、隔离收益和通信需求，在主会话直推、原生子代理和 `run_workflow` 之间选择执行方式；实际可用工具和参数以当前会话声明为准。
 
-- **禁止调用的编排工具**：不调用 `define_subagent`、`invoke_subagent`、`manage_subagents`、`swarm` 或 `run_workflow`，也不用第 5 节的 `ConversationService` 充当子代理派发。
-- **主任务直接推进**：Antigravity 主会话负责普通调查、规划、已授权实施和自检，多单元按依赖串行推进。跨模型探索与评审走第 4 节。若用户已授权通过 Codex 桌面把实施、测试或验收交给 GPT，收回交付后由主会话按[模型特性](../external-agents.md#模型特性与优先级)重点复审精简度、界面可用性与需求完整度。
-- **独立评审**：参与当前方案或实现的会话只能自检，方案评审和分级结果评审按第 4 节选路并核对覆盖；没有可用路线时，如实报告缺口、已有自检结果和恢复条件，保留原评审要求。
-- **后台命令与恢复**：如果启动了可能继续写入的后台命令，用 `manage_task(list)` 核对本会话任务，必要时用 `manage_task(kill)` 终止本任务所属后台进程并核实真正停写（工具缺失或命令另起子进程时核对实际进程和文件状态）。旧写入者状态未确认前，暂停可能冲突的重试或接管。恢复时沿用现有记录、当前会话上下文和工作区实际状态。
+### 3.1 原生子代理（主控持续沟通与隔离单元）
+
+在用户、工作流与当前会话工具允许委派时，主任务通过 `define_subagent`、`invoke_subagent`、`send_message` 和 `manage_subagents` 调度原生子代理，全程遵守[单层派发与单写入者边界](../../core/invariants.md#职责与写入边界)：
+
+| 动作 | Antigravity 工具 | 边界与约束 |
+| --- | --- | --- |
+| 自定义受限角色 | `define_subagent` | 仅主任务调用；**必须**传 `EnableSubagentTools: false` 锁定单层派发；只读探索与独立评审传 `EnableWriteTools: false` |
+| 派发新单元 | `invoke_subagent` | 仅主任务调用；传明确的 `Role`、`Prompt`（含目标、范围、授权、输入与证据要求）和 `TypeName`；子代理默认零继承父会话历史 |
+| 持续沟通与返修 | `send_message` | 按子代理 `conversationId` 追问、补证或打回返修，保留其原上下文；独立新单元按[复用条件](../../internal/manager/WORKFLOW.md#工作单元与就绪)另建 |
+| 核对与终止 | `manage_subagents` | 用 `list` 查活态；`kill` 会**永久销毁**子代理及其 `share`/`branch` 隔离工作区（无保留会话的软中断），收尾前须先集成改动，终止后核实外部进程真正停写 |
+
+- **模型档位与工作区隔离**：`Model` 仅支持档位（`inherit` / `pro` / `flash` / `flash_lite`），按判断难度选用（日常深度调研/实现/复核默认 `inherit`，轻量化独立提取可选 `flash`），不把档位冒充精确型号或异构覆盖。读与验证用默认 `Workspace: inherit`；确需并发修改互不干扰的分支工作时再选 `share` 或 `branch`，集成与共享验证仍须串行。
+- **内置 `research` 与纯 Antigravity L1 独立评审**：只读无网研究可直接复用内置 `research` 子代理。未参与当前方案或实现的新建只读子代理（`EnableWriteTools: false`、`EnableSubagentTools: false`，天然零继承父历史）可承担纯 Antigravity 下的方案评审与 L1 独立复核，并支持主控通过 `send_message` 多轮复评；L2 双模型异构评审仍按第 4 节引入不同模型。
+- **等待与收口**：派发后依赖宿主 Reactive Wakeup 自动唤醒，不空转轮询；子代理返回的自报摘要只起索引作用，主任务须对照原始差异与退出码验收。若用户已授权通过 Codex 桌面把实施、测试或验收交给 GPT，收回交付后由主会话按[模型特性](../external-agents.md#模型特性与优先级)重点复审精简度、界面可用性与需求完整度。
+
+### 3.2 Python 动态工作流（`run_workflow` 分阶段编排）
+
+当任务需要多阶段流水线、批量扇出聚合或“脚本扛状态/循环/落盘/校验 + 各阶段干净 Agent 零继承交卷”时，按内置 `run-workflow` 规范使用 `run_workflow`：
+
+- **职责切分**：确定性循环、目录落盘、日志解析、超时控制与退出码校验写在 Python 脚本里；需要推理/视觉/编写的阶段再调 `agent(prompt, schema, role, model)`，用 JSON Schema 强制约束交卷格式。
+- **跨轮保留上下文**：需要与同一阶段 Agent 多轮往复（如“初审 → 返修 → 复核”）时，使用状态化调用（`a = agent(...); await a(...)`）而非反复重建。
+- **授权与交互边界**：`run_workflow` 运行期间不能弹窗向用户临时申请授权（未获准动作会被拒绝），写操作与外部调用授权须在启动前确认，缺新决定时退出当前阶段回到主任务询问。
+
+### 3.3 长程分阶段任务与后台进程
+
+长程巡查、多轮排障或跨模块攻关不靠单会话硬扛压缩，按以下护栏推进：
+
+- **里程碑落盘与零继承换脑**：先明确目标、保留行为、允许动作、验证入口与停止条件。跨核心阶段或上下文明显变重时，先核实磁盘产物与真实退出码，调用 [handoff](../../skills/handoff/SKILL.md) 收敛四段交接摘要（含已证伪假设与死胡同），再把干净摘要交给下一阶段子代理、`run_workflow` 阶段或第 5 节独立顶层会话。
+- **先证复现与反例校准**：验收或诊断脚本必须先能检出原版失败（阳性对照）及代表性反例（防脚本放水），再验证候选通过与还原复发；跨层故障先定位第一处失效层级再动改法，当读取或插桩会改变被观察行为时先做低干扰对照。
+- **正反经验分级沉淀**：攻关收尾时，能稳定静态或离线识别的错法与验收漏洞优先沉淀为 Lint 规则或校验脚本断言，稳定走通的操作路径与边界归入测试流程或领域 Reference，尚未抽象的当次死胡同保留在 `/handoff` 供接手方避坑。
+- **后台命令与停写核实**：耗时构建、采样与推包优先用本地脚本后台运行（配合 `NotificationTimeoutSeconds`），通过 `manage_task(list)` 核对本会话任务，必要时用 `manage_task(kill)` 终止并核实子进程树和工作区文件已真正停写。旧写入者状态未确认前，暂停可能冲突的重试或接管。恢复时沿用现有记录、落盘产物和工作区实际状态。
 
 ## 4. 跨模型探索与独立评审
 
@@ -50,8 +77,8 @@ Sacha 在 Antigravity 中由主任务单会话直接推进，暂不启用原生�
 - 日常外部探索、方案评审与 L1 结果评审优先调用本机 Codex（GPT）。按[选路共用原则](../external-agents.md#模型特性与优先级)说明需要核对的边界、失败路径、契约和测试证据。评审意见须有当前需求或可达风险作依据。
 - **桌面线程与禁用渠道**：向既有活跃桌面会话发消息会改变该线程状态，须有针对该线程的单独授权。禁止使用 `agy-powertools_external` MCP 或其 Direct-API 路线。安装、全局配置或认证变更须单独授权。
 - **回退与 L2 组合**：
-  - 方案评审和 L1 中，若本机 Codex 不可用或未获授权且符合[替代条件](../external-agents.md#2-失败和恢复)，只有在已有新建会话授权时，才按第 5 节用 `CreateConversation` 创建未参与当前工作的独立顶层会话；无此授权则暂停并报告缺口（遵循[选路共用原则](../external-agents.md#选路共用原则)不自动改派 OMP）。
-  - L2 双模型评审采用本机 Codex（GPT）和本机 OMP `sacha-reviewer`（使用 Opus 需核对实际型号，用户明确指定 CBC 时可用 CBC），分工见[模型特性与优先级](../external-agents.md#模型特性与优先级)。若 OMP 一路不可用或无法满足模型、独立性要求时，仅当该替代路线符合原覆盖要求且已有创建授权时才可改用未参与当前方案或实现的独立顶层 Antigravity 会话。
+  - 方案评审和 L1 中，若本机 Codex 不可用、未获授权或用户选择纯 Antigravity 模式且符合[替代条件](../external-agents.md#2-失败和恢复)：优先派发第 3.1 节**未参与当前方案或实现的只读原生子代理**（支持主控多轮复评互动）；需要用户侧边栏可见的独立顶层记录且已有新建会话授权时，再按第 5 节用 `CreateConversation` 创建独立顶层会话（遵循[选路共用原则](../external-agents.md#选路共用原则)不自动改派 OMP）。无可用独立路线时暂停并报告缺口。
+  - L2 双模型评审采用本机 Codex（GPT）和本机 OMP `sacha-reviewer`（使用 Opus 需核对实际型号，用户明确指定 CBC 时可用 CBC），分工见[模型特性与优先级](../external-agents.md#模型特性与优先级)。若 OMP 一路不可用或无法满足模型、独立性要求时，仅当该替代路线符合原覆盖要求且已有创建授权时才可改用未参与当前方案或实现的只读原生子代理或独立顶层 Antigravity 会话。
 
 调用准备、失败处理和超时恢复遵循[共用调用约定](../external-agents.md#1-调用和续接)和[失败和恢复](../external-agents.md#2-失败和恢复)。
 
@@ -131,7 +158,7 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 
 先用 `GetConversation` 和已有交付记录核对去重：对同一已完成的迁移，直接返回原 `conversation://` 引用；对同一反馈标识、已终止且内容完全一致的目标，返回 `no_op` 和原引用。这两种情况无需追加消息，也不报发送能力缺口。
 
-**当前没有向已有顶层独立会话追加新消息的 RPC。** 只有当匹配到的既有目标确实需要接收新交接内容时，才报告“无法向已有顶层会话追加消息”的能力缺口，并给出其 `conversation://` 引用和可复制的交接文本；不要拿 `UpdateConversation` 或另建副本当作已送达。未完成接管前责任留在来源任务，已接管后责任不再退回来源。
+**当前没有向已有顶层独立会话追加新消息的 RPC。** 需要主控留守并多轮沟通的工作，应使用第 3 节原生子代理（`send_message`）或 `run_workflow`；第 5 节 `CreateConversation` 仅用于彻底移交责任、跨阶段单向换脑（可附 [handoff](../../skills/handoff/SKILL.md) 摘要作为初始 `prompt`）或拆出用户长期可见的独立顶层任务。只有当匹配到的既有目标确实需要接收新交接内容时，才报告“无法向已有顶层会话追加消息”的能力缺口，并给出其 `conversation://` 引用和可复制的交接文本；不要拿 `UpdateConversation` 或另建副本当作已送达。未完成接管前责任留在来源任务，已接管后责任不再退回来源。
 
 确认没有匹配目标且已有创建授权时，用 `CreateConversation` 新建唯一目标：
 
@@ -147,7 +174,7 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 按本次声明选择直接证据，不展开未触发的验证矩阵：
 
 - **插件加载与技能发现**：以宿主加载结果（`LanguageServerService/GetAllPlugins`，使用 `x-codeium-csrf-token` 请求头，注意与第 5 节 `ConversationService` 的 `x-antigravity-csrf-token` 区分）、实际插件路径和技能目录为准。
-- **会话轨迹与后台任务**：会话轨迹位于 `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`<appDataDir>` 优先取 `ANTIGRAVITY_APP_DATA_DIR`）；其中大字段会被截断（带 `truncated_fields`）且参数带额外转义引号，查完整参数或输出时读取同目录 `transcript_full.jsonl`。后台命令停写以 `manage_task(list/kill)` 终态和实际工作区状态为准。
+- **会话轨迹、子代理、工作流与后台任务**：会话轨迹位于 `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`<appDataDir>` 优先取 `ANTIGRAVITY_APP_DATA_DIR`）；其中大字段会被截断（带 `truncated_fields`）且参数带额外转义引号，查完整参数或输出时读取同目录 `transcript_full.jsonl`。原生子代理核对 `conversationId`、角色工具边界、`manage_subagents(list)` 状态与实际交付产物；`run_workflow` 核对各阶段 Schema 返回、落盘产物和命令退出码；后台命令停写以 `manage_task(list/kill)` 终态和实际进程/工作区状态为准。
 - **跨模型本机 Codex CLI**：保存 [codex_exec.py](scripts/codex_exec.py) 完整 JSON 回执，核对 `session_id`、`turn_state`、`process_exit_code`、`last_message`、`usage`、错误和警告；需要核对实际模型或强度时查看回执来源（来自 CLI 事件或显式配置，字段为空表示未记录），查原始轨迹时按会话 ID 只读查 `rollout-*.jsonl`。
 - **Codex 答复证据**：共享桌面 `send`、队列和 CLI 都按顺序读取 `answer_messages`，`last_message` 只保留末段。进度不计入答复。回合已完成但没有答复或仅有分段时检查 `warnings`，不能据此判通过。旧版没有阶段标记时须核对正文，评审还须有明确裁决。
 - **共享桌面型号证据**：区分请求值 `requested_model` / `requested_reasoning_effort`、会话返回值 `session_model` / `session_reasoning_effort` 和本轮 `model_reroutes`。缺失字段或未观察到改派不证明实际型号，精确型号和异构覆盖必须另核实。

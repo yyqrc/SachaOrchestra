@@ -25,7 +25,7 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 
 ## 一句话技能
 
-以下二十五个独立技能正文各一句，仅手动调用，不依赖工作流或角色切换（记不住具体名字时直接调用 `pick`）：
+以下二十六个独立技能正文各一句，仅手动调用，不依赖工作流或角色切换（记不住具体名字时直接调用 `pick`）：
 
 - [pick](skills/pick/SKILL.md)：结合当前上下文从下面清单中（排除自身和 `ggo`）挑出此刻最适用的 1–3 个技能供选，没有合适技能时建议直接处理，选定后再执行。
 - [crazy](skills/crazy/SKILL.md)：提供大胆、突破常规的方向和方案（只提建议，不执行）。
@@ -46,6 +46,7 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [day1](skills/day1/SKILL.md)：按陌生工程师明天接手的视角，挑出最难懂、命名混乱、职责不清或依赖隐性上下文的地方并给简化建议（只提建议，不修改）。
 - [steal](skills/steal/SKILL.md)：跳出当前领域，借鉴其他行业或技术栈的成熟机制给出更优解法（只提建议，不执行）。
 - [halt](skills/halt/SKILL.md)：连试失败时先别改代码，叫停继续叠补丁，写出共同隐含前提并先做最小证伪验证（只查不改）。
+- [handoff](skills/handoff/SKILL.md)：跨阶段换脑或零继承移交前先别改代码，对照原始目标、差异、退出码和落盘产物压缩输出四段交接摘要（含已证伪死胡同）。
 - [pure](skills/pure/SKILL.md)：纯结构重构护栏，先锁行为基线、重构期间严禁顺手改逻辑，改完拿前后对比证明对外行为零变化。
 - [sketch](skills/sketch/SKILL.md)：写新功能或大改前先不写实现代码，只勾勒核心数据结构、接口签名、模块边界与调用关系供确认。
 - [no-comments](skills/no-comments/SKILL.md)：先别改代码，清查复述代码的废话注释和替 hack 辩护的注释，区分直接删除与改结构，只留极少数外部硬约束说明。
@@ -60,7 +61,7 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [using-sacha](skills/using-sacha/SKILL.md)：入口判断与恢复；按需进入[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
 - 项目接入配置保存在项目根目录的 `.sacha/project.json`。
 - [Codex 适配器](adapters/codex/runtime-adapter.md)：支持主任务派发原生子代理；[外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)覆盖跨模型只读探索、评审与续接（日常优先获准的 Gemini，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用）。
-- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：在主会话直接推进调查、规划、实施和自检；跨模型探索、独立评审与桌面协同优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同），其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用。
+- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：支持主任务派发原生子代理（`send_message` 持续沟通）、使用 `run_workflow` 分阶段编排与长程换脑交接；跨模型探索、独立评审与桌面协同优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同），纯 Antigravity 下可回退到未参与实现的只读原生子代理或独立顶层会话，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用。
 - [外部 Agent 共用约定](adapters/external-agents.md)：双宿主共用的模型特性与选路优先级（含 OMP / CBC 限制）、只读调用、续接、回执及失败恢复。
 
 源码和文档用于核对规则与实现；要确认插件已安装、新会话可发现、子代理可派发或真实运行表现，须以对应运行环境的直接证据为准。
