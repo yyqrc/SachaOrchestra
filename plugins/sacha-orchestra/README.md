@@ -35,7 +35,7 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [roast](skills/roast/SKILL.md)：站在最强反对者角度找反例、隐藏前提与失败路径，再核实质疑能否成立（只提建议，不执行）。
 - [trim](skills/trim/SKILL.md)：说明删除各项的具体损失，找出可删除、合并或用简单做法替代的部分（只提建议，不执行）。
 - [sharpen](skills/sharpen/SKILL.md)：把粗糙想法打磨成指令，保留原意并明确约束和验收，只返回改写稿。
-- [ggo](skills/ggo/SKILL.md)：在既有授权与单写入者边界内把实施、必要单测与真实入口实测交给本机 Codex（GPT）执行，由当前会话复审把关并核对实测证据、小问题自决并打回返修直到达标；遇方向/范围变更、超授权动作、实测缺少权限/环境前提或僵持时暂停询问，不把未实测项当达标结案（不进入 `pick` 常规推荐）。
+- [ggo](skills/ggo/SKILL.md)：在既有授权与单写入者边界内把实施、必要单测与真实入口实测交给本机 Codex（GPT）执行，由当前会话对照最初目标和已确认调整逐条核账复审把关（揪出擅自缩水、放松标准、遗漏、超范围与过度设计）并核对实测证据、小问题自决并打回返修直到达标；遇方向/范围变更、超授权动作、实测缺少权限/环境前提或僵持时暂停询问，不把未实测或缩水项当达标结案（不进入 `pick` 常规推荐）。
 - [unslop](skills/unslop/SKILL.md)：去掉文档、文案或说明里的 AI 套话、空洞修饰词和废话，保留直接克制的自然表达。
 - [prove](skills/prove/SKILL.md)：要求拿出真实运行输出或前后对比证据，直接证明改动按预期生效。
 - [why](skills/why/SKILL.md)：不改代码，结合上下文和提交历史查清某段代码或设计当初的来由、取舍与历史包袱。
@@ -61,7 +61,7 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [using-sacha](skills/using-sacha/SKILL.md)：入口判断与恢复；按需进入[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
 - 项目接入配置保存在项目根目录的 `.sacha/project.json`。
 - [Codex 适配器](adapters/codex/runtime-adapter.md)：支持主任务派发原生子代理；[外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)覆盖跨模型只读探索、评审与续接（日常优先获准的 Gemini，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用）。
-- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：支持主任务派发原生子代理（`send_message` 持续沟通）、使用 `run_workflow` 分阶段编排与长程换脑交接；跨模型探索、独立评审与桌面协同优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同），纯 Antigravity 下可回退到未参与实现的只读原生子代理或独立顶层会话，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用。
+- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：以人类可见主会话作顶层主控，自上而下分流到原生子代理（`send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程换脑交接；跨模型探索、独立评审与桌面协同优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同），纯 Antigravity 下可回退到未参与实现的只读原生子代理或独立顶层会话，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用。
 - [外部 Agent 共用约定](adapters/external-agents.md)：双宿主共用的模型特性与选路优先级（含 OMP / CBC 限制）、只读调用、续接、回执及失败恢复。
 
 源码和文档用于核对规则与实现；要确认插件已安装、新会话可发现、子代理可派发或真实运行表现，须以对应运行环境的直接证据为准。

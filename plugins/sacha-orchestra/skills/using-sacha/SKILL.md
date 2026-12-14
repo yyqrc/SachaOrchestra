@@ -2,7 +2,7 @@
 name: using-sacha
 description: >-
   需要澄清关键取舍、编写正式 Spec、重要 Grill、正式评审（含 L1/L2）、多步协调、跨阶段返修、交接或恢复时使用。
-  单次点名外部助手做普通咨询、审阅或委派归 call-agent，日常查询与明确局部改动直接处理。
+  单次点名外部助手做普通咨询、审阅或委派归 call-agent，日常查询与明确局部改动直接处理（新增或修改验收脚本、静态规则或关键判定器时仍须读取本技能获取离线反例校验要求，无需切换正式角色）。
   明确调用本技能、要求标记 Spec 完成、存档或写指定项目文档时也使用，只询问含义时不执行。
 ---
 
@@ -27,6 +27,7 @@ description: >-
 
 - 遇到授权冲突、需要停写确认或判断主任务结果状态时，补读[共同规则](../../core/invariants.md)。
 - 遇到多轮等待用户或需要交付可见/实测证据时，补读[交互规则](../../core/interaction.md)。
+- 新增或修改验收脚本、静态规则或关键判定器时（含直接处理），补读 [Executor](../executor/SKILL.md#验证与验收分工) 的离线反例校验要求，无需为此切换正式角色。
 - 需要协调多个工作单元或迁移任务时，补读[协调流程](../../internal/manager/WORKFLOW.md)。
 - 需要调用宿主特有工具（含跨模型外部派发）、移交或恢复会话时，按需补读当前宿主适配器（[Codex](../../adapters/codex/runtime-adapter.md)、[Antigravity](../../adapters/antigravity/runtime-adapter.md)）。
 
