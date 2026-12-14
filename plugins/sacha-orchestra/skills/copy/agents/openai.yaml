@@ -1,0 +1,5 @@
+interface:
+  display_name: "Copy"
+  short_description: "按“遵循先例、偏离举证、共性问题统一改进”复核当前方案或实现，防止单点另创新范式"
+policy:
+  allow_implicit_invocation: false
