@@ -4,9 +4,10 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.32`。发布身份以 annotated tag `v2.1.32` 及远端核对结果为准。
-- 当前源码版本：`2.1.32`。
+- 当前发布版本：`2.1.33`。发布身份以 annotated tag `v2.1.33` 及远端核对结果为准。
+- 当前源码版本：`2.1.33`。
 - 暂无待发布改动。
+- `2.1.33` 补齐单任务纵向多阶段拆解与滚动波推进机制：新增纯手动一句话技能 `stage`（公开技能总数 38，一句话技能 28，双宿主关闭隐式调用，支持 `pick` 推荐），动手前按“可独立核验的硬产物（Exit Artifact）”与“工作形态/环境相变点”拆出 2–5 个带退出门的阶段骨架；在 `planner/SKILL.md` 新增 `多阶段与滚动波规划`，确立切分硬标尺、区分施工型（已知解法）与探案型（未知根因，先立阶段骨架、仅细化当前活跃阶段、未展开阶段不提前交付实施、过闸后再滚动展开）及不另建第二套台账约束；在 `internal/manager/WORKFLOW.md` 新增 `阶段推进与过闸`，规定主任务对照真实硬产物与直接证据执行过闸推进（Go，按负载选主任务/原生子代理/迁移新任务并核对创建授权）、带证伪回退（Rollback）与门控停问（Stop），并明确阶段门不替代正式结果评审；同步在 `adapters/antigravity/runtime-adapter.md` 第 3.3 节增加引用、在 `docs/CONTEXT.md` 增补术语索引，并更新发布 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py` 与 `test_release.py`。该版经 `validate_skill.py`（`stage`/`planner`）、41 项 `tests.test_skill_validation` / `tests.test_release` 单测、隔离快照发布一致性检查及 CBC（`claude-opus-5.5`/`medium`）独立只读评审（`Accepted with follow-up`）核实。
 - `2.1.32` 确立“遵循既有模式、按影响面分流（沿用先例 / 整体替换 / 渐进迁移）、重构保持原有可观察行为、结果评审以改动前为基线”的对称工程纪律：新增纯手动一句话技能 `copy`（公开技能总数 37，一句话技能 27，双宿主关闭隐式调用）；将 `core/invariants.md` 原 L8 拆分为模式选择、机制必要性与行为兼容三条，同步联动 `strict` 严谨模式逐项举证门禁；在 `reviewer/SKILL.md` 明确结果评审因缺陷或风险判 `Needs Fix` 须举证相对改动前引入或加重的问题或违反的已确认要求（未加重且不影响本次目标的既有问题不阻塞验收，重大风险单独提示），并在 `agy/sacha-reviewer/agent.md` 同步独立模板短句以覆盖 Antigravity / OMP / CBC 路径；同步更新发布 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py` 与 `test_release.py`。该版经 `validate_skill.py`（`copy`/`reviewer`）、78 项 `tests.test_skill_validation` / `tests.test_release` / `tests.test_setup_agents` 单测与发布一致性检查核实。
 - `2.1.31` 重构 Antigravity 适配器为“人类可见主会话作顶层主控（即主任务）+ 自上而下分流”架构：补齐 4 档粗粒度选型表（本地脚本/已授权 MCP、`flash_lite`、`flash`、`pro`/`inherit` 持久 Executor、`inherit` 零继承只读 Reviewer）、一次选准/按缺口重派原则、宿主默认 `inherit` 与只读子代理 `EnableMCPTools: false` 护栏、原始噪音漏斗、派发性价比红线与单设备/Editor 物理串行并发纪律；将 `run_workflow` 定位收窄为单个有界子阶段的局部扇出/批处理，明确 `agent(prompt, schema, role=..., type_name=..., model=...)` 具名传参、只读 `type_name` 与 `call_tool` 权限边界；在 `executor/SKILL.md` 固化新增或修改验收脚本、静态规则或关键判定器交付前的离线红队反例校验规范（基于真实成功样本构造 2–3 个恶意变异反例确认全部拒收，分工按当前宿主适配器执行），在 `using-sacha/SKILL.md` 补齐 Direct 小改发现与最小加载入口，并在 Antigravity 适配器落地“被委派 Executor 交回主任务 → 主任务派全新零继承只读 `flash` 子代理构反例并离线实跑（主任务确实无法委派时离线自构自跑并由主任务复核）”闭环；同步增强一句话技能 `ggo`（对照最初目标与已确认调整逐条核账，揪出擅自缩水、放松标准、遗漏、超范围与过度设计），并同步 `AGENTS.md`、`README.md`、`PLUGIN_DESIGN.md` 与发布 `README.md`。该版经 `validate_skill.py`（`executor`、`using-sacha`、`ggo`）、`tests.test_skill_validation`、`tests.test_release`、隔离快照发布一致性检查以及 L2 双模型 3 轮只读独立复审（GPT `gpt-6.3-astra`/`xhigh` `Accepted`、CBC `claude-opus-5.5`/`medium` `Accepted with follow-up`）核实。
 - `2.1.30` 在 Antigravity 适配器正式启用原生子代理（`define_subagent`/`invoke_subagent`/`send_message`/`manage_subagents`，含单层派发与只读 L1 复核回退）、`run_workflow` 分阶段编排与长程任务护栏（里程碑落盘、反例防放水与正反经验分级沉淀）；新增纯手动一句话技能 `handoff`（公开技能总数 36，一句话技能 26）；将 `reviewer` 画面验收泛化覆盖至图形/渲染修复对照；同步 `PLUGIN_DESIGN.md`、`README.md`、`WORKFLOW.md`、`validate_release_coherence.py` 与 `test_release.py`。该版经 `validate_skill.py`（`handoff`/`reviewer`）、发布一致性校验、312 项全量单测及 `test_release`/`test_skill_validation` 41 项单测核实。
@@ -47,7 +48,7 @@
 
 ## 关键基线
 
-- 发布包保留 37 个公开技能和两份宿主清单。Codex 与 Antigravity 均按各自适配器支持原生子代理派发（Antigravity 以人类可见主会话作顶层主控自上而下分流，同时支持局部 `run_workflow` 批处理与长程换脑交接）。跨模型探索和独立评审以适配器为准。
+- 发布包保留 38 个公开技能和两份宿主清单。Codex 与 Antigravity 均按各自适配器支持原生子代理派发（Antigravity 以人类可见主会话作顶层主控自上而下分流，同时支持局部 `run_workflow` 批处理与长程换脑交接）。跨模型探索和独立评审以适配器为准。
 - 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 

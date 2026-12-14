@@ -23,7 +23,7 @@ PUBLIC_SKILLS = (
     "100x", "call-agent", "copy", "crazy", "cure", "day1", "decode", "echo", "executor", "explore", "gap", "ggo", "halt",
     "handoff", "invariant", "map", "no-comments", "pick", "planner", "prove", "pure", "repro", "reviewer",
     "ripple", "roadmap", "roast", "root", "sacha-feedback", "setup-agents", "setup-project",
-    "sharpen", "sketch", "steal", "trim", "unslop", "using-sacha", "why",
+    "sharpen", "sketch", "stage", "steal", "trim", "unslop", "using-sacha", "why",
 )
 
 SETUP_PROJECT_SCRIPT = (

@@ -28,6 +28,7 @@
 | 界面草稿与决定记录 | [界面草稿](../plugins/sacha-orchestra/skills/explore/SKILL.md#界面草稿) / [决定记录](../plugins/sacha-orchestra/skills/explore/SKILL.md#决定记录) | `interaction.md`、`explore`、`planner`、`roadmap`、`reviewer` | 核对决定是否进入 Spec，草稿和记录是否未被当作实施授权或运行证据 |
 | Roadmap（项目路线图） | [Roadmap 技能](../plugins/sacha-orchestra/skills/roadmap/SKILL.md) | `PLUGIN_DESIGN.md`、`setup-project`、`roadmap`、`document-project`、插件 README | 核对正文能否独立读懂，且未被当作实施授权、Spec 或任务状态 |
 | Artifact 与 Handoff | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `PLUGIN_DESIGN.md`、`using-sacha`、角色技能、`manager`、`closeout`、适配器 | 核对 `Execution Report` 只索引证据、`Review Artifact` 保存独立裁决与下一步、`Handoff` 只补接手材料，三者均不替代原始事实、授权或状态 |
+| 阶段骨架、退出门与硬产物（Exit Artifact） | [Planner 技能](../plugins/sacha-orchestra/skills/planner/SKILL.md#多阶段与滚动波规划) / [Manager 流程](../plugins/sacha-orchestra/internal/manager/WORKFLOW.md#阶段推进与过闸) | `stage`、`planner`、`manager`、插件 README、适配器 | 区分施工型与探案型（滚动波），核对边界能否产出脱离原对话独立核验的硬产物（不同于上行作为工作记录的 `Artifact`），以及 Go/Rollback/Stop 门控未替代正式结果评审 |
 
 ## 开发文档专用术语
 

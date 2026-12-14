@@ -1,0 +1,5 @@
+interface:
+  display_name: "Stage"
+  short_description: "复杂或未知根因任务动手前先不改代码，按硬产物与相变点拆出带退出门的阶段骨架供确认"
+policy:
+  allow_implicit_invocation: false
