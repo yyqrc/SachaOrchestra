@@ -55,7 +55,7 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 
 ## 3. OMP：Oh My Pi ACP
 
-使用 [omp_acp.py](../scripts/omp_acp.py) 调用本机已配置好模型的 Oh My Pi（`omp`）CLI。`--cwd` 可直接传目标项目目录（如需跨目录查阅，可另附重复的 `--read-dir`），不再强制要求在仓库外另建隔离目录。
+使用 [omp_acp.py](../scripts/omp_acp.py) 调用本机已配置好模型的 Oh My Pi（`omp`）CLI。`--cwd` 可直接传目标项目目录（如需跨目录查阅，可另附重复的 `--read-dir`）。
 
 客户端以 `omp --mode=acp` 启动，只开放 `read,grep,glob`，关闭自动扩展、技能、规则、上下文文件、LSP、PTY 和在线辅助服务。角色提示词从插件内置的 `sacha-explorer` / `sacha-reviewer` 模板提取并经 `--append-system-prompt` 注入；正文发送前附加固定非斜杠前缀，避免触发 OMP 内置斜杠命令；不传 `--session-dir`，沿用 OMP 默认会话存储以支持跨进程 `session/resume`。对目标 Git 工作区在回合前后自动核对 `HEAD` 与文件快照，发现只读期间有改动会在回执中记入 `readonly_violations` 并以非零退出；正常收尾或遇到鉴权失败时在 `next_action` 给出简短下一步提示。省略 `--prompt-file` 可零模型消耗执行一次 `session_ready` 握手，核对当前生效的 `confirmed_model` 和 `confirmed_thinking`。
 
@@ -81,7 +81,7 @@ python -B <客户端> --cwd <工作目录> --read-dir <获准源目录> --agent 
 
 仅在用户明确指定 CBC 时使用 [cbc_acp.py](../scripts/cbc_acp.py) 和本机已登录的 CodeBuddy CLI。`--cwd` 可直接传目标项目目录（脚本始终在系统临时目录放置 `.codebuddy/agents/<role>.md` 并把项目目录挂入 `--add-dir`，不污染项目工作区）。
 
-客户端以 `codebuddy --acp` 启动，在 `--permission-mode dontAsk` 下开放 `Read,Glob,Grep,Bash` 工具（通过角色提示词软约束 `Bash` 仅用于只读批量检索，如 `git diff`/`svn diff` 或脚本批量读多文件行段，减少串行轮次并避免 Prompt Cache 失效），不再手工拼接路径 glob 白名单。不要用 `cbc --print` 替代 ACP 会话调用。对目标 Git 工作区在回合前后自动核对 `HEAD` 与文件快照，发现只读期间有改动会记入 `readonly_violations` 并以非零退出；鉴权失败时在 `next_action` 提示执行 `codebuddy login` 且不要原地连续重试。
+客户端以 `codebuddy --acp` 启动，在 `--permission-mode dontAsk` 下开放 `Read,Glob,Grep,Bash` 工具（通过角色提示词软约束 `Bash` 仅用于只读批量检索，如 `git diff`/`svn diff` 或脚本批量读多文件行段，减少串行轮次并避免 Prompt Cache 失效）。不要用 `cbc --print` 替代 ACP 会话调用。对目标 Git 工作区在回合前后自动核对 `HEAD` 与文件快照，发现只读期间有改动会记入 `readonly_violations` 并以非零退出；鉴权失败时在 `next_action` 提示执行 `codebuddy login` 且不要原地连续重试。
 
 - **模型选择顺序**：显式 `--model <CBC 模型 ID>` → 续接回执中的 `confirmed_model` → 环境变量 `SACHA_CBC_MODEL` → 本机私有配置的 `model`。没有可用模型时在启动 CLI 前报错；续接回执缺少 `confirmed_model` 时须显式传 `--model`。
 - **思考强度与软超时收口**：显式 `--thinking <级别>` → 续接回执中的 `confirmed_thinking` → 环境变量 `SACHA_CBC_THINKING` → 本机私有配置的 `thinking`；新会话均未指定且服务支持 `medium` 时默认 `medium`，实际档位回写 `confirmed_thinking`。默认 `--timeout` 为 `600` 秒、`--wrapup-timeout` 为 `90` 秒（传 `0` 关闭）；当 `--timeout >= 120` 时自动预留 `min(--wrapup-timeout, max(30, timeout * 25%))` 给收口阶段。探索触达软超时后，以完全相同的工具集与思考档位重启进程 `session/resume`（保持 Prompt Cache 命中）并发送收口指令，回执记 `wrapup_triggered: true`；需要深度核查时可显式提升到 `--thinking high`。

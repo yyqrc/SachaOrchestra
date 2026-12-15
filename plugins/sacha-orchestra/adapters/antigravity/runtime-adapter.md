@@ -8,15 +8,9 @@
 
 本适配器把各角色和流程已经确定的动作映射到 Antigravity 工具。授权与证据遵循[共同规则](../../core/invariants.md)，提问与交付遵循[交互规则](../../core/interaction.md)，跨模型探索见 [Explore](../../skills/explore/SKILL.md#工作与交付)，评审进入条件与覆盖见 [Reviewer](../../skills/reviewer/SKILL.md#进入评审)，交接与恢复见[协调流程](../../internal/manager/WORKFLOW.md#恢复与交接)。
 
-Antigravity 与 Codex 共用发布 root 内的核心规则与技能。Antigravity 原生加载 `plugins/sacha-orchestra/plugin.json`，从以下入口发现插件（以下仅说明发现机制，不授予安装、配置写入或刷新缓存权限；当前实际加载了什么以宿主现场结果为准）：
+实际加载的插件与技能以宿主现场为准（不授予安装、配置写入或刷新缓存权限）。未关闭隐式加载的技能按 `name` 和 `description` 匹配，无插件名前缀；同名技能按路径和描述区分，用户显式调用或工作流选定入口时按稳定路径完整读取。
 
-- `~/.gemini/config/plugins.json` 的 `entries`（一级扫描）。
-- 用户目录 `~/.gemini/config/plugins/<dir>/`。
-- 工作区 `.agents/plugins/<dir>/`。
-
-Antigravity **不读取** `agents/openai.yaml`，需要关闭隐式加载的显式技能在 `SKILL.md` frontmatter 中设置 `disable-model-invocation: true`。未关闭隐式加载的技能按 `name` 和 `description` 匹配，宿主不会自动加插件名前缀。反馈技能使用唯一名称 `sacha-feedback`，其他同名技能按路径和描述区分。用户显式调用或工作流已选定入口时，按稳定路径完整读取对应文件。
-
-项目规则 `GEMINI.md` / `AGENTS.md` 沿目录向上发现，单文件上限 24,000 字节，总规则预算 20,000 tokens。不要默认磁盘上的规则文件一定已完整进入上下文——如果发现规则缺失或被截断影响当前动作，直接补读对应文件，不要另建第二套规则。
+项目规则 `GEMINI.md` / `AGENTS.md` 单文件上限 24,000 字节，总规则预算 20,000 tokens。不要默认磁盘上的规则文件一定已完整进入上下文——如果发现规则缺失或被截断影响当前动作，直接补读对应文件，不要另建第二套规则。
 
 首次使用某类工具，以及恢复、重连或接口变化后，以当前会话实际暴露的工具和参数为准。缺少某项能力时，只暂停依赖它的动作，不要借其他通道绕过授权。
 
@@ -100,15 +94,15 @@ Antigravity **不读取** `agents/openai.yaml`，需要关闭隐式加载的显�
 
 ### 4.2 本机 Codex（优先桌面协同，回退无头只读）
 
-只要已获得 Codex 桌面协同授权且共享底座在线，**优先走 Codex 桌面共享协同**，方便用户在任务执行过程中随时在 Codex 桌面端查看 GPT 的思考、改动与评审进展；新建的桌面协同任务执行完成后默认延迟 30 分钟惰性归档（后续写操作调用脚本时顺手检查并归档，用户事后需要查看时可按要求取消归档）。未授权桌面协同、共享底座离线，或需要 `--sandbox read-only` 强制只读沙箱时，回退到下文的无头只读通道。
+只要已获得 Codex 桌面协同授权且共享底座在线，**优先走 Codex 桌面共享协同**，方便用户在任务执行过程中随时在 Codex 桌面端查看 GPT 的思考、改动与评审进展；新建的桌面协同任务执行完成后默认由共享底座原生定时器延迟 30 分钟自动归档（用户事后需要查看时可按要求取消归档）。未授权桌面协同、共享底座离线，或需要 `--sandbox read-only` 强制只读沙箱时，回退到下文的无头只读通道。
 
 - **优先通道：Codex 桌面共享 `app-server` 协同**
   使用 [codex_app_server.py](scripts/codex_app_server.py) 连接本机回环共享 `app-server`（自动从 `CODEX_DESKTOP_HOST_STATE_FILE` / `~/.codex-desktop-host/state.json` 发现端点，也可用 `--endpoint` 或 `--state-file` 指定），支持 `probe`、`list`（加 `--archived` 可查已归档线程）、`status`、`send`、`interrupt`、`archive` 和 `unarchive`（沿用共享底座及桌面侧已下发的工具与 Computer Use 配置，实际工具以目标会话暴露为准）。按动作分别核对授权：
   - **只读探测（`probe` / `list` / `status`）**：有本机 Codex 调用或桌面协同授权即可执行，用来核实底座在线、线程状态和已归档线程 ID（纯只读，不扫描归档状态、不触发 `thread/archive`）。
-  - **新建共享桌面会话（`send --cwd`）**：须已获 Codex 桌面协同授权；新建时必传简短的 `--title <任务名>`（建议 20 汉字 / 40 字符以内，不要照搬角色套话）。独占正常完成后默认延迟 30 分钟惰性归档（`--archive-delay`，默认 `1800` 秒，`0` 立即归档；需永久保留在活跃列表时加 `--no-archive`）。期间若用户继续对话、出现外来并发输入（`merged_concurrent`）或回合未正常完成，自动跳过归档且不影响回合结果。
+  - **新建共享桌面会话（`send --cwd`）**：须已获 Codex 桌面协同授权；新建时必传简短的 `--title <任务名>`（建议 20 汉字 / 40 字符以内，不要照搬角色套话）。独占正常完成后默认由底座延迟 30 分钟自动归档（`--archive-delay`，默认 `1800` 秒，`0` 立即归档；需永久保留在活跃列表时加 `--no-archive`）。期间若用户继续对话、出现外来并发输入（`merged_concurrent`）或回合未正常完成，自动跳过归档且不影响回合结果。
   - **向既有桌面线程发消息（`send --thread`）**：无论忙闲均须针对该唯一线程的明确发送授权；不得传 `--title`；普通既有线程默认不改归档状态（希望完成后归档显式加 `--archive`），若该线程原本有待处理的延迟归档意图，干净完成后自动按新轮次顺延（需取消归档加 `--no-archive`）。续接已归档线程前先 `unarchive --thread <threadId>`。
-  - **归档与取消归档（`archive` / `unarchive`）**：恢复已归档任务线程用 `unarchive --thread <threadId>`（记不清 ID 先 `list --archived`）；成功的手动归档或取消归档同时废止该线程当前归档意图（旧任务完成不得重新登记）；归档用户既有活跃线程须获明确要求。
-  - **归档状态按线程独立存储**，使用会话级跨进程锁协调扫描、续接、取消与完成，不锁住完整回合。未完成意图不参与扫描。默认目录为 `~/.sacha/codex-pending-archive.json.d/`，沿用 `SACHA_CODEX_ARCHIVE_QUEUE` 指定旧 JSON 路径并在其后追加 `.d` 作为新目录。升级前先停止旧版脚本进程。首次写命令自动导入旧队列并保留备份，只读命令不迁移。`interrupt` 先处理中断，再尝试迁移和扫描。迁移失败会推迟扫描并写入 `warnings`，中断结果仍然有效。新版协作进程之间的锁不约束 Codex Desktop 原生客户端，归档前仍核对服务端状态和最新轮次。
+  - **归档与取消归档（`archive` / `unarchive`）**：恢复已归档任务线程用 `unarchive --thread <threadId>`（记不清 ID 先 `list --archived`）；成功的手动归档或取消归档同时取消底座中该线程当前归档意图（旧任务完成不得重新登记）；归档用户既有活跃线程须获明确要求。
+  - **底座原生归档调度**：延迟归档由 `codex-desktop-host` 单实例回环控制面（从 `state.json` 的 `controlEndpoint` 自动发现，亦可用 `--control-endpoint` 覆盖）通过常驻定时器与极简持久化（`~/.codex-desktop-host/archive-schedules.json`）接管；到期触发 `thread/archive` 前二次核对服务端状态与最新轮次，用户继续对话或手动 `archive`/`unarchive` 自动取消；若底座为旧版未暴露控制面，主回合照常完成并跳过延迟归档且写入 `warnings`。
   - **只读与写入边界**：共享桌面会话不走 CLI 只读沙箱。做只读探索或评审时，在提示词写明只读边界并带 `--verify-readonly`（`readonly_check` 为 `passed` 仅说明 Git 快照未检测到净变化，`failed` 列出 `readonly_violations` 并返回非零，`unverified` 不可当作已通过）；委派 GPT 实施或测试验证按既有实施授权和[单写入者边界](../../core/invariants.md#职责与写入边界)办理，收回后由主会话复审。
   - **并发与中断安全**：脚本严格按 `thread_id`/`turn_id` 过滤事件，拒绝向忙碌线程叠发，不替桌面端回答审批或动态工具请求；发现外来并发输入标 `merged_concurrent` 且超时绝不自动中断（仅新建独占线程超时尝试中断）；`turn/start` 响应丢失标 `turn_state="unknown"` 避免盲目重发。脚本是纯消费者，不启停桌面底座。
 
@@ -119,7 +113,7 @@ Antigravity **不读取** `agents/openai.yaml`，需要关闭隐式加载的显�
   python -B <codex_app_server.py 的路径> unarchive --thread <threadId>
   ```
 
-  新开桌面会话传 `--cwd <已核对的目录>` 与简短的 `--title <简短会话名>`（默认完成后延迟 30 分钟惰性归档，可按需加 `--archive-delay <秒>`、`--no-archive`、`--model`、`--reasoning-effort`、`--approval-policy <untrusted|on-failure|on-request|never>`、`--timeout <秒>`）；续接既有线程传 `--thread <threadId>`（不传 `--title`，可按需加 `--archive`、`--approval-policy`）。已授权派发的桌面任务默认带 `--approval-policy never`（脚本缺省即为 `never`，仅在需要逐次人工审批时显式改为 `on-request` 等；免审批不扩大提示词约定的任务边界）；查已归档线程用 `list --archived`，按需用 `archive` / `unarchive --thread <threadId>` 切换归档状态。
+  新开桌面会话传 `--cwd <已核对的目录>` 与简短的 `--title <简短会话名>`（默认完成后由底座延迟 30 分钟自动归档，可按需加 `--archive-delay <秒>`、`--no-archive`、`--model`、`--reasoning-effort`、`--approval-policy <untrusted|on-failure|on-request|never>`、`--timeout <秒>`）；续接既有线程传 `--thread <threadId>`（不传 `--title`，可按需加 `--archive`、`--approval-policy`）。已授权派发的桌面任务默认带 `--approval-policy never`（脚本缺省即为 `never`，仅在需要逐次人工审批时显式改为 `on-request` 等；免审批不扩大提示词约定的任务边界）；查已归档线程用 `list --archived`，按需用 `archive` / `unarchive --thread <threadId>` 切换归档状态。
 
 - **既有桌面线程回退通道（未启用共享底座、仅普通打开桌面时）**
   仅对用户明确指定且已授权协作的唯一活跃 Codex 桌面线程使用 [codex_queue.py](scripts/codex_queue.py)，沿用原线程的模型、权限和范围，不要同时用 `exec resume` 驱动。脚本先核对唯一 rollout 并记下完整行基线，再发一次 `codex queue`（默认传 `--resume`，唤醒失败记警告，是否收到回复以 rollout 为准；仅入队等待时加 `--no-resume`）。
@@ -131,7 +125,7 @@ Antigravity **不读取** `agents/openai.yaml`，需要关闭隐式加载的显�
   脚本只通过本地文件 IO 增量读取目标 rollout 已换行的记录，先确认消息被消费，再核对回合完成或中断（默认等 600 秒、每 1 秒读一次，可用 `--timeout`、`--poll-interval`、`--codex-home` 调整）。超时或结果未知时保留原回执，用相同的 `--thread` 和 `--codex-home` 加 `--wait-only --after-line <N>` 继续只读等待（确认 `N` 在目标回合内，优先用 `message_line`，只有确认 `baseline_line` 后首个终止事件属于目标回合才从基线续等，并结合 `turn_id` 核对归属），避免盲目重发。
 
 - **无头只读回退通道（共享底座离线、未授权桌面协同，或要求强制只读沙箱时）**
-  先用 `--version` 和 `--help` 核对当前 CLI 能力（以下参数已对照 `codex-cli 0.172.0`），再用 [codex_exec.py](scripts/codex_exec.py) 新开无头只读会话。在 UTF-8 提示文件里写明 Explore 或 Reviewer 角色、获准材料和所需证据。脚本以 `codex exec --sandbox read-only --json` 和标准输入运行，通过 `SACHA_CODEX_EXECUTABLE` 可指定绝对路径（支持 Windows `.exe` 和标准 npm `.cmd` shim，缺省从 PATH 查找）。
+  先用 `--version` 和 `--help` 核对当前 CLI 能力，再用 [codex_exec.py](scripts/codex_exec.py) 新开无头只读会话。在 UTF-8 提示文件里写明 Explore 或 Reviewer 角色、获准材料和所需证据。脚本以 `codex exec --sandbox read-only --json` 和标准输入运行，通过 `SACHA_CODEX_EXECUTABLE` 可指定绝对路径（支持 Windows `.exe` 和标准 npm `.cmd` shim，缺省从 PATH 查找）。
 
   ```text
   python -B <codex_exec.py 的路径> --cwd <已核对的目录> --prompt-file <UTF-8 文件> --result-file <新 JSON 回执>
@@ -198,4 +192,4 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 - **跨模型本机 OMP / CBC ACP**：核对回执的 `sessionId`、`confirmed_model`（OMP 含 `confirmed_thinking`）、`turn_state`、`stop_reason`、`process_exit_code`、`usage` / `usage_updates` 及实际回复。
 - **实际改动与独立会话**：代码改动以 `cprobe` / VCS 差异、文件回读和原始验证为准；迁移、后续规划与反馈分别记录目标身份、创建或查询结果、`state.runState`、可读接收内容和实际结果，无法向既有会话追加消息时明确说明缺口。
 
-回执保存失败按[保存回执](../external-agents.md#保存回执)处理，主会话进度展示按[结果与证据](../external-agents.md#5-结果与证据)处理。源码与本地测试只证明映射和结构成立，宿主实际行为须有目标 Antigravity 的真实运行轨迹支撑。
+回执保存失败按[保存回执](../external-agents.md#保存回执)处理，主会话进度展示按[结果与证据](../external-agents.md#5-结果与证据)处理。

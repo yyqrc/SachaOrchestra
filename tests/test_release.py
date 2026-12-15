@@ -260,6 +260,7 @@ class ReleaseScriptTests(unittest.TestCase):
                 "README.md",
                 "adapters/antigravity/runtime-adapter.md",
                 "adapters/external-agents.md",
+                "rules/AGENTS.md",
                 "internal/document-project/assets/project-context.json",
                 "skills/setup-project/references/project-skill-evidence.md",
                 "skills/setup-agents/assets/sacha-executor.toml",

@@ -8,7 +8,7 @@
 
 授权、职责与证据遵循[共同规则](../../core/invariants.md)，提问与交付遵循[交互规则](../../core/interaction.md)，入口选择见 [using-sacha](../../skills/using-sacha/SKILL.md)。只有主任务调度子代理，委派代理按第 2.2 节交换信息；在当前任务直接推进时，沿用当前模型与负责方。
 
-发布 root 同时保留 `plugin.json` 和 `.codex-plugin/plugin.json`。支持开放标准的 Codex 可优先读取根清单，技能调用策略由各自的 `agents/openai.yaml` 提供。以当前会话实际发现的插件、技能及角色为准，显式入口可写为 `$sacha-orchestra:using-sacha`。Codex 接入[方案评审](../../skills/reviewer/SKILL.md#进入评审)和[分级结果评审](../../skills/reviewer/SKILL.md#结果评审覆盖)。跨模型外部调用按[外部 Agent 共用原则](../external-agents.md#选路共用原则)与[第 3.2 节](#32-antigravity-acp)选路，日常优先获准的 Gemini。
+以当前会话实际发现的插件、技能及角色为准，显式入口可写为 `$sacha-orchestra:using-sacha`。Codex 接入[方案评审](../../skills/reviewer/SKILL.md#进入评审)和[分级结果评审](../../skills/reviewer/SKILL.md#结果评审覆盖)。跨模型外部调用按[外部 Agent 共用原则](../external-agents.md#选路共用原则)与[第 3.2 节](#32-antigravity-acp)选路，日常优先获准的 Gemini。
 
 ## 2. Codex 工具调用
 

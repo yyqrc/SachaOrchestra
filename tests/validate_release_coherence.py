@@ -78,6 +78,7 @@ REQUIRED_ENTRYPOINTS = (
     PLUGIN / "adapters" / "codex" / "runtime-adapter.md",
     PLUGIN / "adapters" / "antigravity" / "runtime-adapter.md",
     PLUGIN / "adapters" / "external-agents.md",
+    PLUGIN / "rules" / "AGENTS.md",
     *(SKILLS / name / entrypoint for name in PUBLIC_SKILLS
       for entrypoint in ("SKILL.md", "agents/openai.yaml")),
 )

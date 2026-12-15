@@ -6,6 +6,7 @@ import argparse
 import base64
 from contextlib import ExitStack
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -21,7 +22,6 @@ import uuid
 script = Path(__file__).resolve()
 sys.path[:0] = [str(script.parents[3] / "scripts")]
 try:
-    from archive_lifecycle import ArchiveLifecycle
     from acp_common import (
         CodexAnswers, auth_hint_for_error, check_result_file, check_readonly_snapshots,
         emit_result, snapshot_git_worktree,
@@ -78,15 +78,110 @@ def validate_local_endpoint(value: str) -> tuple[str, str, int]:
     return f"ws://{netloc}", host, parsed.port
 
 
-def default_archive_queue_file() -> Path:
-    explicit = os.environ.get("SACHA_CODEX_ARCHIVE_QUEUE")
-    if explicit:
-        return Path(explicit).expanduser().resolve()
-    return (Path.home() / ".sacha" / "codex-pending-archive.json").resolve()
+def validate_local_http_endpoint(value: str) -> tuple[str, str, int]:
+    """Validate and normalize a loopback-only http:// host control endpoint."""
+    parsed = urlsplit(value.strip())
+    host = parsed.hostname
+    if (
+        parsed.scheme != "http"
+        or host not in {"127.0.0.1", "::1"}
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in {"", "/"}
+        or parsed.port is None
+        or not (1 <= parsed.port <= 65535)
+    ):
+        raise ValueError("Control endpoint must be loopback http://127.0.0.1:<port> or http://[::1]:<port> without path or credentials")
+    netloc = f"[{host}]:{parsed.port}" if ":" in host else f"{host}:{parsed.port}"
+    return f"http://{netloc}", host, parsed.port
+
+
+class HostControlError(RuntimeError):
+    def __init__(self, message: str, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class HostControlUnsupportedError(HostControlError):
+    pass
+
+
+class HostControlClient:
+    """Loopback-only HTTP+JSON client for codex-desktop-host native archive scheduling."""
+
+    def __init__(self, host: str, port: int, timeout: float = 5.0):
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+
+    def _post(self, path: str, payload: dict, timeout: float | None = None) -> dict:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        conn = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout if timeout is None else timeout)
+        try:
+            conn.request(
+                "POST",
+                path,
+                body=body,
+                headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
+            )
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8", errors="replace")
+        except http.client.HTTPException as exc:
+            raise HostControlError(f"Host control {path} HTTP error: {exc}") from exc
+        finally:
+            conn.close()
+        try:
+            data = json.loads(raw) if raw.strip() else {}
+        except ValueError as exc:
+            raise HostControlError(f"Host control {path} returned invalid JSON (HTTP {resp.status})", resp.status) from exc
+        if not isinstance(data, dict):
+            raise HostControlError(f"Host control {path} returned unexpected payload (HTTP {resp.status})", resp.status)
+        if resp.status in (404, 405, 501):
+            detail = data.get("error") or f"HTTP {resp.status}"
+            raise HostControlUnsupportedError(f"Host control {path} unsupported: {detail}", resp.status)
+        if resp.status >= 400 or data.get("ok") is False:
+            detail = data.get("error") or f"HTTP {resp.status}"
+            raise HostControlError(f"Host control {path} failed: {detail}", resp.status)
+        return data
+
+    def begin(self, thread_id: str, *, requested: bool, inherit: bool, timeout: float | None = None) -> dict:
+        return self._post(
+            "/v1/archive-schedules/begin",
+            {"threadId": thread_id, "requested": bool(requested), "inherit": bool(inherit)},
+            timeout=timeout,
+        )
+
+    def schedule(
+        self,
+        thread_id: str,
+        turn_id: str,
+        delay_seconds: float,
+        *,
+        lease_id: str | None = None,
+        timeout: float | None = None,
+    ) -> dict:
+        payload: dict[str, object] = {
+            "threadId": thread_id,
+            "turnId": turn_id,
+            "delaySeconds": float(delay_seconds),
+        }
+        if lease_id:
+            payload["leaseId"] = lease_id
+        return self._post("/v1/archive-schedules", payload, timeout=timeout)
+
+    def cancel(self, thread_id: str, *, lease_id: str | None = None, timeout: float | None = None) -> dict:
+        payload: dict[str, object] = {"threadId": thread_id}
+        if lease_id:
+            payload["leaseId"] = lease_id
+        return self._post("/v1/archive-schedules/cancel", payload, timeout=timeout)
 
 
 def _is_thread_idle_at_completed_turn(thread_info: dict | None, turn_id: str) -> bool:
     if not isinstance(thread_info, dict):
+        return False
+    if thread_info.get("archived") is True:
         return False
     status = thread_info.get("status")
     status_type = status.get("type") if isinstance(status, dict) else status
@@ -103,57 +198,6 @@ def _is_thread_idle_at_completed_turn(thread_info: dict | None, turn_id: str) ->
     return status_type in ("idle", "notLoaded") and not has_in_progress and latest_matches
 
 
-def _flush_pending_archives(
-    client: AppServerRpcClient,
-    lifecycle: ArchiveLifecycle,
-    timeout: float,
-    warnings: list[str],
-    skip_thread_ids: set[str] | None = None,
-) -> None:
-    """Best-effort sweep; never commit changes from a stale directory snapshot."""
-    skip = skip_thread_ids or set()
-    rpc_timeout = min(timeout, 5.0)
-    try:
-        for candidate in lifecycle.pending(warnings):
-            tid = candidate["thread_id"]
-            if tid in skip or time.time() < candidate["archive_after"]:
-                continue
-            try:
-                with lifecycle.lock(tid, timeout=rpc_timeout):
-                    entry = lifecycle.read(tid)
-                    if entry != candidate or time.time() < entry["archive_after"]:
-                        continue
-                    try:
-                        read_res = client.request("thread/read", {"threadId": tid, "includeTurns": True}, timeout=rpc_timeout)
-                    except (TimeoutError, EOFError, OSError, WebSocketError) as exc:
-                        warnings.append(f"Deferred pending archive sweep on thread {tid}: thread/read failed ({exc or type(exc).__name__})")
-                        break
-                    except RuntimeError as exc:
-                        warnings.append(f"Dropped pending archive for thread {tid}: thread/read failed ({exc})")
-                        lifecycle.clear(tid)
-                        continue
-
-                    thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else None
-                    if not _is_thread_idle_at_completed_turn(thread_info, entry["turn_id"]):
-                        lifecycle.clear(tid)
-                        continue
-
-                    client.inbox.clear()
-                    try:
-                        client.request("thread/archive", {"threadId": tid}, timeout=rpc_timeout)
-                    except (TimeoutError, EOFError, OSError, WebSocketError) as exc:
-                        if not _has_archived_notification(client.inbox, tid):
-                            warnings.append(f"Deferred pending archive sweep on thread {tid}: thread/archive failed ({exc or type(exc).__name__})")
-                            break
-                    except RuntimeError as exc:
-                        warnings.append(f"Dropped pending archive for thread {tid}: thread/archive rejected ({exc})")
-                    lifecycle.clear(tid)
-            except (OSError, ValueError) as exc:
-                warnings.append(f"Deferred archive lifecycle update for thread {tid}: {exc}")
-    except KeyboardInterrupt:
-        warnings.append("Deferred remaining pending archive sweep due to KeyboardInterrupt")
-
-
 def default_state_file() -> Path:
     explicit = os.environ.get("CODEX_DESKTOP_HOST_STATE_FILE")
     if explicit:
@@ -164,23 +208,88 @@ def default_state_file() -> Path:
     return (Path.home() / ".codex-desktop-host" / "state.json").resolve()
 
 
-def resolve_endpoint(explicit_endpoint: str | None, state_file: Path | None) -> tuple[str, str, int, dict]:
-    meta: dict[str, object] = {"source": "default", "state_file": None, "host_phase": None}
+def _extract_state_control_endpoint(data: dict) -> tuple[str, str, int] | None:
+    caps = data.get("capabilities")
+    if isinstance(caps, dict) and caps.get("delayedArchive") is False:
+        return None
+    raw = data.get("controlEndpoint")
+    if isinstance(raw, str) and raw.strip():
+        return validate_local_http_endpoint(raw)
+    return None
+
+
+def resolve_endpoint(
+    explicit_endpoint: str | None,
+    state_file: Path | None,
+    explicit_control_endpoint: str | None = None,
+) -> tuple[str, str, int, dict]:
+    meta: dict[str, object] = {
+        "source": "default",
+        "state_file": None,
+        "host_phase": None,
+        "control_endpoint": None,
+        "control_host": None,
+        "control_port": None,
+    }
+
+    def set_control(raw: str) -> None:
+        c_url, c_host, c_port = validate_local_http_endpoint(raw)
+        meta["control_endpoint"] = c_url
+        meta["control_host"] = c_host
+        meta["control_port"] = c_port
+
+    if explicit_control_endpoint:
+        set_control(explicit_control_endpoint)
+    elif state_file is None:
+        env_control = os.environ.get("CODEX_DESKTOP_HOST_CONTROL_ENDPOINT")
+        if env_control:
+            set_control(env_control)
+
     if explicit_endpoint:
         endpoint, host, port = validate_local_endpoint(explicit_endpoint)
         meta["source"] = "arg"
+        if meta["control_endpoint"] is None:
+            candidate = state_file.expanduser().resolve() if state_file is not None else default_state_file()
+            if candidate.is_file():
+                try:
+                    data = json.loads(candidate.read_text(encoding="utf-8-sig"))
+                    if isinstance(data, dict) and isinstance(data.get("endpoint"), str):
+                        if validate_local_endpoint(data["endpoint"])[0] == endpoint:
+                            ctrl = _extract_state_control_endpoint(data)
+                            if ctrl is not None:
+                                meta["control_endpoint"], meta["control_host"], meta["control_port"] = ctrl
+                except (OSError, ValueError):
+                    pass
         return endpoint, host, port, meta
+
     env_endpoint = os.environ.get("CODEX_DESKTOP_HOST_ENDPOINT")
     if env_endpoint and state_file is None:
         endpoint, host, port = validate_local_endpoint(env_endpoint)
         meta["source"] = "env"
+        if meta["control_endpoint"] is None:
+            candidate = default_state_file()
+            if candidate.is_file():
+                try:
+                    data = json.loads(candidate.read_text(encoding="utf-8-sig"))
+                    if isinstance(data, dict) and isinstance(data.get("endpoint"), str):
+                        if validate_local_endpoint(data["endpoint"])[0] == endpoint:
+                            ctrl = _extract_state_control_endpoint(data)
+                            if ctrl is not None:
+                                meta["control_endpoint"], meta["control_host"], meta["control_port"] = ctrl
+                except (OSError, ValueError):
+                    pass
         return endpoint, host, port, meta
+
     candidate = state_file.expanduser().resolve() if state_file is not None else default_state_file()
     meta["state_file"] = str(candidate)
     if candidate.is_file():
         data = json.loads(candidate.read_text(encoding="utf-8-sig"))
         if isinstance(data, dict):
             meta["host_phase"] = data.get("phase")
+            if meta["control_endpoint"] is None:
+                ctrl = _extract_state_control_endpoint(data)
+                if ctrl is not None:
+                    meta["control_endpoint"], meta["control_host"], meta["control_port"] = ctrl
             raw = data.get("endpoint")
             if isinstance(raw, str) and raw.strip():
                 endpoint, host, port = validate_local_endpoint(raw)
@@ -458,25 +567,29 @@ def handle_list(client: AppServerRpcClient, args: argparse.Namespace, receipt: d
     receipt.update(status="ok", reachable=True, archived=archived, threads=threads)
 
 
-def handle_archive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, lifecycle: ArchiveLifecycle) -> None:
-    with lifecycle.lock(args.thread):
-        client.request("thread/archive", {"threadId": args.thread})
-        receipt.update(thread_id=args.thread, archived=True)
-        lifecycle.clear(args.thread)
-    receipt.update(status="ok", reachable=True)
+def _cancel_host_archive(control: HostControlClient | None, thread_id: str, warnings: list[str], lease_id: str | None = None) -> None:
+    if control is None:
+        return
+    try:
+        control.cancel(thread_id, lease_id=lease_id)
+    except (HostControlError, OSError, TimeoutError) as exc:
+        warnings.append(f"Could not cancel host archive schedule for {thread_id}: {exc}")
 
 
-def handle_unarchive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, lifecycle: ArchiveLifecycle) -> None:
-    with lifecycle.lock(args.thread):
-        result = client.request("thread/unarchive", {"threadId": args.thread})
-        thread = result.get("thread") if isinstance(result.get("thread"), dict) else {}
-        tid = thread.get("id") or args.thread
-        receipt.update(thread_id=tid, archived=False, cwd=thread.get("cwd"))
-        lifecycle.clear(args.thread)
+def handle_archive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, control: HostControlClient | None = None) -> None:
+    client.request("thread/archive", {"threadId": args.thread})
+    receipt.update(thread_id=args.thread, archived=True, status="ok", reachable=True)
+    _cancel_host_archive(control, args.thread, receipt["warnings"])
+
+
+def handle_unarchive(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, control: HostControlClient | None = None) -> None:
+    result = client.request("thread/unarchive", {"threadId": args.thread})
+    thread = result.get("thread") if isinstance(result.get("thread"), dict) else {}
+    tid = thread.get("id") or args.thread
+    receipt.update(thread_id=tid, archived=False, cwd=thread.get("cwd"), status="ok", reachable=True)
+    _cancel_host_archive(control, args.thread, receipt["warnings"])
     if tid != args.thread:
-        with lifecycle.lock(tid):
-            lifecycle.clear(tid)
-    receipt.update(status="ok", reachable=True)
+        _cancel_host_archive(control, tid, receipt["warnings"])
 
 
 def handle_status(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict) -> None:
@@ -650,16 +763,17 @@ def _archive_after_turn(
 
 def _schedule_archive_after_turn(
     client: AppServerRpcClient,
-    lifecycle: ArchiveLifecycle,
-    generation: str,
+    control: HostControlClient | None,
+    lease_state: dict[str, str | None],
     thread_id: str,
     turn_id: str,
     existing_turn_ids: set[str],
     saw_other_turn_event: bool,
     delay_seconds: float,
+    timeout: float,
     receipt: dict,
 ) -> None:
-    """Best-effort enqueue for lazy delayed auto-archive without altering turn completion state."""
+    """Delegate delayed or immediate auto-archive to codex-desktop-host without altering turn completion state."""
     try:
         if saw_other_turn_event or _has_other_turn_event(client.inbox, thread_id, turn_id, existing_turn_ids):
             receipt["archive_status"] = "skipped"
@@ -668,79 +782,156 @@ def _schedule_archive_after_turn(
                 f"Skipped auto-archive for thread {thread_id}: observed another turn or active status on this thread"
             )
             return
-        with lifecycle.lock(thread_id):
-            archive_after = lifecycle.complete(thread_id, generation, turn_id, time.time(), delay_seconds)
-        if archive_after is None:
-            receipt.update(archive_status="skipped", archived=None)
-            receipt["warnings"].append(f"Skipped auto-archive for thread {thread_id}: intent was cancelled or superseded")
+
+        if control is None:
+            if delay_seconds <= 0:
+                _archive_after_turn(client, thread_id, turn_id, existing_turn_ids, saw_other_turn_event, timeout, receipt)
+                return
+            receipt.update(archive_status="skipped", archived=None, archive_after=None)
+            receipt["warnings"].append(
+                f"Skipped delayed auto-archive for thread {thread_id}: codex-desktop-host control endpoint is unavailable (old host or direct app-server); update/restart codex-desktop-host or pass --archive-delay 0"
+            )
             return
-        receipt.update(archive_status="scheduled", archived=None, archive_after=archive_after)
-    except (OSError, ValueError) as exc:
-        receipt.update(archive_status="skipped", archived=None)
-        receipt["warnings"].append(
-            f"Turn completed, but could not schedule delayed auto-archive for {thread_id}: {exc}"
-        )
+
+        lease_id = lease_state.get("id")
+        try:
+            res = control.schedule(thread_id, turn_id, delay_seconds, lease_id=lease_id, timeout=timeout)
+        except HostControlUnsupportedError as exc:
+            lease_state["id"] = None
+            if delay_seconds <= 0:
+                _archive_after_turn(client, thread_id, turn_id, existing_turn_ids, saw_other_turn_event, timeout, receipt)
+                return
+            receipt.update(archive_status="skipped", archived=None, archive_after=None)
+            receipt["warnings"].append(
+                f"Skipped delayed auto-archive for thread {thread_id}: running codex-desktop-host does not support native delayed archive ({exc}); update/restart codex-desktop-host"
+            )
+            return
+        except (HostControlError, OSError, TimeoutError) as exc:
+            if delay_seconds <= 0:
+                receipt.update(archive_status="unknown", archived=None, archive_after=None)
+                receipt["warnings"].append(
+                    f"Turn completed, but host immediate archive outcome is unknown for {thread_id}: {exc or type(exc).__name__}"
+                )
+            else:
+                receipt.update(archive_status="skipped", archived=None, archive_after=None)
+                receipt["warnings"].append(
+                    f"Turn completed, but could not schedule delayed auto-archive on host for {thread_id}: {exc or type(exc).__name__}"
+                )
+            return
+
+        lease_state["id"] = None
+        status = res.get("status")
+        if status == "scheduled":
+            receipt.update(archive_status="scheduled", archived=None, archive_after=res.get("archiveAfter"))
+            return
+        if status == "succeeded":
+            receipt.update(archive_status="succeeded", archived=True, archive_after=None)
+            return
+        if status == "rejected":
+            receipt.update(archive_status="rejected", archived=None, archive_after=None)
+            detail = res.get("warning") or res.get("reason") or "archive rejected"
+            receipt["warnings"].append(f"Turn completed, but thread/archive was rejected for {thread_id}: {detail}")
+            return
+        if status == "unknown":
+            receipt.update(archive_status="unknown", archived=res.get("archived"), archive_after=None)
+            detail = res.get("warning") or res.get("reason") or "unknown outcome"
+            receipt["warnings"].append(f"Turn completed, but thread/archive outcome is unknown for {thread_id}: {detail}")
+            return
+        receipt.update(archive_status="skipped", archived=None, archive_after=None)
+        detail = res.get("warning") or res.get("reason") or "intent was cancelled or superseded"
+        receipt["warnings"].append(f"Skipped auto-archive for thread {thread_id}: {detail}")
     except KeyboardInterrupt:
-        if receipt.get("archive_status") != "scheduled":
+        if receipt.get("archive_status") not in ("scheduled", "succeeded", "rejected", "unknown"):
             receipt.update(archive_status="skipped", archived=None)
             receipt["warnings"].append(
-                f"Skipped auto-archive for thread {thread_id}: interrupted while scheduling delayed archive"
+                f"Skipped auto-archive for thread {thread_id}: interrupted while scheduling archive"
             )
 
 
-def handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, lifecycle: ArchiveLifecycle) -> None:
+def _abandon_host_lease(
+    control: HostControlClient | None,
+    thread_id: str,
+    lease_state: dict[str, str | None],
+    warnings: list[str],
+) -> None:
+    lease_id = lease_state.get("id")
+    if control is None or not lease_id:
+        return
+    lease_state["id"] = None
+    _cancel_host_archive(control, thread_id, warnings, lease_id=lease_id)
+
+
+def handle_send(
+    client: AppServerRpcClient,
+    args: argparse.Namespace,
+    receipt: dict,
+    control: HostControlClient | None = None,
+) -> None:
     with ExitStack() as cleanup:
-        _handle_send(client, args, receipt, lifecycle, cleanup)
+        _handle_send(client, args, receipt, control, cleanup)
 
 
-def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: dict, lifecycle: ArchiveLifecycle, cleanup: ExitStack) -> None:
+def _handle_send(
+    client: AppServerRpcClient,
+    args: argparse.Namespace,
+    receipt: dict,
+    control: HostControlClient | None,
+    cleanup: ExitStack,
+) -> None:
     prompt = args.prompt_file.read_text(encoding="utf-8-sig")
     if not prompt.strip() or "\0" in prompt:
         raise ValueError("--prompt-file must contain nonempty text without NUL")
 
     created_new_thread = False
-    generation: str | None = None
+    inherited_archive = False
+    lease_state: dict[str, str | None] = {"id": None}
     existing_turn_ids: set[str] = set()
     verify_dir: Path | None = None
     if args.thread:
-        with lifecycle.lock(args.thread):
-            read_res = client.request("thread/read", {"threadId": args.thread, "includeTurns": True})
-            thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else {}
-            if isinstance(thread_info.get("cwd"), str) and thread_info["cwd"].strip():
-                candidate = Path(thread_info["cwd"])
-                if candidate.is_dir():
-                    verify_dir = candidate
-            status = thread_info.get("status")
-            status_type = status.get("type") if isinstance(status, dict) else status
-            turns = thread_info.get("turns") or []
-            for entry in turns:
-                if isinstance(entry, dict) and isinstance(entry.get("id"), str):
-                    existing_turn_ids.add(entry["id"])
-            has_in_progress = any(isinstance(entry, dict) and entry.get("status") == "inProgress" for entry in turns)
-            if status_type == "active" or has_in_progress:
-                receipt.update(thread_id=args.thread, turn_state="busy")
-                receipt["errors"].append("Target desktop thread is currently active; wait for completion or interrupt first")
-                return
-            resume_params: dict[str, object] = {"threadId": args.thread}
-            if args.approval_policy:
-                resume_params["approvalPolicy"] = args.approval_policy
-            resumed = client.request("thread/resume", resume_params)
-            thread = resumed.get("thread") if isinstance(resumed.get("thread"), dict) else {"id": args.thread}
-            thread_id = thread.get("id") or args.thread
-            if thread_id != args.thread:
-                raise RuntimeError("thread/resume returned an unexpected thread id")
-            generation = lifecycle.begin(thread_id, requested=bool(args.archive), inherit=not bool(args.no_archive))
-            if generation is not None:
-                cleanup.callback(lifecycle.abandon, thread_id, generation, receipt["warnings"])
-                receipt["archive_status"] = "skipped"
-            if verify_dir is None and isinstance(thread.get("cwd"), str) and thread["cwd"].strip():
-                candidate = Path(thread["cwd"])
-                if candidate.is_dir():
-                    verify_dir = candidate
-            session_config = resumed
-            effective_policy = resumed.get("approvalPolicy") or thread.get("approvalPolicy")
-            if isinstance(effective_policy, str) and effective_policy:
-                receipt["approval_policy"] = effective_policy
+        read_res = client.request("thread/read", {"threadId": args.thread, "includeTurns": True})
+        thread_info = read_res.get("thread") if isinstance(read_res.get("thread"), dict) else {}
+        if isinstance(thread_info.get("cwd"), str) and thread_info["cwd"].strip():
+            candidate = Path(thread_info["cwd"])
+            if candidate.is_dir():
+                verify_dir = candidate
+        status = thread_info.get("status")
+        status_type = status.get("type") if isinstance(status, dict) else status
+        turns = thread_info.get("turns") or []
+        for entry in turns:
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+                existing_turn_ids.add(entry["id"])
+        has_in_progress = any(isinstance(entry, dict) and entry.get("status") == "inProgress" for entry in turns)
+        if status_type == "active" or has_in_progress:
+            receipt.update(thread_id=args.thread, turn_state="busy")
+            receipt["errors"].append("Target desktop thread is currently active; wait for completion or interrupt first")
+            return
+        resume_params: dict[str, object] = {"threadId": args.thread}
+        if args.approval_policy:
+            resume_params["approvalPolicy"] = args.approval_policy
+        resumed = client.request("thread/resume", resume_params)
+        thread = resumed.get("thread") if isinstance(resumed.get("thread"), dict) else {"id": args.thread}
+        thread_id = thread.get("id") or args.thread
+        if thread_id != args.thread:
+            raise RuntimeError("thread/resume returned an unexpected thread id")
+        if control is not None:
+            try:
+                begin_res = control.begin(thread_id, requested=bool(args.archive), inherit=not bool(args.no_archive))
+                lease_id = begin_res.get("leaseId")
+                inherited_archive = bool(begin_res.get("inherited"))
+                if isinstance(lease_id, str) and lease_id:
+                    lease_state["id"] = lease_id
+                    cleanup.callback(_abandon_host_lease, control, thread_id, lease_state, receipt["warnings"])
+                    receipt["archive_status"] = "skipped"
+            except (HostControlError, OSError, TimeoutError) as exc:
+                receipt["warnings"].append(f"Could not sync auto-archive intent with host for thread {thread_id}: {exc}")
+        if verify_dir is None and isinstance(thread.get("cwd"), str) and thread["cwd"].strip():
+            candidate = Path(thread["cwd"])
+            if candidate.is_dir():
+                verify_dir = candidate
+        session_config = resumed
+        effective_policy = resumed.get("approvalPolicy") or thread.get("approvalPolicy")
+        if isinstance(effective_policy, str) and effective_policy:
+            receipt["approval_policy"] = effective_policy
     else:
         cwd = args.cwd.resolve(strict=True)
         if not cwd.is_dir():
@@ -757,13 +948,15 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
         if not isinstance(thread_id, str) or not thread_id:
             raise RuntimeError("thread/start did not return a thread id")
         created_new_thread = True
-        if not args.no_archive:
+        if not args.no_archive and control is not None:
             try:
-                with lifecycle.lock(thread_id):
-                    generation = lifecycle.begin(thread_id, requested=True, inherit=False)
-                    cleanup.callback(lifecycle.abandon, thread_id, generation, receipt["warnings"])
-            except (OSError, ValueError) as exc:
-                receipt["warnings"].append(f"Could not register auto-archive intent for thread {thread_id}: {exc}")
+                begin_res = control.begin(thread_id, requested=True, inherit=False)
+                lease_id = begin_res.get("leaseId")
+                if isinstance(lease_id, str) and lease_id:
+                    lease_state["id"] = lease_id
+                    cleanup.callback(_abandon_host_lease, control, thread_id, lease_state, receipt["warnings"])
+            except (HostControlError, OSError, TimeoutError) as exc:
+                receipt["warnings"].append(f"Could not register auto-archive intent on host for thread {thread_id}: {exc}")
         receipt["cwd"] = str(cwd)
         session_config = started
         effective_policy = started.get("approvalPolicy") or thread.get("approvalPolicy")
@@ -846,7 +1039,7 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
         )
     receipt.update(turn_id=turn_id, turn_state="running")
 
-    auto_archive = bool(args.archive) or ((created_new_thread or generation is not None) and not bool(args.no_archive))
+    auto_archive = bool(args.archive) or ((created_new_thread or inherited_archive) and not bool(args.no_archive))
     answers = CodexAnswers(receipt)
     saw_turn_started = False
     seen_user_messages: set[str] = set()
@@ -964,52 +1157,32 @@ def _handle_send(client: AppServerRpcClient, args: argparse.Namespace, receipt: 
         receipt["next_action"] += " 未收到完整答复，不能据此认定评审通过。"
 
     if turn_cleanly_completed and auto_archive:
-        if generation is None:
-            receipt.update(archive_status="skipped", archived=None)
-            return
         archive_delay = getattr(args, "archive_delay", DEFAULT_ARCHIVE_DELAY_SECONDS)
-        if archive_delay > 0:
-            _schedule_archive_after_turn(
-                client,
-                lifecycle,
-                generation,
-                thread_id,
-                turn_id,
-                existing_turn_ids,
-                saw_other_turn_event,
-                archive_delay,
-                receipt,
-            )
-        else:
-            try:
-                with lifecycle.lock(thread_id):
-                    if not lifecycle.owns(thread_id, generation):
-                        receipt.update(archive_status="skipped", archived=None)
-                        receipt["warnings"].append(f"Skipped auto-archive for thread {thread_id}: intent was cancelled or superseded")
-                        return
-                    _archive_after_turn(
-                        client,
-                        thread_id,
-                        turn_id,
-                        existing_turn_ids,
-                        saw_other_turn_event,
-                        min(args.timeout, 15.0),
-                        receipt,
-                    )
-            except (OSError, ValueError) as exc:
-                receipt.update(archive_status="skipped", archived=None)
-                receipt["warnings"].append(f"Could not check auto-archive intent for thread {thread_id}: {exc}")
+        _schedule_archive_after_turn(
+            client,
+            control,
+            lease_state,
+            thread_id,
+            turn_id,
+            existing_turn_ids,
+            saw_other_turn_event,
+            archive_delay,
+            min(args.timeout, 15.0),
+            receipt,
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--endpoint", help="Explicit loopback ws://127.0.0.1:<port> endpoint")
+    parser.add_argument("--control-endpoint", help="Explicit loopback http://127.0.0.1:<port> host control endpoint")
     parser.add_argument("--state-file", type=Path, help="Explicit CodexDesktopHost state.json path")
     parser.add_argument("--result-file", type=Path, help="Write the JSON receipt to a new UTF-8 file")
     parser.add_argument("--timeout", type=float, default=600.0, help="Overall timeout in seconds")
 
     sub_common = argparse.ArgumentParser(add_help=False)
     sub_common.add_argument("--endpoint", default=argparse.SUPPRESS, help="Explicit loopback ws://127.0.0.1:<port> endpoint")
+    sub_common.add_argument("--control-endpoint", default=argparse.SUPPRESS, help="Explicit loopback http://127.0.0.1:<port> host control endpoint")
     sub_common.add_argument("--state-file", type=Path, default=argparse.SUPPRESS, help="Explicit CodexDesktopHost state.json path")
     sub_common.add_argument("--result-file", type=Path, default=argparse.SUPPRESS, help="Write the JSON receipt to a new UTF-8 file")
     sub_common.add_argument("--timeout", type=float, default=argparse.SUPPRESS, help="Overall timeout in seconds")
@@ -1059,7 +1232,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--archive-delay",
         type=float,
         default=DEFAULT_ARCHIVE_DELAY_SECONDS,
-        help="Seconds to delay auto-archive via the local lazy queue (default: 1800; 0 archives immediately)",
+        help="Seconds to delay auto-archive via codex-desktop-host timer (default: 1800; 0 archives immediately)",
     )
     return parser
 
@@ -1096,6 +1269,7 @@ def main() -> int:
         "reachable": False,
         "endpoint": None,
         "endpoint_source": None,
+        "control_endpoint": None,
         "state_file": None,
         "host_phase": None,
         "thread_id": getattr(args, "thread", None),
@@ -1129,20 +1303,21 @@ def main() -> int:
         return emit_result(receipt, None, 4)
 
     client: AppServerRpcClient | None = None
-    lifecycle = ArchiveLifecycle(default_archive_queue_file())
     try:
-        endpoint, host, port, meta = resolve_endpoint(args.endpoint, args.state_file)
+        endpoint, host, port, meta = resolve_endpoint(args.endpoint, args.state_file, getattr(args, "control_endpoint", None))
         receipt.update(
             endpoint=endpoint,
             endpoint_source=meta["source"],
+            control_endpoint=meta["control_endpoint"],
             state_file=meta["state_file"],
             host_phase=meta["host_phase"],
         )
+        control: HostControlClient | None = None
+        if meta["control_host"] and meta["control_port"]:
+            control = HostControlClient(str(meta["control_host"]), int(meta["control_port"]), timeout=min(args.timeout, 15.0))
         client = AppServerRpcClient(host, port, timeout=min(args.timeout, 15.0))
         client.initialize()
         receipt["reachable"] = True
-        if args.command in ("send", "archive", "unarchive"):
-            lifecycle.migrate(receipt["warnings"])
         if args.command == "probe":
             handle_probe(client, receipt)
         elif args.command == "list":
@@ -1152,24 +1327,11 @@ def main() -> int:
         elif args.command == "interrupt":
             handle_interrupt(client, args, receipt)
         elif args.command == "archive":
-            handle_archive(client, args, receipt, lifecycle)
+            handle_archive(client, args, receipt, control)
         elif args.command == "unarchive":
-            handle_unarchive(client, args, receipt, lifecycle)
+            handle_unarchive(client, args, receipt, control)
         elif args.command == "send":
-            handle_send(client, args, receipt, lifecycle)
-        if (
-            args.command in ("send", "interrupt", "archive", "unarchive")
-            and receipt["status"] in ("ok", "completed")
-            and receipt.get("archive_status") != "unknown"
-        ):
-            try:
-                # An interrupt must reach the server before any archive I/O or lock wait.
-                if args.command == "interrupt":
-                    lifecycle.migrate(receipt["warnings"])
-                skip_ids = {tid for tid in (getattr(args, "thread", None), receipt.get("thread_id")) if isinstance(tid, str) and tid}
-                _flush_pending_archives(client, lifecycle, args.timeout, receipt["warnings"], skip_thread_ids=skip_ids)
-            except (OSError, ValueError) as exc:
-                receipt["warnings"].append(f"Deferred pending archive sweep: {exc}")
+            handle_send(client, args, receipt, control)
     except (ValueError, OSError, EOFError, WebSocketError, RuntimeError, TimeoutError) as exc:
         receipt["errors"].append(str(exc))
     except KeyboardInterrupt:

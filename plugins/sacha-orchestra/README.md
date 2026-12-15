@@ -1,7 +1,5 @@
 # Sacha Orchestra
 
-> 文档身份：插件发布使用；位于发布 `root` 内。
-
 Sacha Orchestra 是一套面向 Codex 与 Antigravity（反重力）的项目工作流插件。这里汇总安装后的全部入口以及各项运行规则的位置。
 
 ## 默认入口
@@ -65,5 +63,3 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [Codex 适配器](adapters/codex/runtime-adapter.md)：支持主任务派发原生子代理；[外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)覆盖跨模型只读探索、评审与续接（日常优先获准的 Gemini，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用）。
 - [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：以人类可见主会话作顶层主控，自上而下分流到原生子代理（`send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程换脑交接；跨模型探索、独立评审与桌面协同优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同），纯 Antigravity 下可回退到未参与实现的只读原生子代理或独立顶层会话，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用。
 - [外部 Agent 共用约定](adapters/external-agents.md)：双宿主共用的模型特性与选路优先级（含 OMP / CBC 限制）、只读调用、续接、回执及失败恢复。
-
-源码和文档用于核对规则与实现；要确认插件已安装、新会话可发现、子代理可派发或真实运行表现，须以对应运行环境的直接证据为准。
