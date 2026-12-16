@@ -1,0 +1,5 @@
+interface:
+  display_name: "SSwarm"
+  short_description: "启动 Swarm 前先核对 Sacha 前置调研、规格契约与并发必要性，就绪后再拉起分档中文蜂群"
+policy:
+  allow_implicit_invocation: false

@@ -632,8 +632,213 @@ class CodeBuddyDispatchTests(unittest.TestCase):
             cbc.prepare_role(cwd, "sacha-explorer")
             cbc.prepare_role(cwd, "sacha-explorer")
             cbc.prepare_role(cwd, "sacha-reviewer")
-            self.assertTrue((cwd / ".codebuddy" / "agents" / "sacha-explorer.md").is_file())
-            self.assertTrue((cwd / ".codebuddy" / "agents" / "sacha-reviewer.md").is_file())
+            explorer_role = cwd / ".codebuddy" / "agents" / "sacha-explorer.md"
+            reviewer_role = cwd / ".codebuddy" / "agents" / "sacha-reviewer.md"
+            self.assertTrue(explorer_role.is_file())
+            self.assertTrue(reviewer_role.is_file())
+            for role_file in (explorer_role, reviewer_role):
+                text = role_file.read_text(encoding="utf-8")
+                self.assertIn("/tmp/*", text)
+                self.assertIn("已内联完整 diff", text)
+
+    def test_wrapup_budget_scales_default_for_high_effort_thinking_and_honors_override(self):
+        # Default 90s for low/medium/unspecified, capped by max(30, timeout * 0.25).
+        for level in (None, "low", "medium", "enabled"):
+            with self.subTest(level=level):
+                self.assertEqual(90.0, cbc.resolve_wrapup_budget(600.0, None, level))
+                self.assertEqual(90.0, cbc.resolve_wrapup_budget(420.0, None, level))
+                self.assertEqual(50.0, cbc.resolve_wrapup_budget(200.0, None, level))
+                self.assertEqual(0.0, cbc.resolve_wrapup_budget(119.0, None, level))
+
+        # Expanded 180s default for high/xhigh/max, capped safely by max(30, timeout * 0.40).
+        for level in ("high", "xhigh", "max", "HIGH"):
+            with self.subTest(level=level):
+                self.assertEqual(180.0, cbc.resolve_wrapup_budget(600.0, None, level))
+                self.assertEqual(168.0, cbc.resolve_wrapup_budget(420.0, None, level))
+                self.assertEqual(80.0, cbc.resolve_wrapup_budget(200.0, None, level))
+                self.assertEqual(48.0, cbc.resolve_wrapup_budget(120.0, None, level))
+                self.assertEqual(0.0, cbc.resolve_wrapup_budget(119.0, None, level))
+
+        # Explicit --wrapup-timeout overrides the default (including 0 to disable).
+        self.assertEqual(0.0, cbc.resolve_wrapup_budget(600.0, 0.0, "high"))
+        self.assertEqual(60.0, cbc.resolve_wrapup_budget(600.0, 60.0, "high"))
+        self.assertEqual(100.0, cbc.resolve_wrapup_budget(420.0, 100.0, "xhigh"))
+        self.assertEqual(120.0, cbc.resolve_wrapup_budget(600.0, 120.0, "medium"))
+
+    def test_session_load_preserves_role_staging_dir_and_reselects_via_set_agent_when_blank(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            prompt_file = cwd / "prompt.md"
+            prompt_file.write_text("Review changes", encoding="utf-8")
+            model = {"id": "model", "type": "select", "category": "model", "currentValue": DEFAULT_MODEL,
+                     "options": [{"value": DEFAULT_MODEL}]}
+            effort = {"id": "thought_level", "type": "select", "category": "thought_level",
+                      "currentValue": "high", "options": [{"value": "medium"}, {"value": "high"}]}
+            agent_cli = {"id": "agent", "type": "select", "category": "agent", "currentValue": "cli",
+                         "options": [{"value": "cli"}, {"value": "sacha-reviewer"}]}
+            agent_reviewer = {**agent_cli, "currentValue": "sacha-reviewer"}
+
+            # 1. Verify cross-process role_token reuse & legacy ~/.codebuddy/projects recovery so
+            # CodeBuddy LocalJsonlSessionStore resolves the exact original projectKey on session/load.
+            temp_base = Path(tempfile.gettempdir()).resolve()
+            legacy_token = "sacha-cbc-role-legacy99"
+            legacy_project_dir = (
+                self.user_home / ".codebuddy" / "projects"
+                / cbc._codebuddy_project_key(temp_base / legacy_token)
+            )
+            legacy_project_dir.mkdir(parents=True)
+            (legacy_project_dir / "legacy-sid.jsonl").write_text('{"type":"session-meta"}\n' * 10, encoding="utf-8")
+            stub_project_dir = (
+                self.user_home / ".codebuddy" / "projects"
+                / cbc._codebuddy_project_key(temp_base / "sacha-cbc-role-stub00")
+            )
+            stub_project_dir.mkdir(parents=True)
+            (stub_project_dir / "legacy-sid.jsonl").write_text("{}", encoding="utf-8")
+            with cbc.managed_role_root({"session": {"sessionId": "legacy-sid"}}) as recovered_root:
+                self.assertEqual(legacy_token, recovered_root.name)
+                self.assertTrue(recovered_root.is_dir())
+            self.assertFalse(recovered_root.exists())
+
+            with cbc.managed_role_root({"invocation": {"role_token": "sacha-cbc-role-saved88"}}) as saved_root:
+                self.assertEqual("sacha-cbc-role-saved88", saved_root.name)
+                self.assertTrue(saved_root.is_dir())
+            self.assertFalse(saved_root.exists())
+
+            # 2. Verify blank session/load fallback calls session/set_agent (not set_config_option).
+            client1, client2 = Mock(), Mock()
+            clients = [client1, client2]
+            prompt_calls = []
+            seen_role_roots = []
+
+            def make_client(argv, role_root_arg, *_a, **_kw):
+                seen_role_roots.append(role_root_arg)
+                report_obj = _a[1]
+                c = clients.pop(0)
+                c.report = report_obj
+                if c is client1:
+                    c.request.side_effect = [
+                        {"protocolVersion": 1, "agentCapabilities": {"mainAgentSupport": True, "loadSession": True}},
+                        {"agents": [{"name": "sacha-reviewer"}]},
+                        {"sessionId": "load-session", "currentAgentName": "sacha-reviewer",
+                         "configOptions": [model, effort, agent_reviewer]},
+                    ]
+                    c.prompt.side_effect = lambda text, timeout, r=report_obj: (
+                        prompt_calls.append((1, text, timeout)),
+                        r.update(status="incomplete", turn_state="terminal", stop_reason="cancelled",
+                                 cancel_requested="timeout", text="", timing={"elapsed_seconds": timeout}),
+                    )
+                else:
+                    c.request.side_effect = [
+                        {"protocolVersion": 1, "agentCapabilities": {"mainAgentSupport": True, "loadSession": True}},
+                        {"agents": [{"name": "sacha-reviewer"}]},
+                        {"sessionId": "load-session", "currentAgentName": "cli", "sessionBlank": True,
+                         "configOptions": [model, effort, agent_cli]},
+                        {"agentName": "sacha-reviewer", "sessionBlank": True},
+                    ]
+                    c.prompt.side_effect = lambda text, timeout, r=report_obj: (
+                        prompt_calls.append((2, text, timeout)),
+                        r.update(status="completed", turn_state="terminal", stop_reason="end_turn",
+                                 text="Wrapped up via session/load.", timing={"elapsed_seconds": 9.0}),
+                    )
+                return c
+
+            argv = [str(SCRIPT), "--cwd", str(cwd), "--agent", "sacha-reviewer",
+                    "--thinking", "high", "--timeout", "420", "--prompt-file", str(prompt_file)]
+            out = io.StringIO()
+            with patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+                    patch.object(cbc, "launcher", return_value=["codebuddy"]), \
+                    patch.object(cbc, "AcpClient", side_effect=make_client):
+                code = cbc.main()
+            result = json.loads(out.getvalue())
+            self.assertEqual((0, "completed", "session/load", "sacha-reviewer", True), (
+                code, result["status"], result["session_method"],
+                result["session"]["confirmed_agent"], result["wrapup_triggered"],
+            ))
+            self.assertEqual(seen_role_roots[0], seen_role_roots[1])
+            self.assertEqual(seen_role_roots[0].name, result["invocation"]["role_token"])
+            client2.request.assert_any_call(
+                "session/set_agent", sessionId="load-session", agentName="sacha-reviewer",
+            )
+            self.assertEqual((1, "Review changes", 252.0), prompt_calls[0])
+            self.assertEqual((2, cbc.CBC_WRAPUP_PROMPT, 168.0), prompt_calls[1])
+
+    def test_high_effort_soft_timeout_uses_expanded_default_wrapup_via_cli_and_forbids_tools(self):
+        self.assertIn("严禁再调用任何工具", cbc.CBC_WRAPUP_PROMPT)
+        self.assertIn("裁决", cbc.CBC_WRAPUP_PROMPT)
+        with tempfile.TemporaryDirectory() as temp:
+            cwd = Path(temp).resolve()
+            prompt_file = cwd / "prompt.md"
+            prompt_file.write_text("Review changes", encoding="utf-8")
+            model = {"id": "model", "type": "select", "currentValue": DEFAULT_MODEL,
+                     "options": [{"value": DEFAULT_MODEL}]}
+            effort = {"id": "thought_level", "type": "select", "currentValue": "medium",
+                      "options": [{"value": "low"}, {"value": "medium"}, {"value": "high"},
+                                  {"value": "xhigh"}, {"value": "max"}]}
+
+            for cli_extra, expected_explore, expected_wrapup in (
+                (["--thinking", "medium", "--timeout", "600"], 510.0, 90.0),
+                (["--thinking", "high", "--timeout", "600"], 420.0, 180.0),
+                (["--thinking", "high", "--timeout", "420"], 252.0, 168.0),
+                (["--thinking", "xhigh", "--timeout", "600"], 420.0, 180.0),
+                (["--thinking", "max", "--timeout", "600"], 420.0, 180.0),
+                (["--thinking", "high", "--timeout", "420", "--wrapup-timeout", "75"], 345.0, 75.0),
+            ):
+                with self.subTest(cli_extra=cli_extra):
+                    chosen_thinking = cli_extra[cli_extra.index("--thinking") + 1]
+                    confirmed_effort = {**effort, "currentValue": chosen_thinking}
+                    client1, client2 = Mock(), Mock()
+                    clients = [client1, client2]
+                    prompt_calls = []
+
+                    def make_client(argv, *_a, report_ref=None, **_kw):
+                        # AcpClient(argv, role_root, env, report)
+                        report_obj = _a[2]
+                        c = clients.pop(0)
+                        c.report = report_obj
+                        if c is client1:
+                            c.request.side_effect = [
+                                {"protocolVersion": 1, "agentCapabilities": {
+                                    "mainAgentSupport": True, "sessionCapabilities": {"resume": {}},
+                                }},
+                                {"agents": [{"name": "sacha-reviewer"}]},
+                                {"sessionId": "test-session", "currentAgentName": "sacha-reviewer",
+                                 "configOptions": [model, effort]},
+                                {"configOptions": [model, confirmed_effort]},
+                            ]
+                            c.prompt.side_effect = lambda text, timeout, r=report_obj: (
+                                prompt_calls.append((1, text, timeout)),
+                                r.update(status="incomplete", turn_state="terminal", stop_reason="cancelled",
+                                         cancel_requested="timeout", text="", timing={"elapsed_seconds": timeout}),
+                            )
+                        else:
+                            c.request.side_effect = [
+                                {"protocolVersion": 1, "agentCapabilities": {
+                                    "mainAgentSupport": True, "sessionCapabilities": {"resume": {}},
+                                }},
+                                {"agents": [{"name": "sacha-reviewer"}]},
+                                {"currentAgentName": "sacha-reviewer",
+                                 "configOptions": [model, confirmed_effort]},
+                            ]
+                            c.prompt.side_effect = lambda text, timeout, r=report_obj: (
+                                prompt_calls.append((2, text, timeout)),
+                                r.update(status="completed", turn_state="terminal", stop_reason="end_turn",
+                                         text="Structured verdict: Accepted", timing={"elapsed_seconds": 12.0}),
+                            )
+                        return c
+
+                    argv = [str(SCRIPT), "--cwd", str(cwd), "--agent", "sacha-reviewer",
+                            "--prompt-file", str(prompt_file), *cli_extra]
+                    out = io.StringIO()
+                    with patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), \
+                            patch.object(cbc, "launcher", return_value=["codebuddy"]), \
+                            patch.object(cbc, "AcpClient", side_effect=make_client):
+                        code = cbc.main()
+                    result = json.loads(out.getvalue())
+                    self.assertEqual((0, "completed", True), (
+                        code, result["status"], result["wrapup_triggered"],
+                    ))
+                    self.assertEqual((1, "Review changes", expected_explore), prompt_calls[0])
+                    self.assertEqual((2, cbc.CBC_WRAPUP_PROMPT, expected_wrapup), prompt_calls[1])
 
     def test_soft_timeout_triggers_in_session_wrapup(self):
         with tempfile.TemporaryDirectory() as temp:

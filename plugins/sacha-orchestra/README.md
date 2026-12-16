@@ -23,7 +23,7 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 
 ## 一句话技能
 
-以下二十八个独立技能正文各一句，仅手动调用，不依赖工作流或角色切换（记不住具体名字时直接调用 `pick`）：
+以下二十九个独立技能正文各一句，仅手动调用，不依赖工作流或角色切换（记不住具体名字时直接调用 `pick`）：
 
 - [pick](skills/pick/SKILL.md)：结合当前上下文从下面清单中（排除自身和 `ggo`）挑出此刻最适用的 1–3 个技能供选，没有合适技能时建议直接处理，选定后再执行。
 - [crazy](skills/crazy/SKILL.md)：提供大胆、突破常规的方向和方案（只提建议，不执行）。
@@ -47,6 +47,7 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [halt](skills/halt/SKILL.md)：连试失败时先别改代码，叫停继续叠补丁，写出共同隐含前提并先做最小证伪验证（只查不改）。
 - [handoff](skills/handoff/SKILL.md)：跨阶段换脑或零继承移交前先别改代码，对照原始目标、差异、退出码和落盘产物压缩输出四段交接摘要（含已证伪死胡同）。
 - [stage](skills/stage/SKILL.md)：复杂或未知根因的长程任务动手前先别改代码，按独立硬产物与相变点拆成 2–5 个带退出门的阶段骨架（区分施工型与滚动波探案型），写清入口、退出门产物、回退点与执行形态供确认。
+- [sswarm](skills/sswarm/SKILL.md)：启动团队并行（Antigravity 原生 Swarm）前先按 Sacha 门禁核对前置调研、契约/Spec、文件归属与并发必要性（不硬拆、不抢单设备），就绪后显式拉起分档选模、中文公告板、禁二级派发且可配外部独立评审 Broker 的蜂群执行（非 Antigravity 宿主退回内部协调流程）。
 - [pure](skills/pure/SKILL.md)：纯结构重构护栏，先锁行为基线、重构期间严禁顺手改逻辑，改完拿前后对比证明对外行为零变化。
 - [sketch](skills/sketch/SKILL.md)：写新功能或大改前先不写实现代码，只勾勒核心数据结构、接口签名、模块边界与调用关系供确认。
 - [no-comments](skills/no-comments/SKILL.md)：先别改代码，清查复述代码的废话注释和替 hack 辩护的注释，区分直接删除与改结构，只留极少数外部硬约束说明。
@@ -61,5 +62,5 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 - [using-sacha](skills/using-sacha/SKILL.md)：入口判断与恢复；按需进入[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
 - 项目接入配置保存在项目根目录的 `.sacha/project.json`。
 - [Codex 适配器](adapters/codex/runtime-adapter.md)：支持主任务派发原生子代理；[外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)覆盖跨模型只读探索、评审与续接（日常优先获准的 Gemini，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用）。
-- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：以人类可见主会话作顶层主控，自上而下分流到原生子代理（`send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程换脑交接；跨模型探索、独立评审与桌面协同优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同），纯 Antigravity 下可回退到未参与实现的只读原生子代理或独立顶层会话，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用。
+- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：以人类可见主会话作顶层主控，自上而下分流到 Swarm 团队并行（多单元/多波次/多路探索优先载体，含先查 `models` 按责分档与配额热切、中文公告板及流水线外部评审 Broker）、原生子代理（硬隔离与单兵载体，含 `send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程换脑交接；跨模型探索、独立评审与桌面协同优先选用获准的本机 Codex（已获桌面协同授权且共享底座在线时优先走 Codex 桌面协同），纯 Antigravity 下可回退到未参与实现的只读原生子代理或独立顶层会话，其他服务按[选路共用原则](adapters/external-agents.md#选路共用原则)选用。
 - [外部 Agent 共用约定](adapters/external-agents.md)：双宿主共用的模型特性与选路优先级（含 OMP / CBC 限制）、只读调用、续接、回执及失败恢复。

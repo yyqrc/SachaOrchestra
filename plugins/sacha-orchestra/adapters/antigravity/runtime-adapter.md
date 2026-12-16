@@ -1,10 +1,10 @@
 # Antigravity（反重力）运行时适配器
 
-> 说明 Antigravity 下的插件发现、用户交互、原生子代理与工作流编排、长程分阶段护栏、跨模型探索与独立评审、独立会话以及取证方式。
+> 说明 Antigravity 下的插件发现、用户交互、原生子代理、Swarm 团队并行与工作流编排、长程分阶段护栏、跨模型探索与独立评审、独立会话以及取证方式。
 
 ## 1. 边界与发现
 
-常规交互、原生子代理与 `run_workflow` 看第 1–3 节；跨模型探索或外部独立评审补读第 4 节；独立顶层会话迁移、后续规划或反馈看第 5 节；需要取证看第 6 节。
+常规交互、原生子代理、Swarm 团队并行与 `run_workflow` 看第 1–3 节；跨模型探索或外部独立评审补读第 4 节；独立顶层会话迁移、后续规划或反馈看第 5 节；需要取证看第 6 节。
 
 本适配器把各角色和流程已经确定的动作映射到 Antigravity 工具。授权与证据遵循[共同规则](../../core/invariants.md)，提问与交付遵循[交互规则](../../core/interaction.md)，跨模型探索见 [Explore](../../skills/explore/SKILL.md#工作与交付)，评审进入条件与覆盖见 [Reviewer](../../skills/reviewer/SKILL.md#进入评审)，交接与恢复见[协调流程](../../internal/manager/WORKFLOW.md#恢复与交接)。
 
@@ -26,9 +26,13 @@
 
 信息顺序遵循交互规则，不把 Codex 的通道名、技能语法或完成指令套用到 Antigravity。
 
-## 3. 原生子代理、局部工作流与长程执行
+## 3. 原生子代理、Swarm 团队并行、局部工作流与长程执行
 
-复杂或长程任务由**人类可见的主会话担任顶层主控（即主任务）**，主会话模型由用户和宿主决定（需深度刨根、跨层归因和全局把关时，建议用户为主会话选用高思考预算旗舰档，如 Carbon，以宿主实际可选项为准），采用**自上而下分流**保护主任务上下文洁净度；仅在有界局部子任务需要隔离噪音、只读并发、有界实施、独立复核或局部批处理时，向下按需调用原生子代理或 `run_workflow`（实际可用工具和参数以当前会话声明为准）。
+复杂或长程任务由**人类可见的主会话担任顶层主控（即主任务）**，主会话模型由用户和宿主决定（需深度刨根、跨层归因和全局把关时，建议用户为主会话选用高思考预算旗舰档，如 Carbon，以宿主实际可选项为准），采用**自上而下分流**保护主任务上下文洁净度，并按任务形态在三种执行载体间分流（实际可用工具和参数以当前会话声明为准）：
+
+- **Swarm 团队并行（第 3.2 节，多单元优先载体）**：具备有效授权并通过前置门禁时，凡存在 2+ 个可独立交付切片、多波次施工/流水线外部评审，或需 `fork` 共享事实基线/精确绑模的多路对照探索，**优先拉起 `swarm`**。
+- **原生子代理（第 3.1 节，硬隔离与单兵载体）**：单次或循环重型构建、大体积原始噪音漏斗、需要硬件级禁写/受限 MCP 锁死的单设备与 Editor 回归取证、离线红队反例构造，以及纯 Antigravity 零继承 L1 独立复核。
+- **局部动态工作流（第 3.3 节）**：单个有界子阶段的确定性 Python 扇出批处理与 JSON Schema 汇总。
 
 ### 3.1 原生子代理与自上而下选模
 
@@ -36,7 +40,7 @@
 
 | 动作 | Antigravity 工具 | 边界与约束 |
 | --- | --- | --- |
-| 自定义受限角色 | `define_subagent` | 仅主任务调用；**必须**传 `EnableSubagentTools: false` 锁定单层派发；只读探索、离线红队与独立评审传 `EnableWriteTools: false` 且默认传 `EnableMCPTools: false`（避免误暴露带写入副作用的 MCP） |
+| 自定义受限角色 | `define_subagent` | 仅主任务调用；**必须**传 `EnableSubagentTools: false` 锁定单层派发；纯只读探索、离线红队与独立评审传 `EnableWriteTools: false` 且默认传 `EnableMCPTools: false`（避免误暴露带写入副作用的 MCP）；步骤明确的运行态测试与可视化取证角色可传 `EnableWriteTools: false` + `EnableMCPTools: true`（禁改源码与资产，仅开放测试与截图/录屏 MCP） |
 | 派发新单元 | `invoke_subagent` | 仅主任务调用；传明确的 `Role`、`Prompt`（含目标、范围、授权、输入与证据要求）和 `TypeName`；子代理默认零继承父会话历史 |
 | 持续沟通与返修 | `send_message` | 按子代理 `conversationId` 追问、补证或打回返修，保留其原上下文；独立新单元按[复用条件](../../internal/manager/WORKFLOW.md#工作单元与就绪)另建 |
 | 核对与终止 | `manage_subagents` | 用 `list` 查活态；`kill` 会**永久销毁**子代理及其 `share`/`branch` 隔离工作区（无保留会话的软中断），收尾前须先集成改动，终止后核实外部进程真正停写 |
@@ -47,21 +51,45 @@
 
 | 自上而下层级 | 默认载体与档位 | 适用任务 | 交回主任务的内容 |
 | --- | --- | --- | --- |
-| 物理与机械层 | 本地脚本 / 已授权 MCP（不耗推理 Token） | 构建、装包、采样循环、状态核对、定量像素/CSV 解析、静态 Lint | 退出码、产物路径与紧凑 JSON |
-| 纯文本噪音提纯 | 只读子代理 / 局部 `run_workflow` → `flash_lite` | 万行构建/运行日志、多份文本报告提取异常行与计数 | 精炼结构化事实与行号 |
+| 物理与机械层（快速检查） | 主会话直调本地脚本 / 已授权 MCP（`< 15s` 且输出紧凑，不耗推理 Token） | 快速确定性检查：`cprobe`、单文件静态 Lint、快速 VCS 状态核对、小体量定量像素/CSV 解析 | 退出码、产物路径与紧凑 JSON |
+| 物理与机械层（重型构建与高噪执行） | 单一持久执行/侦察子代理 + `send_message` → `flash`（可委派时主会话零直跑） | 不改源码的单次或循环重型编译、链接、打包、推包部署与高噪脚本（预计 `> 30s` 或原始日志 `> 20KB`；占设备时遵守单设备串行，需边改源码边编译的走“隔离实验与有界实施”） | 退出码、产物路径/哈希与精炼失败摘要 |
+| 纯文本噪音提纯 | 只读子代理 / 局部 `run_workflow` → `flash_lite` | 万行构建/运行日志、采集记录、rollout 与多份文本报告提取异常行与计数 | 精炼结构化事实与行号 |
 | 多模态初筛与只读广搜 | 只读子代理 / 局部 `run_workflow` → `flash` | 批量巡检截图初筛、全库同类写法扫描、不占设备的并发只读源码侦察 | 异常坐标/路径、调用链切片与结构化清单 |
 | 离线红队反例构造 | 全新零继承只读子代理 → `flash`（不走 `run_workflow`） | 承接 [Executor 反例校验](../../skills/executor/SKILL.md#验证与验收分工) 的反例设计；被委派的 Executor 须将反例构造需求交回主任务，主任务获准且可委派时派发全新零继承只读 `flash` 子代理构造反例并由主任务离线实跑确认（不占真机或 Editor）；仅当主任务确实无法委派时，由主任务或执行者离线自构并离线实跑，主任务在收口时复核确认 | 恶意变异反例与预期拒收点 |
+| 运行态测试与可视化取证 | 受限 MCP 子代理（`EnableWriteTools: false, EnableMCPTools: true`）→ `flash` | 步骤明确的 Editor / Player / 真机回归与对照测试、状态/RT 导出、截图/GIF/录屏采集、图像初检与退局恢复；派发提示须一次写清目标标识、顺序步骤、短证据目录（优先项目 `.temp/<短标签>/`，避免 36 位会话 UUID 路径被轻量档抄混）与恢复动作，并遵守单设备串行（未知根因的复杂排障升至 `pro`/`inherit` 或由主任务处理） | 用例通过/失败清单、恢复状态与实际落盘路径（主任务须亲自按磁盘路径 `read_file` 复核关键图后再判通过） |
 | 隔离实验与有界实施 | 单一持久 Executor 子代理 + `send_message` → `pro` 或 `inherit` | 小工程多轮对照试验、独立模块有界编码与局部编译（把反复试错关在子代理内，避免每轮重建） | 最终差异、真实退出码与关键结论 |
 | 独立复核 | 全新零继承只读 Reviewer 子代理 → `inherit` | 纯 Antigravity 下的方案评审与 L1 独立复核（含图形/视觉对照门禁），沿用父会话深度（父会话为旗舰档时保持旗舰深度）且零历史偏见 | 逐条裁决、反例与未核实缺口 |
 
 #### 噪音漏斗、性价比红线与单设备纪律
 
-- **原始噪音漏斗**：几十张截图、万行日志、广域全库检索等高噪音原始数据，优先由本地脚本或 `flash`/`flash_lite` 子代理消化成结构化事实再交主任务，避免稀释主任务思考纯度并成倍消耗 Token。
-- **派发性价比红线**：通用委派收益判断见[工作单元与就绪](../../internal/manager/WORKFLOW.md#工作单元与就绪)。在 Antigravity 下每次新建子代理均有零继承冷启动开销：主任务 1–3 步能直接看清且无大量中间噪音的小活（读 1–2 个已知文件、局部确定改动）由主任务直接完成；涉及大量原始噪音隔离、不占共享环境的多路只读取证、独立复核/离线红队挑刺，或耗时构建/采样空档的重叠分析时，果断向下派发。
-- **单设备并发纪律**：单写入者与共享验证原则见[共同规则](../../core/invariants.md#职责与写入边界)与[协调流程](../../internal/manager/WORKFLOW.md#派发等待与停写)。在 Antigravity 下同一台测试设备、Editor 或共享构建目录存在物理串行瓶颈，不做同环境多方案并发竞速；仅在不占共享环境的只读取证、离线红队检验以及后台构建/采样空档做并行重叠。确需并发修改互不干扰的分支工作时再选 `Workspace: share` 或 `branch`，集成与共享验证仍须串行。
+- **原始噪音漏斗与重型命令零直跑**：可委派时，主会话对高噪原始数据与重型命令均**零直跑**——**即便是单次**预计耗时 `> 30s` 或原始日志 `> 20KB` 的重型编译/链接/打包与高噪脚本，下沉至持久 `flash` 执行/侦察子代理并经 `send_message` 跨轮复用，只把退出码、产物路径/哈希和精炼失败摘要交回主上下文；几十张截图、万行日志/采集记录/rollout 与广域全库检索则按上表对应行由 `flash_lite`/`flash` 子代理或有界 `run_workflow` 提纯为结构化事实、行号与坐标后再交主任务（不可委派时退回第 3.4 节后台脚本并只读退出码与精炼摘要），避免稀释主任务思考纯度并成倍消耗主会话 Token。
+- **派发性价比红线**：通用委派收益判断见[工作单元与就绪](../../internal/manager/WORKFLOW.md#工作单元与就绪)。在 Antigravity 下每次新建子代理均有零继承冷启动开销：`< 15s` 且输出紧凑的快速确定性检查（`cprobe`、单文件静态 Lint、快速 VCS 状态）及 1–3 步能直接看清的小活（读 1–2 个已知文件、局部确定改动）由主会话直接完成（`15s–30s` 且输出紧凑 `<= 20KB` 的低噪命令按委派收益判断，有同责持久子代理时优先复用，否则可直接执行）；涉及重型构建/高噪隔离、不占共享环境的多路只读取证、独立复核/离线红队挑刺或等待空档重叠分析时，果断向下派发并优先 `send_message` 复用已有同责持久子代理；满足多单元并行条件时优先走第 3.2 节 Swarm。
+- **单设备并发纪律**：单写入者与共享验证原则见[共同规则](../../core/invariants.md#职责与写入边界)与[协调流程](../../internal/manager/WORKFLOW.md#派发等待与停写)。在 Antigravity 下同一台测试设备、Editor 或共享构建目录存在物理串行瓶颈，不做同环境多方案并发竞速；仅在不占共享环境的只读取证、离线红队检验以及后台构建/采样空档做并行重叠。确需并发修改互不干扰的多切片或分支工作时，优先按第 3.2 节 Swarm 组织（或按需选 `Workspace: share` / `branch`），集成与共享验证仍须串行。
+- **后台空档流水线重叠**：等待异步子代理构建或单设备运行采样的空档内，在停步挂起前优先并行做完无共享环境与写入争用的只读准备（如对照目标分支做 `git rev-list` / `git cherry` 分叉与重复提交预检、相邻代码惯例对齐核对、评审材料或提交说明预备），待异步任务唤醒后直接衔接验证或交付。
 - **内置 `research` 与等待收口**：只读无网研究可直接复用内置 `research` 子代理；L2 双模型异构评审仍按第 4 节引入不同模型。派发后依赖宿主 Reactive Wakeup 自动唤醒，不空转轮询；子代理自报摘要只起索引作用，主任务须对照原始差异与退出码验收。若用户已授权通过 Codex 桌面把实施、测试或验收交给 GPT，收回交付后由主会话按[模型特性](../external-agents.md#模型特性与优先级)重点复审精简度、界面可用性与需求完整度。
 
-### 3.2 Python 动态工作流（`run_workflow` 局部有界批处理）
+### 3.2 Swarm 团队并行编排（多单元优先载体）
+
+在满足工具调用前提（用户显式调用 `/swarm` 或 `/sswarm`、当前会话已有活跃 Swarm，或通过 [using-sacha](../../skills/using-sacha/SKILL.md) / [sswarm](../../skills/sswarm/SKILL.md) 显式指令链路且具备用户有效授权，含全局常驻授权或当次批准）时，主会话（Coordinator）按本节优先调用 `swarm` 编排多单元并行工作；未满足前提时严禁私自调用 `swarm`（含 `models`/`status`/`title`/`add`）。
+
+#### 前置门禁与高优先级启用条件
+
+动手拉起 Swarm 前必须先过 Sacha 前置检查，不达标则留在主会话 Direct 或第 3.1 节原生子代理，不硬拆：
+
+1. **事实与契约齐备**：目标、授权、前置调研事实以及关键接口契约或已批准 Spec（若需留档或跨阶段交接）已核实清楚；缺关键决定或前提时先补查或请用户拍板。
+2. **真有并行或协同收益**：存在 **2+ 个可独立交付的工作单元**（含跨多仓并行改造，或单仓内文件零重叠切片）、**多波次实施 + 切片流水线送审**，或 Explore 阶段需要 `fork="coordinator"` 共享已核实事实基线 / 精确绑模对比的多路探索。
+3. **无共享物理争用**：各并行切片不争抢同一台真机、单一 Unity Editor 或共享构建输出目录；涉及单设备/Editor 串行回归、硬件级禁写/受限 MCP 取证、离线红队反例构造或纯 Antigravity L1 零继承复核的部分，保留走第 3.1 节 `define_subagent`。
+
+#### 实战编排铁律
+
+- **先查 `models` 按责分档与配额热切**：建组前先调 `swarm(action="models")` 核对当前订阅精确可用模型及实时 `quota_remaining`，禁止全员一刀切旗舰高档——防停滞 `@monitor`、外部评审中转调度员（`@review-broker` / `@cbc-reviewer`）与纯机械收集统一指派轻量低成本档（如可用的 `gemini-4-hydrogen-low`/`medium` 等），核心开发与架构攻坚留高档；遇到配额紧张或限流时，用 `swarm(action="model")` 对 `waiting` 成员原地无损热切模型并保留上下文。
+- **按仓选工作区隔离（零 merge 优先）**：跨多仓、SVN/重资产单文件改动，或单仓内文件天然零重叠的切片，默认选 `workspace: "inherit"` 并在 `brief` 顶部硬写独占路径清单（`You own ONLY <精确路径>`，禁碰清单外文件，零分支合并成本）；仅单 Git 仓多写手存在公共区冲突面时再选 `workspace: "share"` 或 `"branch"`，且 **`kill` 前必须先经 Coordinator 串行合入主分支并核实无冲突**。
+- **中文公告板硬约定**：Roster 名受工具 Schema 约束使用小写英文、数字、`-` 和 `_`（`<= 24` 字符），但 `title` 使用中文，且所有 `brief` 须明文约定：**公告板交流、交付摘要与交接正文一律使用自然中文**（仅保留代码标识符、文件路径与 `@roster-name` 原样）。
+- **流水线外部独立评审 Broker（守评审独立性）**：Swarm 公告板对全员公开且 `swarm(add)` 无硬只读开关，**严禁让 Swarm 成员直接充当正式 L1/L2 Reviewer，严禁对 Reviewer 使用 `fork`**。Swarm 内的 `@verifier` 仅用于内部联调与测试初检（不改产品源码）；需要正式独立评审时，在 Swarm 内配置轻量只读调度员（如 `@review-broker` / `@cbc-reviewer`），施工切片完工直接点对点 `@review-broker [ready-for-review]`，由其按第 4 节外呼独立进程里的异构 Reviewer（Codex / CBC / OMP，启用 `readonly_check`），并将审阅通过结论或打回意见直转原切片作者原地返修。
+- **单层派发软锁、防静默漏报与看板交付**：因 `swarm(add)` 不支持 `EnableSubagentTools`/`EnableWriteTools`/`EnableMCPTools` 硬隔离，所有 `brief` 必须明文禁止 worker 调用 `swarm(add)` 衍生二级帮手，只读角色明文禁止改文件与变更类 VCS 命令；所有执行 worker 须约定完工或受阻前必须在公告板发 `[done]` / `[ready-for-review]` / `[blocked]`（防静默进入 `waiting` 漏报卡死下游），并按需配轻量 `@monitor`（加载 `swarm_monitor`）防停滞。调用 `swarm(add)` 后宿主自动动态注入 `read_board` 与 `post_message`，按需维护 `.system_generated/swarm/plan.json` 并将 `swarm(status)` 返回的 `[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)` 交付给用户。
+- **收口全量越界核对与清理**：全波次结束前，Coordinator 必须对所有涉及仓库核对实际 `git status` / `cprobe` 与完整真实 diff（确认各切片及只读角色零越界修改、外部评审回执与必需验证全部到位），先完成 `share`/`branch` 合入，再调 `swarm(action="kill")` 清理成员。
+
+### 3.3 Python 动态工作流（`run_workflow` 局部有界批处理）
 
 `run_workflow` 按内置 `run-workflow` 规范**仅用于单个有界子阶段的局部扇出或批处理**（如一次性并行初筛一批截图、多文件并行扫描并按 JSON Schema 汇总后立刻交回主任务），**不作为复杂存量项目的全局黑盒总控**，确保整体决策链路对用户透明且可随时打断纠偏：
 
@@ -69,14 +97,14 @@
 - **跨轮保留上下文**：局部子阶段内需与同一 Agent 少量往复时，使用状态化调用（`a = agent(...); await a(...)`）而非反复重建。
 - **授权与交互边界**：脚本直接调用 `call_tool` 时无法向用户弹窗补授权，未获准动作会被直接拒绝；工作流内代理亦不应把未授权动作留到运行中阻塞审批。写操作与外部调用授权须在启动前确认，缺新决定时立即退出子阶段回到主会话询问。
 
-### 3.3 长程分阶段任务、离线红队校验与后台进程
+### 3.4 长程分阶段任务、离线红队校验与后台进程
 
 长程巡查、多轮排障或跨模块攻关不靠单会话硬扛压缩，按以下护栏推进：
 
 - **阶段门控、里程碑落盘与零继承换脑**：先明确目标、保留行为、允许动作、验证入口与停止条件，跨阶段核验与回退遵循[阶段推进与过闸](../../internal/manager/WORKFLOW.md#阶段推进与过闸)（动手前可用 [stage](../../skills/stage/SKILL.md) 梳理阶段骨架）。跨核心阶段或上下文明显变重时，先核实磁盘产物与真实退出码，调用 [handoff](../../skills/handoff/SKILL.md) 收敛四段交接摘要（含已证伪假设与死胡同），再把干净摘要交给下一阶段子代理、局部 `run_workflow` 阶段或第 5 节独立顶层会话。
 - **先证复现与离线红队反例校验**：验收或诊断脚本必须先能检出原版失败及代表性反例（阳性对照）再验修复与还原复发；触发 [Executor 验证要求](../../skills/executor/SKILL.md#验证与验收分工) 的离线红队反例校验时，按第 3.1 节“离线红队反例构造”分工执行。跨层故障先定位第一处失效层级再动改法，当读取或插桩会改变被观察行为时先做低干扰对照。
 - **正反经验分级沉淀**：攻关收尾时，能稳定静态或离线识别的错法与验收漏洞优先沉淀为 Lint 规则或校验脚本断言，稳定走通的操作路径与边界归入测试流程或领域 Reference，尚未抽象的当次死胡同保留在 `/handoff` 供接手方避坑。
-- **后台命令与停写核实**：耗时构建、采样与推包优先用本地脚本后台运行（配合 `NotificationTimeoutSeconds`），通过 `manage_task(list)` 核对本会话任务，必要时用 `manage_task(kill)` 终止并核实子进程树和工作区文件已真正停写。旧写入者状态未确认前，暂停可能冲突的重试或接管。恢复时沿用现有记录、落盘产物和工作区实际状态。
+- **后台命令与停写核实**：在承接执行的子代理内部（受单层派发约束不再向下派发），或当前会话不可委派而由主会话直接执行时，耗时构建、采样与推包优先用本地脚本后台运行（配合 `NotificationTimeoutSeconds`），通过 `manage_task(list)` 核对本会话任务，必要时用 `manage_task(kill)` 终止并核实子进程树和工作区文件已真正停写。旧写入者状态未确认前，暂停可能冲突的重试或接管。恢复时沿用现有记录、落盘产物和工作区实际状态。
 
 ## 4. 跨模型探索与独立评审
 
@@ -168,7 +196,7 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 
 先用 `GetConversation` 和已有交付记录核对去重：对同一已完成的迁移，直接返回原 `conversation://` 引用；对同一反馈标识、已终止且内容完全一致的目标，返回 `no_op` 和原引用。这两种情况无需追加消息，也不报发送能力缺口。
 
-**当前没有向已有顶层独立会话追加新消息的 RPC。** 需要主任务留守并多轮沟通的工作，应使用第 3.1 节原生子代理（`send_message`）；局部有界批处理按第 3.2 节使用 `run_workflow`；第 5 节 `CreateConversation` 仅用于彻底移交责任、跨阶段单向换脑（可附 [handoff](../../skills/handoff/SKILL.md) 摘要作为初始 `prompt`）或拆出用户长期可见的独立顶层任务。只有当匹配到的既有目标确实需要接收新交接内容时，才报告“无法向已有顶层会话追加消息”的能力缺口，并给出其 `conversation://` 引用和可复制的交接文本；不要拿 `UpdateConversation` 或另建副本当作已送达。未完成接管前责任留在来源任务，已接管后责任不再退回来源。
+**当前没有向已有顶层独立会话追加新消息的 RPC。** 需要主任务留守并多轮沟通的工作，按第 3.1 节使用原生子代理（`send_message`）或按第 3.2 节拉起 Swarm；局部有界批处理按第 3.3 节使用 `run_workflow`；第 5 节 `CreateConversation` 仅用于彻底移交责任、跨阶段单向换脑（可附 [handoff](../../skills/handoff/SKILL.md) 摘要作为初始 `prompt`）或拆出用户长期可见的独立顶层任务。只有当匹配到的既有目标确实需要接收新交接内容时，才报告“无法向已有顶层会话追加消息”的能力缺口，并给出其 `conversation://` 引用和可复制的交接文本；不要拿 `UpdateConversation` 或另建副本当作已送达。未完成接管前责任留在来源任务，已接管后责任不再退回来源。
 
 确认没有匹配目标且已有创建授权时，用 `CreateConversation` 新建唯一目标：
 
@@ -184,7 +212,7 @@ x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN
 按本次声明选择直接证据，不展开未触发的验证矩阵：
 
 - **插件加载与技能发现**：以宿主加载结果（`LanguageServerService/GetAllPlugins`，使用 `x-codeium-csrf-token` 请求头，注意与第 5 节 `ConversationService` 的 `x-antigravity-csrf-token` 区分）、实际插件路径和技能目录为准。
-- **会话轨迹、子代理、工作流与后台任务**：会话轨迹位于 `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`<appDataDir>` 优先取 `ANTIGRAVITY_APP_DATA_DIR`）；其中大字段会被截断（带 `truncated_fields`）且参数带额外转义引号，查完整参数或输出时读取同目录 `transcript_full.jsonl`。原生子代理核对 `conversationId`、角色工具边界、`manage_subagents(list)` 状态与实际交付产物；`run_workflow` 核对各阶段 Schema 返回、落盘产物和命令退出码；后台命令停写以 `manage_task(list/kill)` 终态和实际进程/工作区状态为准。
+- **会话轨迹、子代理、Swarm、工作流与后台任务**：会话轨迹位于 `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`（`<appDataDir>` 优先取 `ANTIGRAVITY_APP_DATA_DIR`）；其中大字段会被截断（带 `truncated_fields`）且参数带额外转义引号，查完整参数或输出时读取同目录 `transcript_full.jsonl`。原生子代理核对 `conversationId`、角色工具边界、`manage_subagents(list)` 状态与实际交付产物；Swarm 核对 `.system_generated/swarm/{members.json,board.jsonl}` 中的成员模型、状态与回执，以及收口全量 VCS 差异（确认零越界修改）和外部评审回执；`run_workflow` 核对各阶段 Schema 返回、落盘产物和命令退出码；后台命令停写以 `manage_task(list/kill)` 终态和实际进程/工作区状态为准。
 - **跨模型本机 Codex CLI**：保存 [codex_exec.py](scripts/codex_exec.py) 完整 JSON 回执，核对 `session_id`、`turn_state`、`process_exit_code`、`last_message`、`usage`、错误和警告；需要核对实际模型或强度时查看回执来源（来自 CLI 事件或显式配置，字段为空表示未记录），查原始轨迹时按会话 ID 只读查 `rollout-*.jsonl`。
 - **Codex 答复证据**：共享桌面 `send`、队列和 CLI 都按顺序读取 `answer_messages`，`last_message` 只保留末段。进度不计入答复。回合已完成但没有答复或仅有分段时检查 `warnings`，不能据此判通过。旧版没有阶段标记时须核对正文，评审还须有明确裁决。
 - **共享桌面型号证据**：区分请求值 `requested_model` / `requested_reasoning_effort`、会话返回值 `session_model` / `session_reasoning_effort` 和本轮 `model_reroutes`。缺失字段或未观察到改派不证明实际型号，精确型号和异构覆盖必须另核实。

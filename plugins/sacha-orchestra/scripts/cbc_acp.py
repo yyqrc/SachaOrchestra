@@ -1,9 +1,12 @@
 """Dispatch a read-only Sacha role through the local CodeBuddy Code CLI."""
 
 import argparse
+import contextlib
 import json
 import math
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,16 +28,24 @@ TOOLS = "Read,Glob,Grep,Bash"
 ALLOWED_TOOLS = ("Read", "Glob", "Grep", "Bash")
 CBC_BASH_GUIDANCE = (
     "\n\n## CBC 只读批量检索约定\n"
-    "- 本会话开放 `Bash` 工具仅用于只读检索（如 `svn diff`/`git diff`、`rg`、单条 Python/PowerShell 命令批量读取多文件指定行段），严禁修改、创建、删除文件或执行带副作用的命令。\n"
+    "- 本会话开放 `Bash` 工具仅用于只读检索（如 `rg`、单条 Python/PowerShell 命令向标准输出批量打印多文件指定行段，或未内联差异时按需查看 `git diff`/`svn diff`）；严禁修改、创建、删除任何文件（含 `/tmp/*`、`C:\\tmp\\*` 或系统临时目录中的临时文件，禁止输出重定向落盘）或执行带副作用的命令。\n"
+    "- 输入已内联完整 diff 时，跳过重复执行 `git diff`/`git status`/`svn diff`；对既有大文件按改动块与直接调用方做定点有界行段读取，避免整文件通读消耗轮次与预算（被截断的 diff、新增文件与测试改动仍按角色要求读全）。\n"
     "- 需核实多处代码上下文时，优先用单条只读 `Bash` 脚本批量输出所需行段，或同轮并行发起多个 `Read`/`Grep`，减少串行轮次，避免超长对话触发 Prompt Cache 失效。\n"
-    "- 文本搜索优先使用 `rg`（避免用 `grep -r` 扫描隐藏目录和大型缓存）；获取 SVN 差异时尽量单次 `svn diff` 拉全，不要在循环中逐文件重复调用远程 `svn diff`。\n"
+    "- 文本搜索优先使用 `rg`（避免用 `grep -r` 扫描隐藏目录和大型缓存）；确需拉取 SVN 差异时尽量单次 `svn diff` 拉全，不要在循环中逐文件重复调用远程 `svn diff`。\n"
 )
 CBC_WRAPUP_PROMPT = (
-    "调研时间预算已到，请立即停止调用任何工具，直接基于本会话已读取的证据输出最终完整结论。"
-    "对尚未核查的部分，请明确列在“未核查范围”中，不要编造未读取的内容。"
+    "时间预算已到：严禁再调用任何工具（禁止调用 Read、Glob、Grep、Bash），请收敛内部推理，"
+    "立即基于本会话已获取的证据直接输出结构化发现与最终结论/裁决。"
+    "对尚未核查的部分，明确列在“未核查范围”中，严禁编造未读取的内容。"
 )
+HIGH_EFFORT_THINKING = frozenset({"high", "xhigh", "max"})
 DEFAULT_WRAPUP_TIMEOUT = 90.0
+HIGH_EFFORT_WRAPUP_TIMEOUT = 180.0
+DEFAULT_WRAPUP_MAX_RATIO = 0.25
+HIGH_EFFORT_WRAPUP_MAX_RATIO = 0.40
 MIN_TOTAL_TIMEOUT_FOR_WRAPUP = 120.0
+ROLE_DIR_PREFIX = "sacha-cbc-role-"
+ROLE_TOKEN_RE = re.compile(r"sacha-cbc-role-[A-Za-z0-9_-]+")
 TEMPLATES = Path(__file__).resolve().parents[1] / "skills/setup-agents/assets/agy"
 
 
@@ -97,6 +108,26 @@ def find_thought_option(config_options: list[dict]) -> dict | None:
     return None
 
 
+def find_agent_option(config_options: list[dict]) -> dict | None:
+    for item in config_options:
+        if item.get("type") == "select" and (item.get("category") == "agent" or item.get("id") == "agent"):
+            return item
+    return None
+
+
+def resolve_wrapup_budget(timeout: float, wrapup_timeout: float | None, thinking: str | None) -> float:
+    high_effort = isinstance(thinking, str) and thinking.strip().lower() in HIGH_EFFORT_THINKING
+    target = (
+        (HIGH_EFFORT_WRAPUP_TIMEOUT if high_effort else DEFAULT_WRAPUP_TIMEOUT)
+        if wrapup_timeout is None else float(wrapup_timeout)
+    )
+    if not math.isfinite(target) or target <= 0 or timeout < MIN_TOTAL_TIMEOUT_FOR_WRAPUP:
+        return 0.0
+    ratio = HIGH_EFFORT_WRAPUP_MAX_RATIO if high_effort else DEFAULT_WRAPUP_MAX_RATIO
+    budget = min(target, max(30.0, timeout * ratio))
+    return 0.0 if budget >= timeout else budget
+
+
 def launcher(entry=None):
     if entry and not Path(entry).expanduser().is_absolute():
         raise AcpError("CBC entry must be an absolute executable or Node.js entry path")
@@ -134,6 +165,68 @@ def prepare_role(role_root: Path, role: str):
     target.write_text(content, encoding="utf-8", newline="\n")
 
 
+def _codebuddy_project_key(path: Path) -> str:
+    raw = str(path)
+    if len(raw) >= 2 and raw[1] == ":":
+        raw = raw[0].lower() + raw[2:]
+    return re.sub(r"[^a-zA-Z0-9-]", "-", raw).lstrip("-")
+
+
+def _recover_role_token(session_id: str, temp_base: Path) -> str | None:
+    projects_dir = Path.home() / ".codebuddy" / "projects"
+    if not projects_dir.is_dir():
+        return None
+    best: tuple[int, int, str] | None = None
+    try:
+        entries = list(projects_dir.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        idx = entry.name.rfind(ROLE_DIR_PREFIX)
+        if idx <= 0 or entry.name[idx - 1] != "-":
+            continue
+        token = entry.name[idx:]
+        if not ROLE_TOKEN_RE.fullmatch(token):
+            continue
+        if _codebuddy_project_key(temp_base / token) != entry.name:
+            continue
+        jsonl = entry / f"{session_id}.jsonl"
+        try:
+            st = jsonl.stat()
+        except OSError:
+            continue
+        candidate = (st.st_size, st.st_mtime_ns, token)
+        if best is None or candidate > best:
+            best = candidate
+    return best[2] if best is not None else None
+
+
+@contextlib.contextmanager
+def managed_role_root(prior_receipt: dict | None):
+    temp_base = Path(tempfile.gettempdir()).resolve()
+    token = None
+    if isinstance(prior_receipt, dict):
+        saved_token = (prior_receipt.get("invocation") or {}).get("role_token")
+        if isinstance(saved_token, str) and ROLE_TOKEN_RE.fullmatch(saved_token):
+            token = saved_token
+        else:
+            session_id = (prior_receipt.get("session") or {}).get("sessionId")
+            if isinstance(session_id, str) and session_id:
+                token = _recover_role_token(session_id, temp_base)
+    if token is not None:
+        role_root = (temp_base / token).resolve()
+        if role_root.parent != temp_base:
+            raise AcpError("Invalid CBC role staging token")
+        role_root.mkdir(parents=False, exist_ok=False)
+        try:
+            yield role_root
+        finally:
+            shutil.rmtree(role_root, ignore_errors=True)
+    else:
+        with tempfile.TemporaryDirectory(prefix=ROLE_DIR_PREFIX) as temp:
+            yield Path(temp).resolve()
+
+
 def run(args, report):
     cwd = args.cwd.resolve(strict=True)
     if not cwd.is_dir():
@@ -154,8 +247,7 @@ def run(args, report):
     snapshots_before = {d: snapshot_git_worktree(d) for d in watched_dirs} if prompt is not None else {}
     report["readonly_check"] = "unverified" if prompt is not None else "not_requested"
 
-    with tempfile.TemporaryDirectory(prefix="sacha-cbc-role-") as temp:
-        role_root = Path(temp).resolve()
+    with managed_role_root(prior_receipt) as role_root:
         effective_read_dirs = [str(d) for d in watched_dirs]
         prepare_role(role_root, args.agent)
         env = dict(os.environ, DISABLE_AUTOUPDATER="1", CODEBUDDY_DISABLE_PARENT_MEMORY="1",
@@ -164,7 +256,8 @@ def run(args, report):
                     "SACHA_CBC_THINKING", "SACHA_CBC_ENTRY", "SACHA_CBC_CONFIG"):
             env.pop(key, None)
         report["invocation"] = {
-            **identity, "launcher": argv, "model": model, "thinking": thinking, "read_dirs": read_dirs,
+            **identity, "launcher": argv, "model": model, "thinking": thinking,
+            "read_dirs": read_dirs, "role_token": role_root.name,
         }
         argv = [*argv, "--add-dir", *effective_read_dirs]
 
@@ -192,7 +285,23 @@ def run(args, report):
                     session_client, identity, capabilities, previous_session=previous_session,
                     new_meta={"codebuddy.ai/agent": args.agent}, session_cwd=str(role_root),
                 )
-                report["session"]["confirmed_agent"] = opened.get("currentAgentName")
+                confirmed_agent = opened.get("currentAgentName")
+                if confirmed_agent != args.agent and opened.get("sessionBlank") is not False:
+                    agent_option = find_agent_option(session_client.report.get("config_options") or [])
+                    if agent_option is not None and args.agent in available_values(agent_option):
+                        agent_res = session_client.request(
+                            "session/set_agent",
+                            sessionId=session_client.session_id,
+                            agentName=args.agent,
+                        )
+                        if "configOptions" in agent_res:
+                            session_client.report["config_options"] = agent_res.get("configOptions") or []
+                        if agent_res.get("agentName") == args.agent or agent_res.get("currentAgentName") == args.agent:
+                            confirmed_agent = args.agent
+                            updated_agent = find_agent_option(session_client.report.get("config_options") or [])
+                            if updated_agent is not None:
+                                updated_agent["currentValue"] = args.agent
+                report["session"]["confirmed_agent"] = confirmed_agent
                 if report["session"]["confirmed_agent"] != args.agent:
                     raise AcpError(f"CodeBuddy did not confirm the selected role: {args.agent}")
                 selections = [f"model={model}"]
@@ -204,6 +313,10 @@ def run(args, report):
                     elif thought_option is not None and thinking in available_values(thought_option):
                         selections.append(f"{thought_option['id']}={thinking}")
                 configure(session_client, selections)
+                post_agent_option = find_agent_option(session_client.report.get("config_options") or [])
+                if post_agent_option is not None and post_agent_option.get("currentValue") != args.agent:
+                    report["session"]["confirmed_agent"] = post_agent_option.get("currentValue")
+                    raise AcpError(f"CodeBuddy did not confirm the selected role: {args.agent}")
                 report["session"]["confirmed_model"] = model
                 thought_option = find_thought_option(session_client.report.get("config_options") or [])
                 report["session"]["confirmed_thinking"] = (
@@ -215,18 +328,15 @@ def run(args, report):
                 raise
 
         wrapup_budget = 0.0
-        if prompt is not None:
-            wrapup_opt = getattr(args, "wrapup_timeout", DEFAULT_WRAPUP_TIMEOUT)
-            if wrapup_opt > 0 and args.timeout >= MIN_TOTAL_TIMEOUT_FOR_WRAPUP:
-                wrapup_budget = min(float(wrapup_opt), max(30.0, args.timeout * 0.25))
-                if wrapup_budget >= args.timeout:
-                    wrapup_budget = 0.0
-
         client = start_session_client(previous)
         try:
             if prompt is None:
                 report["status"] = "session_ready"
             else:
+                effective_thinking = (report.get("session") or {}).get("confirmed_thinking") or thinking
+                wrapup_budget = resolve_wrapup_budget(
+                    args.timeout, getattr(args, "wrapup_timeout", None), effective_thinking,
+                )
                 client.prompt(prompt, args.timeout - wrapup_budget)
         finally:
             # CodeBuddy may stay alive after stdin closes, even after end_turn.
@@ -281,12 +391,13 @@ def main() -> int:
     parser.add_argument("--model", help="Exact CBC model ID; otherwise reuse the receipt or local model setting")
     parser.add_argument("--thinking", help="CBC thinking level (e.g. low, medium, high, xhigh, max, enabled); otherwise reuse receipt, env/config, or default medium for new sessions")
     parser.add_argument("--timeout", type=float, default=600, help="Prompt timeout in seconds")
-    parser.add_argument("--wrapup-timeout", type=float, default=DEFAULT_WRAPUP_TIMEOUT,
-                        help="Reserved seconds for in-session wrap-up after soft timeout (0 disables; active when --timeout >= 120)")
+    parser.add_argument("--wrapup-timeout", type=float, default=None,
+                        help="Reserved seconds for in-session wrap-up after soft timeout "
+                             "(default: 90s, or 180s for high/xhigh/max thinking; 0 disables; active when --timeout >= 120)")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be finite and positive")
-    if not math.isfinite(args.wrapup_timeout) or args.wrapup_timeout < 0:
+    if args.wrapup_timeout is not None and (not math.isfinite(args.wrapup_timeout) or args.wrapup_timeout < 0):
         parser.error("--wrapup-timeout must be finite and non-negative")
 
     report = {"status": "error", "turn_state": "not_sent", "requests": [], "tool_updates": [], "readonly_violations": [], "next_action": None}

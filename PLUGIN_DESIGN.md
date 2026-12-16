@@ -28,14 +28,14 @@
 | [入口技能](plugins/sacha-orchestra/skills/using-sacha/SKILL.md) | 入口判断、按需加载、意图转折和恢复定位 | 各角色的动作细节 |
 | [Explore](plugins/sacha-orchestra/skills/explore/SKILL.md)、[Planner](plugins/sacha-orchestra/skills/planner/SKILL.md)、[Executor](plugins/sacha-orchestra/skills/executor/SKILL.md)、[Reviewer](plugins/sacha-orchestra/skills/reviewer/SKILL.md) | 各自进入、工作和交付，分别管探索材料、Spec、实施验收和独立裁决 | 未授权的其他职责、宿主调用细节 |
 | [Manager](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)、[Closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)、[Document-Project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 依赖调度与交接、Spec 原位完成及组合顺序、项目文档与自动存档 | 参与方的实际权限、独立评审裁决 |
-| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md#32-antigravity-acp) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md)与[Antigravity 触发规则](plugins/sacha-orchestra/rules/AGENTS.md) | 各宿主的发现、交互、原生子代理/工作流、选型、独立任务、恢复和取证。Codex 支持原生子代理派发和逐次选模；Antigravity 以人类可见主会话作顶层主控，自上而下分流到原生子代理（双向 `send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程交接（插件内 `rules/AGENTS.md` 仅由 Antigravity 常驻加载作为轻量触发索引）。跨模型探索与独立评审在获准的 Gemini（Codex 主任务）与本机 Codex（Antigravity 主任务，已获桌面协同授权且底座在线时优先桌面共享协同；纯 Antigravity L1 可回退只读原生子代理）之间优先互配；OMP / CBC 启用限制见[外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md#选路共用原则) | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
+| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md#32-antigravity-acp) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md)与[Antigravity 触发规则](plugins/sacha-orchestra/rules/AGENTS.md) | 各宿主的发现、交互、原生子代理/Swarm/工作流、选型、独立任务、恢复和取证。Codex 支持原生子代理派发和逐次选模；Antigravity 以人类可见主会话作顶层主控，自上而下分流到 Swarm 团队并行（多单元/多波次/多路探索优先载体，含按责分档选模、中文公告板与外部评审 Broker）、原生子代理（硬隔离与单兵载体，双向 `send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程交接（插件内 `rules/AGENTS.md` 仅由 Antigravity 常驻加载作为轻量触发索引）。跨模型探索与独立评审在获准的 Gemini（Codex 主任务）与本机 Codex（Antigravity 主任务，已获桌面协同授权且底座在线时优先桌面共享协同；纯 Antigravity L1 可回退只读原生子代理）之间优先互配；OMP / CBC 启用限制见[外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md#选路共用原则) | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
 | [外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md) | 双宿主共用的调用、续接、回执、失败恢复和 OMP / CBC 配置 | 各宿主的选路与降级顺序 |
 
 技能内的 `scripts`、`assets`、`references` 只实现该技能已声明的能力。Codex 和 Antigravity 共用核心规则和技能，具体调用和能力缺口由各自适配器处理。发布目录内只保留开放标准 `plugin.json` 和 Codex `.codex-plugin/plugin.json` 两份部署清单，部署和市场清单只记录版本、身份和入口。
 
 ## 2. 产品入口
 
-全部 38 个公开技能中，`using-sacha` 和 `call-agent` 2 个常驻隐式入口（前者管工作流智能路由，后者管点名外部助手做单次普通协作）；其余 8 个工程/配置技能与 28 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
+全部 39 个公开技能中，`using-sacha` 和 `call-agent` 2 个常驻隐式入口（前者管工作流智能路由，后者管点名外部助手做单次普通协作）；其余 8 个工程/配置技能与 29 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
 
 ```mermaid
 flowchart LR
@@ -58,10 +58,11 @@ flowchart LR
         MGR["internal/manager: 协调与迁移"]
     end
 
-    subgraph L3["一句话快捷技能 (28 个纯手动，清单见发布 README)"]
+    subgraph L3["一句话快捷技能 (29 个纯手动，清单见发布 README)"]
         PICK["pick: 从 README 清单推荐 1-3 个 (排除自身与 ggo)"]
         THINK["思考、建模、交接与护栏类 (26 个，只提建议/先别改代码等)"]
         GGO["ggo: 委派 Codex 实施验证 + 主会话复审返修闭环"]
+        SSWARM["sswarm: 前置核对调研/规格/并发性后拉起 Sacha Swarm"]
     end
 
     IMPLICIT --> ROUTER
@@ -81,10 +82,12 @@ flowchart LR
     EXPLICIT -->|"手敲 /pick"| PICK
     EXPLICIT -->|"手敲思考技能"| THINK
     EXPLICIT -->|"手敲 /ggo"| GGO
+    EXPLICIT -->|"手敲 /sswarm"| SSWARM
 
     PICK -.->|"选定后按 README 路径读取"| THINK
     THINK -.->|"按需自然承接 (非强制绑定)"| EXP
     EXEC -.->|"多单元并发 / 依赖或迁移"| MGR
+    SSWARM -.->|"前置就绪后按适配器并行"| MGR
 ```
 
 - [`using-sacha`](plugins/sacha-orchestra/skills/using-sacha/SKILL.md)：默认智能入口，决定直接处理、进入专门步骤还是恢复既有工作。
@@ -96,7 +99,7 @@ flowchart LR
 - [内部协调流程](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)：仅由主任务在满足协调条件时读取。
 - [`sacha-feedback`](plugins/sacha-orchestra/skills/sacha-feedback/SKILL.md)：由用户在另一个真实任务中手动调用，按[反馈移交](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交)交给唯一处理目标。
 - [`setup-project`](plugins/sacha-orchestra/skills/setup-project/SKILL.md) 和 [`setup-agents`](plugins/sacha-orchestra/skills/setup-agents/SKILL.md)：只在用户明确要求时配置项目接入和用户级代理。
-- **二十八个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审，`stage` 负责复杂任务动手前按硬产物与相变点拆出阶段骨架，`handoff` 负责跨阶段换脑或零继承移交前压缩四段硬证据交接摘要。
+- **二十九个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审，`sswarm` 负责在启动团队并行前核对前置调研、规格/契约与并发必要性并按规范拉起 Sacha Swarm，`stage` 负责复杂任务动手前按硬产物与相变点拆出阶段骨架，`handoff` 负责跨阶段换脑或零继承移交前压缩四段硬证据交接摘要。
 
 ## 3. 日常工作流程
 
@@ -173,7 +176,7 @@ flowchart TD
 
 ### 怎样协调多项工作
 
-下图同样适用于主任务直接管理单个委派单元。Codex 与 Antigravity 均按各自适配器决定主会话执行、原生子代理派发或局部批处理工作流，跨模型探索和独立评审见对应适配器；详细规则见 [Manager 流程](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)。
+下图同样适用于主任务直接管理单个委派单元。Codex 与 Antigravity 均按各自适配器决定主会话执行、Swarm 团队并行、原生子代理派发或局部批处理工作流，跨模型探索和独立评审见对应适配器；详细规则见 [Manager 流程](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)。
 
 ```mermaid
 flowchart TD
@@ -257,9 +260,10 @@ flowchart TD
 | 代理配置 | `setup-agents` | 创建、更新或核对用户级 Sacha 代理配置 | 配置 Codex 能力代理或 Antigravity ACP 角色与连接 | 只管用户级 Sacha 配置，实际能力以宿主调用为准 |
 | 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从发布 README 挑出最适用的 1–3 个一句话技能供选 | 对照发布 README 清单（排除自身和 `ggo`）推荐，无合适项则建议直接处理 | 独立一句话技能，选定前不执行 |
 | 委派复审 | [ggo](plugins/sacha-orchestra/skills/ggo/SKILL.md) | 把实施、必要单测与真实入口实测交给本机 Codex（GPT）并由当前会话复审闭环把关 | 委派 GPT 实现并完成单测与可执行的真实入口实测，主会话对照最初目标与已确认调整逐条核账复审（揪出擅自缩水、放松标准、遗漏、超范围与过度设计）并核对实测证据，小问题自决、不达标打回返修至达标，缺实测前提时停下询问不直接结案 | 独立一句话技能，不进入 `pick` 推荐，遵守既有授权与单写入者边界 |
+| 团队并行 | [sswarm](plugins/sacha-orchestra/skills/sswarm/SKILL.md) | 启动团队并行前先核对 Sacha 前置调研、规格/契约、文件归属与并发必要性，就绪后再拉起蜂群 | 检查事实、契约、并发单元数与单设备无争用条件，就绪后在 Antigravity 按适配器显式调用 `swarm`（按责分档选模、中文公告板、禁二级派发、可选轻量外部评审 Broker 与收口全量 diff 越界核对），非 Antigravity 宿主退回 `manager` 多单元协调 | 独立一句话技能，遵守既有授权、单层派发、单写入者与评审独立性边界 |
 | 其他一句话技能 | [发布 README 清单](plugins/sacha-orchestra/README.md#一句话技能) | 提供 26 个独立的方法论、建模、交接与护栏快捷入口 | 完整清单与单句定义由发布 README 唯一维护，本文不重复抄写 | 均关闭隐式调用、仅手动触发 |
 
-上述二十八个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现各自声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
+上述二十九个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现各自声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
 
 ## 6. 开发维护入口
 
