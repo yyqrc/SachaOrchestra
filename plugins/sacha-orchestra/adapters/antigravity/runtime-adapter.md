@@ -70,22 +70,22 @@
 
 ### 3.2 Swarm 团队并行编排（多单元优先载体）
 
-在满足工具调用前提（用户显式调用 `/swarm` 或 `/sswarm`、当前会话已有活跃 Swarm，或通过 [using-sacha](../../skills/using-sacha/SKILL.md) / [sswarm](../../skills/sswarm/SKILL.md) 显式指令链路且具备用户有效授权，含全局常驻授权或当次批准）时，主会话（Coordinator）按本节优先调用 `swarm` 编排多单元并行工作；未满足前提时严禁私自调用 `swarm`（含 `models`/`status`/`title`/`add`）。
+在满足工具调用前提（用户显式调用 `/swarm` 或 `/sswarm`、当前会话已有活跃 Swarm，或具备用户有效授权并先读取 [sswarm](../../skills/sswarm/SKILL.md) 满足宿主“已读技能显式指令”契约）时，主会话（Coordinator）按本节优先调用 `swarm` 编排多单元并行工作；未满足前提时严禁私自调用 `swarm`（含 `models`/`status`/`title`/`add`）。
 
 #### 前置门禁与高优先级启用条件
 
 动手拉起 Swarm 前必须先过 Sacha 前置检查，不达标则留在主会话 Direct 或第 3.1 节原生子代理，不硬拆：
 
 1. **事实与契约齐备**：目标、授权、前置调研事实以及关键接口契约或已批准 Spec（若需留档或跨阶段交接）已核实清楚；缺关键决定或前提时先补查或请用户拍板。
-2. **真有并行或协同收益**：存在 **2+ 个可独立交付的工作单元**（含跨多仓并行改造，或单仓内文件零重叠切片）、**多波次实施 + 切片流水线送审**，或 Explore 阶段需要 `fork="coordinator"` 共享已核实事实基线 / 精确绑模对比的多路探索。
+2. **真有并行或协同收益**：存在 **2+ 个可独立交付的工作单元**（含跨多仓并行改造，或单仓内文件零重叠切片）、**多波次实施 + 切片流水线送审**，或 Explore 阶段需要 `fork="coordinator"` 共享已核实事实基线 / 精确绑模对比的多路探索；**单兵数步或几分钟内即可直接完成的小改动，即便涉及 2–3 个文件也不硬拆启动 Swarm**（避免建组、写 brief 与收口开销倒挂）。
 3. **无共享物理争用**：各并行切片不争抢同一台真机、单一 Unity Editor 或共享构建输出目录；涉及单设备/Editor 串行回归、硬件级禁写/受限 MCP 取证、离线红队反例构造或纯 Antigravity L1 零继承复核的部分，保留走第 3.1 节 `define_subagent`。
 
 #### 实战编排铁律
 
-- **先查 `models` 按责分档与配额热切**：建组前先调 `swarm(action="models")` 核对当前订阅精确可用模型及实时 `quota_remaining`，禁止全员一刀切旗舰高档——防停滞 `@monitor`、外部评审中转调度员（`@review-broker` / `@cbc-reviewer`）与纯机械收集统一指派轻量低成本档（如可用的 `gemini-4-hydrogen-low`/`medium` 等），核心开发与架构攻坚留高档；遇到配额紧张或限流时，用 `swarm(action="model")` 对 `waiting` 成员原地无损热切模型并保留上下文。
-- **按仓选工作区隔离（零 merge 优先）**：跨多仓、SVN/重资产单文件改动，或单仓内文件天然零重叠的切片，默认选 `workspace: "inherit"` 并在 `brief` 顶部硬写独占路径清单（`You own ONLY <精确路径>`，禁碰清单外文件，零分支合并成本）；仅单 Git 仓多写手存在公共区冲突面时再选 `workspace: "share"` 或 `"branch"`，且 **`kill` 前必须先经 Coordinator 串行合入主分支并核实无冲突**。
+- **先查 `models` 按责分档与配额热切**：建组前先调 `swarm(action="models")` 核对当前订阅精确可用模型及实时 `quota_remaining`，禁止全员一刀切旗舰高档——防停滞 `@monitor`、外部评审中转调度员（`@review-broker` / `@cbc-reviewer`）与纯机械收集统一指派轻量低成本档（如可用的 `gemini-4-hydrogen-low`/`medium` 等），核心开发与架构攻坚留高档；遇到配额紧张或限流时，用 `swarm(action="model")` 对 `waiting` 成员原地无损热切模型并保留上下文（若执行成员跨配额池热切到与外部独立评审相同的模型族，如 Gemini 池耗尽切入 Claude 池后又送 CBC Claude 评审，须如实说明异构退化，不冒充异构覆盖）。
+- **按仓选工作区隔离（零 merge 优先）**：跨多仓、SVN/重资产单文件改动，或单仓内文件天然零重叠的切片，默认选 `workspace: "inherit"` 并在 `brief` 顶部硬写独占路径清单（`You own ONLY <精确路径>`，禁碰清单外文件，同时避免同仓并发测试踩踏共享临时目录或锁文件，零分支合并成本）；仅单 Git 仓多写手存在公共区冲突面或需同仓边写边审时再选 `workspace: "share"` 或 `"branch"`，且 **`kill` 前必须先经 Coordinator 串行合入主分支并核实无冲突**。
 - **中文公告板硬约定**：Roster 名受工具 Schema 约束使用小写英文、数字、`-` 和 `_`（`<= 24` 字符），但 `title` 使用中文，且所有 `brief` 须明文约定：**公告板交流、交付摘要与交接正文一律使用自然中文**（仅保留代码标识符、文件路径与 `@roster-name` 原样）。
-- **流水线外部独立评审 Broker（守评审独立性）**：Swarm 公告板对全员公开且 `swarm(add)` 无硬只读开关，**严禁让 Swarm 成员直接充当正式 L1/L2 Reviewer，严禁对 Reviewer 使用 `fork`**。Swarm 内的 `@verifier` 仅用于内部联调与测试初检（不改产品源码）；需要正式独立评审时，在 Swarm 内配置轻量只读调度员（如 `@review-broker` / `@cbc-reviewer`），施工切片完工直接点对点 `@review-broker [ready-for-review]`，由其按第 4 节外呼独立进程里的异构 Reviewer（Codex / CBC / OMP，启用 `readonly_check`），并将审阅通过结论或打回意见直转原切片作者原地返修。
+- **流水线外部独立评审 Broker（守评审独立性）**：Swarm 公告板对全员公开且 `swarm(add)` 无硬只读开关，**严禁让 Swarm 成员直接充当正式 L1/L2 Reviewer，严禁对 Reviewer 使用 `fork`**。Swarm 内的 `@verifier` 仅用于内部联调与测试初检（不改产品源码）；需要正式独立评审时，在 Swarm 内配置轻量只读调度员（如 `@review-broker` / `@cbc-reviewer`），施工切片完工直接点对点 `@review-broker [ready-for-review]`，由其按第 4 节外呼独立进程里的异构 Reviewer（Codex / CBC / OMP，启用 `readonly_check`），并将审阅通过结论或打回意见直转原切片作者原地返修。**同仓 `inherit` 并发防撞车**：跨不同仓库的切片可直接并行流水线送审；同一仓库内采用 `inherit` 多切片并发写入时，Broker 须等该仓全部写入切片停写后再启动整仓 `readonly_check`（避免兄弟切片合法写入触发 `readonly_violations`），确需同仓边写边审时改用 `share`/`branch` 隔离工作区或按[外部 Agent 约定](../external-agents.md#4-cbccodebuddy-code-acp显式指定保留)建立独立只读快照目录。
 - **单层派发软锁、防静默漏报与看板交付**：因 `swarm(add)` 不支持 `EnableSubagentTools`/`EnableWriteTools`/`EnableMCPTools` 硬隔离，所有 `brief` 必须明文禁止 worker 调用 `swarm(add)` 衍生二级帮手，只读角色明文禁止改文件与变更类 VCS 命令；所有执行 worker 须约定完工或受阻前必须在公告板发 `[done]` / `[ready-for-review]` / `[blocked]`（防静默进入 `waiting` 漏报卡死下游），并按需配轻量 `@monitor`（加载 `swarm_monitor`）防停滞。调用 `swarm(add)` 后宿主自动动态注入 `read_board` 与 `post_message`，按需维护 `.system_generated/swarm/plan.json` 并将 `swarm(status)` 返回的 `[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)` 交付给用户。
 - **收口全量越界核对与清理**：全波次结束前，Coordinator 必须对所有涉及仓库核对实际 `git status` / `cprobe` 与完整真实 diff（确认各切片及只读角色零越界修改、外部评审回执与必需验证全部到位），先完成 `share`/`branch` 合入，再调 `swarm(action="kill")` 清理成员。
 
