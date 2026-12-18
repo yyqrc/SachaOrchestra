@@ -1,0 +1,5 @@
+interface:
+  display_name: "Delta"
+  short_description: "对照改动前基线重判评审意见，区分本次引入/加重与历史问题，不把历史债升级为必修"
+policy:
+  allow_implicit_invocation: false

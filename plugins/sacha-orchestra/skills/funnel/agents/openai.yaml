@@ -1,0 +1,5 @@
+interface:
+  display_name: "Funnel"
+  short_description: "不改代码，检查新增特判与分支是否散落到调用方，评估能否收拢到少数入口"
+policy:
+  allow_implicit_invocation: false
