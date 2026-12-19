@@ -1,0 +1,51 @@
+# JOJOHub 统一外呼对接需求清单
+
+> 文档身份：插件开发使用，不进入发布插件。用于在 JOJOHub 项目中逐条核对能力覆盖；全部确认满足后，可将 Sacha 侧约 2,400 行协议胶水收拢为极薄的 JOJOHub 客户端 + 无头 Fallback。
+
+## 1. 背景与现状
+
+Sacha 侧已清理旧版 `codex_app_server.py`（1,356 行）、`codex_queue.py`（306 行）、`cbc_acp.py`（427 行）与 `omp_acp.py`（328 行）及其配套胶水测试（Git 历史完整保留），当前仅保留无头 `codex_exec.py`（322 行）、Codex 侧 `agy_acp.py` 及 `acp_common.py` 作为最小 Fallback。
+
+**JOJOHub** 负责统一承载：
+1. **GPT（AppServer）**：由 JOJOHub 内置“新建/续接/等完整回复/延迟归档”，调用方无需维护 WebSocket 协议胶水。
+2. **CBC / OMP 及其他 ACP Agent**：共用同一个 JOJOHub ACP 透传入口（按 backend 路由并保持长连接与会话续接）。
+3. **最小 Fallback**：JOJOHub 离线时，GPT 退无头 `codex_exec.py`，单路评审可退本地零继承只读子代理。
+
+---
+
+## 2. 逐项核对清单（去 JOJOHub 项目里打勾确认）
+
+### A. GPT 桌面 AppServer 能力（替代 `codex_app_server.py`）
+
+- [ ] **探活与线程查询**：支持极简健康检查（`probe`），以及按需列出活跃/已归档线程（`list` / `status`）。
+- [ ] **一行无脑发送并等完整回复（`send`）**：
+  - 新建：传 `cwd`、`title`（简短中文标题）、`prompt`（支持 stdin 或 UTF-8 文件），可选 `model` / `reasoning_effort` / `approval_policy`（默认 `never`）。
+  - 续接：传 `thread_id` + `prompt`（若线程已归档可自动或显式 `unarchive`）。
+  - 返回：等整个 turn 结束，输出**完整聚合回复**（全部 `answer_messages`，不能只截最后一段）+ `thread_id` + 实际生效的 `model` / `reasoning_effort` + 终态（`completed` / `timeout` / `error`）。
+- [ ] **并发安全**：若目标线程正忙，拒绝叠发（不要静默混入）；若中途检测到用户在桌面端手动介入，标记并发合入且**超时不自动中断**用户会话（仅新建独占线程超时才中断）。
+- [ ] **自动延迟归档**：新建独占线程干净完成后，默认由 JOJOHub 内部定时器延迟 30 分钟归档（支持 `--archive-delay 0` 立即归档、`--no-archive` 保留活跃）；若期间用户续聊或手动操作，自动取消该归档任务。
+- [ ] **可省去（不必在 JOJOHub 里重造）**：
+  - 不需要把回执强制写成防竞态原子 JSON 文件（stdout 返回紧凑 JSON 或文本即可）；
+  - 不需要复杂的 Git 只读快照强校验（只读审查靠提示词 + Sacha 收口 `git status`/`git diff` 核实更稳）。
+
+### B. 统一 ACP 透传能力（一套入口替代 `omp_acp.py` + `cbc_acp.py` + `acp_common.py`）
+
+- [ ] **统一入口与后端路由**：同一个命令或本地 HTTP 接口，通过 `backend` 参数（如 `cbc`、`omp` 或其他已注册 ACP Agent）切换底层 Agent，Sacha 侧只需 1 个薄客户端（甚至直接调 JOJOHub CLI）。
+- [ ] **长连接保活与按 `session_id` 续接**：
+  - 保持后台 ACP 连接，支持首轮返回 `session_id`，复评/多轮质询直接带 `session_id` 续接（跳过冷启动并保住 Prompt Cache 命中）。
+- [ ] **角色与只读边界透传**：
+  - 支持传入 `cwd`、额外 `read_dirs`、系统提示词/角色（`sacha-explorer` / `sacha-reviewer`）和 `model` / `thinking`；
+  - 对 OMP 限制只读工具集（`read,grep,glob`）；对 CBC 不在目标项目根目录写 `.codebuddy/agents/` 污染工作区（放在临时目录或通过系统提示词注入）。
+- [ ] **超时心跳与软超时收口（CBC 关键需求）**：
+  - 支持单回合 `--timeout`（默认 600s）与周期性进度输出（如每 60s 输出已耗时/静默时长），便于外层区分“还在深度思考”和“卡死”；
+  - **软超时收口**：当探索接近超时（如 CBC 常规预留 90s / 高思考预留 180s）时，自动向同一会话发一条“停止继续调工具，立刻基于已有发现输出结论”的收口指令，避免 10 分钟跑完空手而归。
+- [ ] **明确错误与干净退出**：
+  - 鉴权失效（未登录 / 401）直接返回明确的 `auth_failed` 与登录提示，不原地重试；
+  - 取消或超时能干净终止本次请求且不留下孤儿进程；返回实际生效的 `confirmed_model` / `confirmed_thinking`（避免客户端名冒充实际模型）。
+
+---
+
+## 3. 在 JOJOHub 项目核对完后的收尾动作
+
+1. 逐项勾选上面 A / B 清单，若 JOJOHub 缺少某项（如聚合 `answer_messages`、CBC 软超时收口或延迟归档），直接在 JOJOHub 侧补齐；
+2. 补齐后在 Sacha 的 `adapters/antigravity/runtime-adapter.md` 和 `adapters/external-agents.md` 里填上 JOJOHub 的精确 CLI 命令或本地 HTTP 端点即可零摩擦接通。

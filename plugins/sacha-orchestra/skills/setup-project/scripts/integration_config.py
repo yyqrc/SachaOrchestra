@@ -129,7 +129,8 @@ def _normalize_documentation_template_catalog(
             root, catalog_path, f"{label} path", SetupError, check_lexical_root=False,
         )
         normalized_path = str(Path(catalog_path))
-    shared.load_template_catalog(target, SetupError)
+    if not target.is_dir():
+        raise SetupError(f"{label} directory is missing or not a directory: {target}")
     return {
         "path_kind": str(path_kind),
         "path": normalized_path,

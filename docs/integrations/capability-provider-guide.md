@@ -106,9 +106,9 @@ Provider 可把 `experience.extract` 一类只读 Skill 公开到 catalog，用�
 - 只以当前源码、配置、产物、日志或 Runtime 观察为证据，会话总结和 Agent 自报只作 reference；
 - 返回项目事实。对合格候选说明机制、适用条件、现有参考资料缺口、可复核的证据引用和静态、编译、运行验证的范围。没有合格候选时明确返回“无”。
 
-调用方配置了 Project Documentation 时，可把上述基础结果适配成 Documentation writer 的有界交接，但不得把 Spec/Execution Report/Review path 变成发布文档依赖。Documentation writer 仅在 confirmed policy 与写入授权允许时生成自包含 `change-archive` 或 `system-guide`；未配置时只返回当前任务结果。项目/provider 文风以 Project Integration 显式绑定一个 template catalog 目录；目录用 `profiles.json` 声明选择规则、`generation_policy`、`document_type`、`primary_purpose`、`primary_question`、`choose_when`、`avoid_when`、`required_topics`、`optional_sections`、版本化 profile 和模板相对 path。Integration 只保存 catalog path kind/path；归档时 AI 读取当前 manifest 选唯一 profile，再只读取并校验该模板。其他模板可独立演进，不使项目绑定失效。禁止扫描文档根或历史正文猜文风。
+调用方配置了 Project Documentation 时，可按需把上述已核实事实交给 `document-project` 套写面向人读的技术文档，但不得把 Spec/工作记录路径变成发布文档依赖。项目/provider 模板以 Project Integration 显式绑定一个普通模板目录（直接存放 `.md` 模板文件，无需 `profiles.json`）；Integration 只保存目录类型和路径，归档时从目录中挑选或推荐合适模板直接套写。
 
-迁移保持无隐式写入：旧 Project Integration 没有 template catalog 时行为确定为 bundled fallback；已有 catalog 按 path kind/path 由 Setup 刷新保留，旧的 manifest/profile/hash 快照在下一次确认写入时收敛为 path-only；只有绑定目录变化才改变项目 planned delta。移除使用 `--clear-documentation-template-catalog`。不会从既有 done/archive 文件反推绑定。消费项目的名称、绝对路径和领域文风只留在其 Project Integration/catalog，不进入跨项目 Core、Skill 或默认模板。
+迁移保持无隐式写入：旧 Project Integration 没有模板目录时回退使用内置模板；已有目录绑定按 path kind/path 由 Setup 刷新保留，移除使用 `--clear-documentation-template-catalog`。消费项目的名称、绝对路径和领域文风只留在其项目配置或模板目录，不进入跨项目 Core、Skill 或默认模板。
 
 项目事实归项目文档。跨项目候选要进入 provider 时，须在正常任务交付后取得 Human 同意，再路由到 provider 维护流程，以当前证据独立复核后迭代 canonical Skill/reference；不得让只读 `experience.extract` 自动 self-modify、创建任务、写文件或发 PR。维护流程不是公开消费能力时，不因存在于 `skills/` 就加入 provider catalog。
 

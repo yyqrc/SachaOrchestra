@@ -1011,3 +1011,48 @@ Inspect project state and return a bounded report.
                     [{"provider": "git", "source": "../.git"}],
                     result["discovery"]["scm"]["evidence"],
                 )
+
+    def test_plain_template_directory_binding_without_profiles_json(self) -> None:
+        project = self.create_project("plain-templates")
+        templates = project / "docs" / "templates"
+        templates.mkdir(parents=True)
+        (templates / "guide.md").write_text("# 指南模板\n", encoding="utf-8")
+
+        created = self.apply_setup(
+            self.config(
+                project,
+                manage_agents=False,
+                documentation_policy="on-request",
+                documentation_root_kind="project-relative",
+                documentation_root="docs/wiki",
+                documentation_write_authorization="per-write-confirmation",
+                documentation_template_catalog_path_kind="project-relative",
+                documentation_template_catalog_path="docs/templates",
+            )
+        )
+        self.assertEqual(("ok", "committed"), (created["status"], created["transaction"]))
+        stored = json.loads((project / generator.PROJECT_CONFIG).read_bytes())
+        self.assertEqual(
+            {
+                "path_kind": "project-relative",
+                "path": "docs/templates",
+                "portability": "portable",
+            },
+            stored["documentation"]["template_catalog"],
+        )
+
+        missing = generator.run_setup(
+            self.config(
+                project,
+                manage_agents=False,
+                documentation_policy="on-request",
+                documentation_root_kind="project-relative",
+                documentation_root="docs/wiki",
+                documentation_write_authorization="per-write-confirmation",
+                documentation_template_catalog_path_kind="project-relative",
+                documentation_template_catalog_path="docs/no-such-dir",
+            ),
+            write=False,
+        )
+        self.assertEqual(("refused", "no_write"), (missing["status"], missing["transaction"]))
+        self.assertTrue(any("missing or not a directory" in c for c in missing["conflicts"]))

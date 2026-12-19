@@ -5,14 +5,12 @@ from __future__ import annotations
 import ctypes
 import errno
 import hashlib
-import importlib.util
 import json
 import os
 import re
 import stat
 import sys
 import tempfile
-from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 
@@ -36,24 +34,6 @@ MACHINE_ABSOLUTE_PATH = re.compile(
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest().upper()
-
-
-@lru_cache(maxsize=1)
-def _template_catalog_loader():
-    path = Path(__file__).with_name("template_catalog.py")
-    spec = importlib.util.spec_from_file_location("sacha_template_catalog", path)
-    if spec is None or spec.loader is None:
-        raise OSError("template catalog module cannot be loaded")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.load_template_catalog
-
-
-def load_template_catalog(root: Path, error: type[RuntimeError]):
-    try:
-        return _template_catalog_loader()(root)
-    except (ImportError, OSError, ValueError) as exc:
-        raise error(str(exc)) from exc
 
 
 def relative_path(raw: str, label: str, error: type[RuntimeError], *, inside_root=False) -> PurePosixPath:

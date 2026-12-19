@@ -17,15 +17,11 @@ PLUGIN = ROOT / "plugins/sacha-orchestra"
 sys.path.insert(0, str(PLUGIN / "scripts"))
 try:
     from acp_common import find_program, npm_shim_entry
-    from omp_acp import launcher as omp_launcher
 finally:
     del sys.path[0]
 
 CODEX = PLUGIN / "adapters/antigravity/scripts/codex_exec.py"
-QUEUE = CODEX.with_name("codex_queue.py")
 AGY = PLUGIN / "adapters/codex/scripts/agy_acp.py"
-OMP = PLUGIN / "scripts/omp_acp.py"
-CBC = PLUGIN / "scripts/cbc_acp.py"
 THREAD = "01ab8000-1000-7000-8000-100000000001"
 KEYS = ("OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY",
         "CODEBUDDY_API_KEY", "CODEBUDDY_AUTH_TOKEN")
@@ -177,21 +173,6 @@ class IsolatedWrapperContracts(unittest.TestCase):
         self.assertEqual("exec", call["argv"][0])
         self.assertEqual(self.prompt.read_text(encoding="utf-8"), report["last_message"])
 
-    def test_codex_queue_resolves_same_shim_and_tracks_real_rollout(self):
-        rollout = self.home / ".codex/sessions" / ("rollout-contract-" + THREAD + ".jsonl")
-        rollout.parent.mkdir(parents=True)
-        rollout.write_text(json.dumps({"type": "session_meta", "payload": {"id": THREAD}}) + "\n", encoding="utf-8")
-        self.env["CONTRACT_ROLLOUT"] = str(rollout)
-        process, report = self.invoke(QUEUE, "--thread", THREAD, "--cwd", self.work,
-                                      "--prompt-file", self.prompt, "--result-file", self.receipt,
-                                      "--timeout", 5, "--poll-interval", .01, mode="queue")
-        call = self.assert_saved(process, report)
-        self.assertEqual("queue", call["argv"][0])
-        self.assertNotIn("OPENAI_API_KEY", call["keys"])
-        self.assertNotIn("CODEX_API_KEY", call["keys"])
-        self.assertTrue(report["message_seen"])
-        self.assertEqual("offline queue result", report["last_message"])
-
     def test_agy_cached_login_native_wrapper_strips_key_and_passes_read_dirs(self):
         config = self.home / ".sacha/agy.json"
         config.parent.mkdir(parents=True)
@@ -205,31 +186,6 @@ class IsolatedWrapperContracts(unittest.TestCase):
         self.assertIn("--sandbox", call["argv"])
         self.assertEqual([str(self.root), str(self.home)],
                          [call["argv"][index + 1] for index, flag in enumerate(call["argv"]) if flag == "--add-dir"])
-
-    def test_omp_resolves_path_shim_passes_readonly_tools_and_saves_receipt(self):
-        process, report = self.invoke(OMP, "--cwd", self.work, "--read-dir", self.root,
-                                      "--agent", "sacha-reviewer", "--prompt-file", self.prompt,
-                                      "--result-file", self.receipt, mode="omp")
-        call = self.assert_saved(process, report, "terminal")
-        self.assertIn("--mode=acp", call["argv"])
-        self.assertIn("--no-extensions", call["argv"])
-        self.assertEqual("read,grep,glob", call["argv"][call["argv"].index("--tools") + 1])
-        self.assertNotIn("--trusted-extension", call["argv"])
-        self.assertEqual([str(self.root)],
-                         [call["argv"][index + 1] for index, flag in enumerate(call["argv"]) if flag == "--add-dir"])
-        self.assertEqual("fixture-model", report["session"]["confirmed_model"])
-        self.assertEqual("high", report["session"]["confirmed_thinking"])
-        self.assertEqual([str(self.root)], report["session"]["read_dirs"])
-
-    def test_cbc_resolves_path_shim_strips_provider_keys_and_saves_receipt(self):
-        process, report = self.invoke(CBC, "--cwd", self.work, "--agent", "sacha-reviewer",
-                                      "--model", "fixture-model", "--prompt-file", self.prompt,
-                                      "--result-file", self.receipt, mode="cbc")
-        call = self.assert_saved(process, report, "terminal")
-        self.assertNotIn("CODEBUDDY_API_KEY", call["keys"])
-        self.assertNotIn("CODEBUDDY_AUTH_TOKEN", call["keys"])
-        self.assertIn("--acp", call["argv"])
-        self.assertEqual("dontAsk", call["argv"][call["argv"].index("--permission-mode") + 1])
 
     def test_atomic_receipt_does_not_replace_a_competing_writer(self):
         process, report = self.invoke(CODEX, "--cwd", self.work, "--prompt-file", self.prompt,
@@ -274,11 +230,6 @@ class IsolatedWrapperContracts(unittest.TestCase):
 
 class InstalledHelpContracts(unittest.TestCase):
     def resolve_installed_argv(self, program):
-        if program == "omp":
-            try:
-                return omp_launcher()
-            except FileNotFoundError:
-                self.skipTest("omp was not found in PATH or its supported installation location")
         command = find_program(program + ".exe", program + ".cmd", program) if os.name == "nt" else find_program(program)
         if command is None and program == "agy" and os.name == "nt" and os.environ.get("LOCALAPPDATA"):
             candidate = Path(os.environ["LOCALAPPDATA"]) / "agy/bin/agy.exe"
@@ -318,36 +269,5 @@ class InstalledHelpContracts(unittest.TestCase):
         self.check_help("codex", ["exec", "resume", "--help"],
                         ["--json", "--skip-git-repo-check", "-m", "-c"])
 
-    def test_codex_queue_help(self):
-        self.check_help("codex", ["queue", "--help"],
-                        ["--thread", "--message", "--resume", "--cd"])
-
     def test_agy_help(self):
         self.check_help("agy", ["acp", "--help"], ["--agent", "--add-dir", "--sandbox"])
-
-    def test_omp_help(self):
-        self.check_help("omp", ["--help"],
-                        ["--mode", "--tools", "--no-extensions", "-e", "--no-skills", "--no-rules",
-                         "--no-context-files", "--no-lsp", "--no-pty", "--offline", "--no-title",
-                         "--approval-mode", "--append-system-prompt", "--add-dir", "--model", "--thinking"],
-                        ignore_cleanup_errors=(os.name == "nt"))
-
-    def test_omp_trusted_extension_fails_closed_on_missing_module(self):
-        argv = self.resolve_installed_argv("omp")
-        with tempfile.TemporaryDirectory(prefix="sacha-omp-trusted-ext-",
-                                         ignore_cleanup_errors=(os.name == "nt")) as temp:
-            env = safe_environment(Path(temp))
-            env["PATH"] = os.environ.get("PATH", "")
-            missing_guard = Path(temp) / "missing_guard.mjs"
-            process = subprocess.run(
-                [*argv, "--mode=acp", "--no-extensions", "--trusted-extension", str(missing_guard),
-                 "--offline", "--no-pty", "--no-lsp"],
-                cwd=temp, env=env, input="", capture_output=True, text=True, encoding="utf-8", timeout=30,
-            )
-        output = process.stdout + process.stderr
-        self.assertNotEqual(0, process.returncode, f"omp ignored missing --trusted-extension: {output}")
-        self.assertIn("trusted extension", output.lower())
-
-    def test_codebuddy_help(self):
-        self.check_help("codebuddy", ["--help"],
-                        ["--acp", "--model", "--add-dir", "--permission-mode", "--tools", "--allowedTools"])

@@ -35,7 +35,6 @@ SETUP_AGENTS_SCRIPT = (
 SETUP_AGENT_ASSETS = SETUP_AGENTS_SCRIPT.parents[1] / "assets"
 INTERNAL = PLUGIN / "internal"
 DOCUMENTATION_ROOT = INTERNAL / "document-project"
-DOCUMENTATION_SCRIPT = DOCUMENTATION_ROOT / "scripts" / "generate_project_document.py"
 
 REQUIRED_ENTRYPOINTS = (
     PLUGIN / "README.md",
@@ -53,26 +52,15 @@ REQUIRED_ENTRYPOINTS = (
     SETUP_AGENT_ASSETS / "sacha-reviewer.toml",
     SETUP_AGENT_ASSETS / "agy" / "sacha-explorer" / "agent.md",
     SETUP_AGENT_ASSETS / "agy" / "sacha-reviewer" / "agent.md",
-    DOCUMENTATION_SCRIPT,
-    DOCUMENTATION_SCRIPT.with_name("document_common.py"),
-    DOCUMENTATION_SCRIPT.with_name("document_roadmap.py"),
-    DOCUMENTATION_SCRIPT.with_name("document_context.py"),
     PLUGIN / "adapters" / "codex" / "scripts" / "agy_acp.py",
     PLUGIN / "scripts" / "acp_common.py",
-    PLUGIN / "scripts" / "omp_acp.py",
-    PLUGIN / "scripts" / "cbc_acp.py",
     PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_exec.py",
-    PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_queue.py",
-    PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_app_server.py",
     SETUP_PROJECT_SCRIPT.with_name("resolve_provider_queries.py"),
-    PLUGIN / "scripts" / "template_catalog.py",
     PLUGIN / "scripts" / "project_integration.py",
     INTERNAL / "manager" / "WORKFLOW.md",
     INTERNAL / "closeout" / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "assets" / "change-archive.md",
-    DOCUMENTATION_ROOT / "assets" / "project-context.json",
-    DOCUMENTATION_ROOT / "assets" / "roadmap.json",
     DOCUMENTATION_ROOT / "assets" / "roadmap.md",
     DOCUMENTATION_ROOT / "assets" / "system-guide.md",
     PLUGIN / "adapters" / "codex" / "runtime-adapter.md",

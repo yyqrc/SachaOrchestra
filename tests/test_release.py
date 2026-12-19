@@ -225,17 +225,8 @@ class ReleaseScriptTests(unittest.TestCase):
             for path in (
                 "adapters/codex/scripts/agy_acp.py",
                 "scripts/acp_common.py",
-                "scripts/omp_acp.py",
-                "scripts/cbc_acp.py",
                 "adapters/antigravity/scripts/codex_exec.py",
-                "adapters/antigravity/scripts/codex_queue.py",
-                "adapters/antigravity/scripts/codex_app_server.py",
-                "internal/document-project/scripts/generate_project_document.py",
-                "internal/document-project/scripts/document_common.py",
-                "internal/document-project/scripts/document_roadmap.py",
-                "internal/document-project/scripts/document_context.py",
                 "skills/setup-project/scripts/resolve_provider_queries.py",
-                "scripts/template_catalog.py",
                 "scripts/project_integration.py",
             ):
                 script = plugin / path
@@ -261,7 +252,9 @@ class ReleaseScriptTests(unittest.TestCase):
                 "adapters/antigravity/runtime-adapter.md",
                 "adapters/external-agents.md",
                 "rules/AGENTS.md",
-                "internal/document-project/assets/project-context.json",
+                "internal/document-project/assets/change-archive.md",
+                "internal/document-project/assets/roadmap.md",
+                "internal/document-project/assets/system-guide.md",
                 "skills/setup-project/references/project-skill-evidence.md",
                 "skills/setup-agents/assets/sacha-executor.toml",
                 "skills/setup-agents/assets/sacha-researcher.toml",
@@ -335,17 +328,6 @@ class ReleaseScriptTests(unittest.TestCase):
 
     def test_production_schema_selects_its_direct_test(self) -> None:
         cases = {
-            "plugins/sacha-orchestra/internal/document-project/assets/project-context.json": {
-                "tests.test_project_context",
-            },
-            "plugins/sacha-orchestra/internal/document-project/assets/roadmap.json": {
-                "tests.test_roadmap_document",
-            },
-            "plugins/sacha-orchestra/internal/document-project/assets/roadmap.md": {
-                "tests.test_roadmap_document",
-            },
-            "tests/test_project_context.py": {"tests.test_project_context"},
-            "tests/test_roadmap_document.py": {"tests.test_roadmap_document"},
             "scripts/validate_skill.py": {"tests.test_skill_validation"},
             "tests/test_skill_validation.py": {"tests.test_skill_validation"},
             "scripts/release.py": {"tests.test_release", "tests.test_skill_validation", "tests.test_cli_contracts"},
@@ -365,32 +347,13 @@ class ReleaseScriptTests(unittest.TestCase):
                 "tests.test_setup_agents"
             },
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-explorer/agent.md": {
-                "tests.test_setup_agents", "tests.test_cbc_acp", "tests.test_omp_acp"
+                "tests.test_setup_agents"
             },
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-reviewer/agent.md": {
-                "tests.test_setup_agents", "tests.test_cbc_acp", "tests.test_omp_acp"
-            },
-            "plugins/sacha-orchestra/internal/document-project/assets/change-archive.md": {
-                "tests.test_document_project"
-            },
-            "plugins/sacha-orchestra/internal/document-project/assets/system-guide.md": {
-                "tests.test_document_project"
-            },
-            "plugins/sacha-orchestra/internal/document-project/scripts/generate_project_document.py": {
-                "tests.test_document_project",
-                "tests.test_roadmap_document",
-                "tests.test_project_context",
-            },
-            "plugins/sacha-orchestra/scripts/template_catalog.py": {
-                "tests.test_setup_project",
-                "tests.test_document_project",
-                "tests.test_roadmap_document",
+                "tests.test_setup_agents"
             },
             "plugins/sacha-orchestra/scripts/project_integration.py": {
                 "tests.test_setup_project",
-                "tests.test_document_project",
-                "tests.test_roadmap_document",
-                "tests.test_project_context",
                 "tests.test_skill_loading",
             },
         }
@@ -427,12 +390,8 @@ class ReleaseScriptTests(unittest.TestCase):
         helper = "plugins/sacha-orchestra/scripts/acp_common.py"
         self.assertEqual(
             release.narrow_test_modules([helper], set()),
-            ["tests.test_agy_acp", "tests.test_cbc_acp", "tests.test_cli_contracts", "tests.test_codex_app_server", "tests.test_codex_exec", "tests.test_codex_queue", "tests.test_omp_acp"],
+            ["tests.test_agy_acp", "tests.test_cli_contracts", "tests.test_codex_exec"],
         )
-        helper = "plugins/sacha-orchestra/scripts/omp_acp.py"
-        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cli_contracts", "tests.test_omp_acp"])
-        helper = "plugins/sacha-orchestra/scripts/cbc_acp.py"
-        self.assertEqual(release.narrow_test_modules([helper], set()), ["tests.test_cbc_acp", "tests.test_cli_contracts"])
         path = "plugins/sacha-orchestra/adapters/codex/runtime-adapter.md"
         commands = release.validation_commands(
             "0.1.0", [path], deltas={path: ("before\n", "after\n")}
@@ -445,16 +404,8 @@ class ReleaseScriptTests(unittest.TestCase):
         self.assertTrue(helper.is_file())
         path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py"
         self.assertEqual(
-            release.narrow_test_modules([path], set()), ["tests.test_cli_contracts", "tests.test_codex_exec", "tests.test_codex_queue"],
+            release.narrow_test_modules([path], set()), ["tests.test_cli_contracts", "tests.test_codex_exec"],
         )
-        helper = adapter / "scripts" / "codex_queue.py"
-        self.assertTrue(helper.is_file())
-        path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_queue.py"
-        self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_cli_contracts", "tests.test_codex_queue"])
-        helper = adapter / "scripts" / "codex_app_server.py"
-        self.assertTrue(helper.is_file())
-        path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_app_server.py"
-        self.assertEqual(release.narrow_test_modules([path], set()), ["tests.test_codex_app_server"])
 
     def test_shared_project_test_support_selects_all_consumers(self) -> None:
         path = "tests/project_test_support.py"
@@ -467,9 +418,6 @@ class ReleaseScriptTests(unittest.TestCase):
             unittest_modules(commands),
             {
                 "tests.test_setup_project",
-                "tests.test_document_project",
-                "tests.test_roadmap_document",
-                "tests.test_project_context",
                 "tests.test_skill_loading",
             },
         )
@@ -497,8 +445,6 @@ class ReleaseScriptTests(unittest.TestCase):
         removed = {
             "scripts/removed_producer.py",
             "tests/test_setup_agents.py",
-            "tests/test_roadmap_document.py",
-            "tests/test_project_context.py",
             "tests/test_skill_validation.py",
         }
         with tempfile.TemporaryDirectory() as root_dir:
@@ -527,10 +473,10 @@ class ReleaseScriptTests(unittest.TestCase):
             with_dependencies = [
                 *staged,
                 "scripts/release.py",
-                "plugins/sacha-orchestra/internal/document-project/scripts/generate_project_document.py",
+                "plugins/sacha-orchestra/scripts/project_integration.py",
             ]
             self.assertEqual(
-                ["tests.test_cli_contracts", "tests.test_document_project", "tests.test_release"],
+                ["tests.test_cli_contracts", "tests.test_release", "tests.test_setup_project", "tests.test_skill_loading"],
                 release.narrow_test_modules(with_dependencies, deleted),
             )
 

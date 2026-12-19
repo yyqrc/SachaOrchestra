@@ -16,8 +16,8 @@ Codex 和 Antigravity 会先根据 `using-sacha` 的简短描述，判断当前�
 
 - **核心角色**：`planner`、`executor`、`reviewer`，以及只读探索 `explore`（按 [Explore 规则](skills/explore/SKILL.md)在授权内保存决定或预览界面草稿）。
 - **路线图**：明确调用 `roadmap` 编写跨阶段项目路线图，需要时调用 `explore` 补齐事实，最后由 `document-project` 写入配置目录。需要另开任务写 Spec 时会说明新任务目标并核对创建授权；路线图写入授权只限于原任务。
-- **项目文档与存档**：明确要求写项目文档时，`using-sacha` 直接进入[项目文档流程](internal/document-project/WORKFLOW.md)（用户直接指定符合要求的项目内发布文档路径时覆盖本次写入，其余文档按[入口与首查](internal/document-project/WORKFLOW.md#输入与首查)及项目接入配置处理）；[自动存档](internal/document-project/WORKFLOW.md#自动存档)同样走该流程。
-- **标记 Spec 完成与收尾**：明确要求把 Spec 标为完成或存档时，`using-sacha` 直接进入[收尾流程](internal/closeout/WORKFLOW.md)——满足完成条件时只在原规格里更新状态行；组合请求先标记完成，再写入存档。
+- **项目文档与存档**：明确要求沉淀或写技术文档时，`using-sacha` 直接进入[项目文档流程](internal/document-project/WORKFLOW.md)——先从项目模板目录或内置模板中挑选/推荐合适模板，再用已核实的真实事实套写给人看的技术文档（默认按需触发，不做自动存档）。
+- **标记 Spec 完成**：明确要求把 Spec 标为完成或“完成并归档”时，`using-sacha` 进入[收尾流程](internal/closeout/WORKFLOW.md)，仅原位更新状态行或按顺序转交文档沉淀。
 - **插件反馈**：`sacha-feedback` 由用户在另一个真实任务中手动调用，用于提交流程问题、使用反馈或插件改进想法；来源任务交付唯一目标链接或标识后结束，目标任务接手后按普通请求重新判断。
 - **内部协调与配置**：[内部协调流程](internal/manager/WORKFLOW.md)仅供主任务在需要统一协调时读取；`setup-project` 和 `setup-agents` 是主流程之外的显式配置技能。
 

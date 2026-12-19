@@ -27,7 +27,7 @@
 | [交互规则](plugins/sacha-orchestra/core/interaction.md) | 进度、多轮决策对齐、可见/实测证据和等待用户时的回复 | 实施授权、验收裁决、工具参数 |
 | [入口技能](plugins/sacha-orchestra/skills/using-sacha/SKILL.md) | 入口判断、按需加载、意图转折和恢复定位 | 各角色的动作细节 |
 | [Explore](plugins/sacha-orchestra/skills/explore/SKILL.md)、[Planner](plugins/sacha-orchestra/skills/planner/SKILL.md)、[Executor](plugins/sacha-orchestra/skills/executor/SKILL.md)、[Reviewer](plugins/sacha-orchestra/skills/reviewer/SKILL.md) | 各自进入、工作和交付，分别管探索材料、Spec、实施验收和独立裁决 | 未授权的其他职责、宿主调用细节 |
-| [Manager](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)、[Closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)、[Document-Project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 依赖调度与交接、Spec 原位完成及组合顺序、项目文档与自动存档 | 参与方的实际权限、独立评审裁决 |
+| [Manager](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)、[Closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)、[Document-Project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 依赖调度与五项派发单/四段交接、Spec 原位完成、按需模板套写技术文档 | 参与方的实际权限、独立评审裁决 |
 | [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md#32-antigravity-acp) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md)与[Antigravity 触发规则](plugins/sacha-orchestra/rules/AGENTS.md) | 各宿主的发现、交互、原生子代理/Swarm/工作流、选型、独立任务、恢复和取证。Codex 支持原生子代理派发和逐次选模；Antigravity 以人类可见主会话作顶层主控，自上而下分流到 Swarm 团队并行（多单元/多波次/多路探索优先载体，含按责分档选模、中文公告板与外部评审 Broker）、原生子代理（硬隔离与单兵载体，双向 `send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程交接（插件内 `rules/AGENTS.md` 仅由 Antigravity 常驻加载作为轻量触发索引）。跨模型探索与独立评审在获准的 Gemini（Codex 主任务）与本机 Codex（Antigravity 主任务，已获桌面协同授权且底座在线时优先桌面共享协同；纯 Antigravity L1 可回退只读原生子代理）之间优先互配；OMP / CBC 启用限制见[外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md#选路共用原则) | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
 | [外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md) | 双宿主共用的调用、续接、回执、失败恢复和 OMP / CBC 配置 | 各宿主的选路与降级顺序 |
 
@@ -94,8 +94,8 @@ flowchart LR
 - `planner`、`executor`、`reviewer`、`explore`：显式角色入口，按本次请求的范围工作。
 - [`call-agent`](plugins/sacha-orchestra/skills/call-agent/SKILL.md)：薄入口外部协同技能，直接复用现有 GPT/Codex、OMP、CBC 与 Gemini 脚本，满足日常单次看方案、审改动、出思路或派活。
 - [`roadmap`](plugins/sacha-orchestra/skills/roadmap/SKILL.md)：独立路线图入口；按需调用 `explore` 补齐事实，由 `document-project` 落盘，路线图规则负责判断何时建议另开规划任务。
-- [项目文档流程](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md)：由 `using-sacha` 接收显式文档请求直接进入，同时负责[自动存档](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md#自动存档)。
-- [收尾流程](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)：由 `using-sacha` 接收标记 Spec 完成、存档或组合请求直接进入（组合请求先标完成，再存档）。
+- [项目文档流程](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md)：由 `using-sacha` 接收显式文档/归档请求直接进入，按“找/推荐模板 → 拿真实事实套写 → 落盘回读”沉淀给人看的技术文档（默认按需触发，不做自动存档）。
+- [收尾流程](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)：由 `using-sacha` 接收标记 Spec 完成或组合请求进入，仅原位改状态行或转交文档沉淀。
 - [内部协调流程](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)：仅由主任务在满足协调条件时读取。
 - [`sacha-feedback`](plugins/sacha-orchestra/skills/sacha-feedback/SKILL.md)：由用户在另一个真实任务中手动调用，按[反馈移交](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交)交给唯一处理目标。
 - [`setup-project`](plugins/sacha-orchestra/skills/setup-project/SKILL.md) 和 [`setup-agents`](plugins/sacha-orchestra/skills/setup-agents/SKILL.md)：只在用户明确要求时配置项目接入和用户级代理。
@@ -144,25 +144,23 @@ flowchart TD
 
     IMPLEMENT --> VERIFY{"按评审覆盖等级核对"}
     VERIFY -->|"L1 单模型 / L2 双模型独立评审"| REVIEW
-    VERIFY -->|"L0 自检足够"| CLOSEOUT["Closeout 收尾 (验收文档 -> Spec 标完成 -> 可选自动存档)"]
+    VERIFY -->|"L0 自检足够"| RESULT
     VERIFY -->|"受阻需交付当前结果"| RESULT
 
-    REVIEW -->|"Accepted / Accepted with follow-up"| CLOSEOUT
+    REVIEW -->|"Accepted / Accepted with follow-up"| RESULT
     REVIEW -->|"Needs Fix 且已有实施授权"| IMPLEMENT
     REVIEW -->|"Needs Replan 且允许继续规划"| PLAN
     REVIEW -->|"Needs Evidence 或受阻，按授权补证"| PROOF["由负责方补证或恢复"]
     REVIEW -->|"Blocked / 只要求评审 / 无后续授权"| RESULT
     PROOF -->|"证据或条件已补齐"| REVIEW
     PROOF -->|"当前无法继续"| RESULT
-
-    CLOSEOUT --> RESULT
 ```
 
 - 采用哪种方式由主任务按需要判断，已有决定和授权直接沿用；另开任务、向指定任务发消息、安装、发布或其他单独受控动作，仍分别核对授权。
 - 双主力宿主均已接入方案评审与分级结果评审：提交新正式 Spec 审阅前安排独立方案评审（外部不可用时按[替代条件](plugins/sacha-orchestra/adapters/external-agents.md#2-失败和恢复)核对已获准的独立路线，缺必需覆盖只能展示未评审草稿，不能据此放行）；请求实施批准时一并确认结果评审安排，交付前核对适用的验证和评审全部到位。
 - 探索阶段已经拍板清楚、在当前会话可直接落地的中小改动，拿到实施授权后直接实施，不无谓升级写完整 `spec.md`。
 - 路线图、文档、标记 Spec 完成、反馈和配置按第 2 节入口办理；协调见下图；另开新任务接手实施只在用户明确批准后走任务转移图。
-- 交付前先完成作为验收条件的文档，达到完成条件后再按授权把 Spec 原位标为完成；自动存档按项目配置、内容价值和写入授权判断，有歧义时直接跳过。
+- 标记 Spec 完成与沉淀技术文档默认仅响应用户明确请求（不做自动存档）；作为验收条件的文档在交付前完成。
 
 ### 图的判读规则
 
@@ -254,8 +252,8 @@ flowchart TD
 | 项目路线图 | `roadmap` | 编写可独立阅读的跨阶段路线图 | 沿用项目事实、按需探索，正文由 `document-project` 落盘回读 | 只写配置的路线图目录，不授权实施、写 Spec 或另开任务 |
 | 内部协调 | [manager](plugins/sacha-orchestra/internal/manager/WORKFLOW.md) | 为主任务统筹依赖、委派和结果集成 | 按协调规则与适配器直接推进或派发，收齐结果后回到原步骤 | 仅由主任务按条件读取 |
 | 插件反馈 | `sacha-feedback` | 核实另一真实任务中提交的插件反馈并交给唯一目标 | 按适配器查找、去重并移交 | 目标任务接手后按自身请求核对授权 |
-| 标记完成与存档 | [closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md) | 处理把 Spec 标为完成、存档或两者组合的明确请求 | 组合请求先标完成再交 `document-project` 存档，分别汇报 | 只改原 Spec 状态行或本次存档，不移动 Spec 或新建 `docs/done` |
-| 项目文档 | [document-project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 原子写入明确请求的项目文档、Roadmap 或自动存档 | 按授权选模板与目标路径，落盘后回读 | 写入范围随类型限定，不代写路线内容或 Spec |
+| 标记完成与文档沉淀 | [closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md) | 处理把 Spec 标为完成、归档或组合的明确请求 | 原位仅改 Spec 状态行或转交 `document-project`（默认不做自动存档） | 仅响应明确请求，不移动 Spec 或擅自改权限重试 |
+| 项目文档 | [document-project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 按需沉淀给人看的技术文档或 Roadmap | 找/推荐模板 → 用已核实事实套写（去空节与 AI 套话）→ 直接落盘并回读 | 写入范围随授权限定，不代写 Spec |
 | 项目接入 | `setup-project` | 生成或刷新项目根 `.sacha/project.json` 与 AGENTS 受管块 | 沿用已有设置，试运行核对后原子落盘 | 只写获准的项目配置 |
 | 代理配置 | `setup-agents` | 创建、更新或核对用户级 Sacha 代理配置 | 配置 Codex 能力代理或 Antigravity ACP 角色与连接 | 只管用户级 Sacha 配置，实际能力以宿主调用为准 |
 | 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从发布 README 挑出最适用的 1–3 个一句话技能供选 | 对照发布 README 清单（排除自身和 `ggo`）推荐，无合适项则建议直接处理 | 独立一句话技能，选定前不执行 |

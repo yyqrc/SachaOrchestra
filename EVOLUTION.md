@@ -4,9 +4,16 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.39`。发布身份以 annotated tag `v2.1.39` 及远端核对结果为准。
-- 当前源码版本：`2.1.39`。
+- 当前发布版本：`3.0.0`。发布身份以 annotated tag `v3.0.0` 及远端核对结果为准。
+- 当前源码版本：`3.0.0`。
 - 暂无待发布改动。
+- `3.0.0` 架构大瘦身与多代理/JOJOHub 时代对齐（49+ 文件、净删超 10,300 行，升级前请查看[兼容边界](#兼容边界)）：
+  - **Spec 双档分层与多代理协作**：`planner/SKILL.md` 将 Spec 正式拆分为 `adaptive` 轻规格（合约型：目标红线、核心数据形状/契约、并发切片与独占文件路径、可证伪验收，不写函数内步骤）与 `strict` 细规格（施工图型）；`executor/SKILL.md` 与 `explore/SKILL.md` 收敛为 4 字段决定记录及长程追加式单表决策轨迹（`阶段 | 决策/结论 | 理由 | 证据指针 | 结果`）；`manager/WORKFLOW.md` 清掉分布式黑话，确立五项精简派发单与执行边框（派发单验收即全部门槛、不加码不顺手修基线旧债）并统一收拢交接到四段 `handoff`。
+  - **收口与项目文档大瘦身**：`closeout/WORKFLOW.md` 与 `document-project/WORKFLOW.md` 取消自动存档，回归“找/推荐模板 → 拿真实事实套写给人看 → 直接读写 Markdown 并 `git diff` 核对”；重构三份面向人读的内置模板（`change-archive.md`、`system-guide.md`、`roadmap.md`）；彻底删除 `internal/document-project/scripts/` 4 个生成脚本、`assets/{project-context,roadmap}.json`、`scripts/template_catalog.py` 及 3 个配套单测（约 3,800 行）；`setup-project` 绑定模板目录取消 `profiles.json` 校验，普通 `.md` 模板目录即插即用。
+  - **本机全权限精简与去开发杂项**：`core/invariants.md`、`call-agent/SKILL.md`、`rules/AGENTS.md`、`sswarm/SKILL.md` 与双宿主适配器收口为三条物理底线（单写入者、只读独立性且以 `git status`/`git diff` 为准、仅不可逆/改范围停问），清理运行时中遗留的开发/调试/特定工具杂项（宿主 token 预算、`GetAllPlugins`、`cprobe`、`Unity Editor` 等）。
+  - **跨模型外呼切向 JOJOHub + 最小 Fallback**：Antigravity 适配器第 4 节、`external-agents.md` 与 `call-agent/SKILL.md` 统一以本机 JOJOHub 为主通道（GPT 桌面 AppServer + 统一长连接 ACP 透传，L2 默认 GPT + CBC / 按需 OMP），删除 `codex_app_server.py`、`codex_queue.py`、`cbc_acp.py`、`omp_acp.py` 及 4 个胶水测试（约 5,900 行，完整历史留 Git），保留 `codex_exec.py`、`agy_acp.py`、`acp_common.py` 与本地零继承只读子代理作 Fallback，并沉淀开发期核对清单 `docs/integrations/jojohub-migration-checklist.md`。
+  - **Explore 增强**：合入 `explore/SKILL.md` 子系统解释与多路切片规范及按需读取的 `explore/references/architecture-critique.md`（架构体检与参考对比量规）。
+  - 该版经 `validate_release_coherence.py`、59 份 Markdown 0 断链扫描、`git diff --check`、119 项单测（`test_cli_contracts` / `test_release` / `test_setup_agents` / `test_codex_exec` / `test_agy_acp` / `test_plain_template_directory_binding_without_profiles_json`）与 `release.py publish` 机器门禁核实。
 - `2.1.39` 参考 `pstack/skills` 精准增强 8 个纯手动纠偏技能（保持 `disable-model-invocation: true` 与轻量短文体积）并在 `executor` / `reviewer` 原位补齐 3 处触发接口：优化 `unslop`（3 类可扫描中英文 AI 反模式）、`decode`（先消歧 + 排序核心术语 + 跨领域类比与失效边界 + 重写）、`sharpen`（保留原意不扩范围、先答 4 问补齐原始材料/方法工具/外部判据与小实验验证分工）、`no-comments`（5 类保留白名单 + 检查抑制注解清查 + 约束先核实再固化，禁润色借口）、`halt`（连败 2 次以上先写前提并做分布观测证伪）、`cure`（2 次以上重复真实错误按架构→类型/lint/CI→行为测试→文档优先级防重犯 + 旧错反验）、`ripple`（安全核心事实 1–5 级证据标注 + 追查 `grep` 盲区 + 风险/已排除项/长期隐患分层）与 `why`（从提交记录/PR 讨论回答而非读代码猜，区分原话、推断与记录空白）；在 `executor/SKILL.md` 原位补齐 `funnel`/`no-comments` 自检与 `halt` 连败 2 次证伪触发，在 `reviewer/SKILL.md` 原位补齐 `ripple` 盲区追查与 `funnel`/`no-comments` 抽查；同步更新发布 `README.md` 与对应 `agents/openai.yaml`（未改动 `core/invariants.md`）。该版经标准库 frontmatter/`agents/openai.yaml` 字段核对、相对链接校验、`git diff --check` 与 `release.py publish` 机器发布一致性门禁核实（本机默认 `/usr/bin/python3` 缺少 `PyYAML`，未跑 `scripts/validate_skill.py`）。
 - `2.1.38` 收紧 `skills/reviewer/SKILL.md` 的评审输出分层与面向用户收口规则：在 Review Artifact 中补充双路对比与红线/验收矩阵记录，将“完整源码明细留 Review Artifact、对话正文仅留裁决/核心判断/Artifact 链接/验证缺口与下一步”及“按前置假设、纯工程缺陷、范围/体验取舍三类收口”扩大到用户直接查看的独立只读评审会话（不限于正式评审或主任务转述）；要求同一问题只写一次（不按严重度与核查维度重复展开）、通过项一句概括、区分当前改动引入/阻塞交付的缺陷与后续启用或恢复路径才触发的风险，并明确“禁止修改工作区文件”仅约束被审查工作区、不禁止将底稿写入 Review Artifact（用户明确禁止写任何文件时除外）。该版经 `validate_skill.py`（`reviewer`）、`cprobe` 空白检查与 `release.py publish` 机器发布一致性门禁核实。
 - `2.1.37` 新增 2 个纯手动一句话纠偏技能（双宿主关闭隐式调用）：`funnel`（封装变化：先别改代码，检查新增或扩散的平台差异、特判分支和条件编译是否散落到各处调用方，评估能否收拢到少数明确入口、边界层或提前返回）与 `delta`（基于回归评审：对照改动前行为基线逐条重判评审意见或问题，区分本次新引入/加重与原本存在的历史问题，未加重且不阻塞目标的降级为后续项，仅重大风险单独标出）；同步更新发布 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py`（公开技能总数 41，一句话技能 31）与 `test_release.py` 断言。该版经 `validate_skill.py`（`funnel`/`delta`）、隔离暂存树快照发布一致性检查及 41 项 `tests.test_skill_validation` / `tests.test_release` 单测核实。
@@ -60,6 +67,7 @@
 
 ## 兼容边界
 
+- `3.0.0` 移除插件内置的 `internal/document-project/scripts/*`（`generate_project_document.py` 等 4 个文档生成脚本）、`scripts/template_catalog.py`（不再校验 `profiles.json`，普通 `.md` 模板目录即可直接绑定，已有 `.sacha/project.json` schema v2 结构继续兼容），以及 `codex_app_server.py`、`codex_queue.py`、`cbc_acp.py`、`omp_acp.py` 四套本地协议胶水（跨模型外呼主通道切向本机 JOJOHub，保留无头 `codex_exec.py`、Codex 侧 `agy_acp.py` 与本地只读子代理作 Fallback；旧脚本完整历史保留在 `v2.1.39` 及以前提交中）。
 - 升级到 `2.1.29` 后，已有项目用 `setup-project` 刷新受管指令块，避免直接修改沿用旧的缺省策略。显式设置的 `strict` 或 `adaptive` 保持不变，应有的配置缺失、无效或无法核实时仍从严。
 - `2.1.34` 起 Codex 桌面延迟归档调度由 `codex-desktop-host` 底座原生承担，客户端不再读取或迁移旧 `~/.sacha/codex-pending-archive.json.d/` 队列（升级后历史未到期条目失效，需要时手动 `archive`）；请同步更新并重启支持 `delayedArchive` 的 `codex-desktop-host` 底座（旧版底座下延迟归档会跳过并告警，`--archive-delay 0` 仍回退本地立即归档）。
 - 项目未设置实施策略时保留原配置格式。写入 `implementation_policy` 前，先升级所有读取该项目配置的插件。`2.1.25` 会拒绝包含这个字段的 `.sacha/project.json`，即使值为 `strict`。
