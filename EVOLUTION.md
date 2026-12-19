@@ -4,9 +4,10 @@
 
 ## 当前版本线
 
-- 当前发布版本：`2.1.38`。发布身份以 annotated tag `v2.1.38` 及远端核对结果为准。
-- 当前源码版本：`2.1.38`。
+- 当前发布版本：`2.1.39`。发布身份以 annotated tag `v2.1.39` 及远端核对结果为准。
+- 当前源码版本：`2.1.39`。
 - 暂无待发布改动。
+- `2.1.39` 参考 `pstack/skills` 精准增强 8 个纯手动纠偏技能（保持 `disable-model-invocation: true` 与轻量短文体积）并在 `executor` / `reviewer` 原位补齐 3 处触发接口：优化 `unslop`（3 类可扫描中英文 AI 反模式）、`decode`（先消歧 + 排序核心术语 + 跨领域类比与失效边界 + 重写）、`sharpen`（保留原意不扩范围、先答 4 问补齐原始材料/方法工具/外部判据与小实验验证分工）、`no-comments`（5 类保留白名单 + 检查抑制注解清查 + 约束先核实再固化，禁润色借口）、`halt`（连败 2 次以上先写前提并做分布观测证伪）、`cure`（2 次以上重复真实错误按架构→类型/lint/CI→行为测试→文档优先级防重犯 + 旧错反验）、`ripple`（安全核心事实 1–5 级证据标注 + 追查 `grep` 盲区 + 风险/已排除项/长期隐患分层）与 `why`（从提交记录/PR 讨论回答而非读代码猜，区分原话、推断与记录空白）；在 `executor/SKILL.md` 原位补齐 `funnel`/`no-comments` 自检与 `halt` 连败 2 次证伪触发，在 `reviewer/SKILL.md` 原位补齐 `ripple` 盲区追查与 `funnel`/`no-comments` 抽查；同步更新发布 `README.md` 与对应 `agents/openai.yaml`（未改动 `core/invariants.md`）。该版经标准库 frontmatter/`agents/openai.yaml` 字段核对、相对链接校验、`git diff --check` 与 `release.py publish` 机器发布一致性门禁核实（本机默认 `/usr/bin/python3` 缺少 `PyYAML`，未跑 `scripts/validate_skill.py`）。
 - `2.1.38` 收紧 `skills/reviewer/SKILL.md` 的评审输出分层与面向用户收口规则：在 Review Artifact 中补充双路对比与红线/验收矩阵记录，将“完整源码明细留 Review Artifact、对话正文仅留裁决/核心判断/Artifact 链接/验证缺口与下一步”及“按前置假设、纯工程缺陷、范围/体验取舍三类收口”扩大到用户直接查看的独立只读评审会话（不限于正式评审或主任务转述）；要求同一问题只写一次（不按严重度与核查维度重复展开）、通过项一句概括、区分当前改动引入/阻塞交付的缺陷与后续启用或恢复路径才触发的风险，并明确“禁止修改工作区文件”仅约束被审查工作区、不禁止将底稿写入 Review Artifact（用户明确禁止写任何文件时除外）。该版经 `validate_skill.py`（`reviewer`）、`cprobe` 空白检查与 `release.py publish` 机器发布一致性门禁核实。
 - `2.1.37` 新增 2 个纯手动一句话纠偏技能（双宿主关闭隐式调用）：`funnel`（封装变化：先别改代码，检查新增或扩散的平台差异、特判分支和条件编译是否散落到各处调用方，评估能否收拢到少数明确入口、边界层或提前返回）与 `delta`（基于回归评审：对照改动前行为基线逐条重判评审意见或问题，区分本次新引入/加重与原本存在的历史问题，未加重且不阻塞目标的降级为后续项，仅重大风险单独标出）；同步更新发布 `README.md`、`PLUGIN_DESIGN.md`、`validate_release_coherence.py`（公开技能总数 41，一句话技能 31）与 `test_release.py` 断言。该版经 `validate_skill.py`（`funnel`/`delta`）、隔离暂存树快照发布一致性检查及 41 项 `tests.test_skill_validation` / `tests.test_release` 单测核实。
 - `2.1.36` 收拢 Antigravity Swarm 常驻触发路由并补齐并发门槛、同仓只读防撞车与跨池异构提示：将 Antigravity 专属 Swarm 触发路由收拢至随插件全局常驻加载的 `plugins/sacha-orchestra/rules/AGENTS.md`（精简为极薄触发索引，明确非手敲 `/swarm` 自动拉起前须先读取 `skills/sswarm/SKILL.md` 满足宿主“已读技能显式指令”契约），同步将 `skills/using-sacha/SKILL.md` 还原为纯粹的宿主中立表述；在 `adapters/antigravity/runtime-adapter.md` 第 3.2 节与 `skills/sswarm/SKILL.md` 补齐工作量下限（单兵数步或几分钟可完的小活不硬拆 Swarm）、同仓 `inherit` 并发写防撞车护栏（跨仓切片可并行流水线送审，同仓 `inherit` 须等写入切片全部停写再启动整仓 `readonly_check` 或改用 `share`/`branch`/只读快照目录）以及配额跨池热切入评审同族模型时的异构退化明示要求。该版经 `validate_skill.py`（`sswarm`/`using-sacha`）、4 改动文件链接与 GFM 锚点零断链核查、`cprobe` 空白检查与 `release.py publish` 机器发布一致性门禁核实。

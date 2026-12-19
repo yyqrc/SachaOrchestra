@@ -1,5 +1,5 @@
 interface:
   display_name: "Unslop"
-  short_description: "去掉文档、文案或说明里的 AI 套话、空洞修饰词和废话，保留直接克制的真人表达"
+  short_description: "按反模式清单去掉文档或说明里的 AI 套话、空词隐喻和废话句式，直接返回克制自然的改写稿"
 policy:
   allow_implicit_invocation: false

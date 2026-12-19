@@ -1,5 +1,5 @@
 interface:
   display_name: "Ripple"
-  short_description: "推演改动的二阶与三阶连锁影响，指出对其他模块、使用习惯和长期维护成本的隐患"
+  short_description: "查改动破坏半径与二/三阶隐患，追 grep 盲区并用真实证据分级验证安全核心事实"
 policy:
   allow_implicit_invocation: false

@@ -1,5 +1,5 @@
 interface:
   display_name: "Cure"
-  short_description: "分析反复出现的真实错误，提供防止重犯的建议和验证方法"
+  short_description: "针对重复出现的真实错误，按架构→类型/lint→测试→文档优先级给防错与旧错验证方案"
 policy:
   allow_implicit_invocation: false

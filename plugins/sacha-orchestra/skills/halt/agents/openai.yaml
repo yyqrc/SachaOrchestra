@@ -1,5 +1,5 @@
 interface:
   display_name: "Halt"
-  short_description: "连试失败时叫停继续叠补丁，写出共同隐含前提并先做最小证伪验证"
+  short_description: "同一前提连败 2 次时叫停叠补丁，写出前提并设计可区分真假的最小证伪验证"
 policy:
   allow_implicit_invocation: false

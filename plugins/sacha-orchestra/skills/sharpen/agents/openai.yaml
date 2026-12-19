@@ -1,5 +1,5 @@
 interface:
   display_name: "Sharpen"
-  short_description: "把粗糙想法打磨成指令，保留原意并明确约束和验收，只返回改写稿"
+  short_description: "把粗糙想法打磨成更深而非更大的指令，补齐原始材料、方法与外部客观判据"
 policy:
   allow_implicit_invocation: false

@@ -1,5 +1,5 @@
 interface:
   display_name: "Decode"
-  short_description: "用户缺少准确描述想法的词汇时，帮助用户把想要的东西说清楚"
+  short_description: "缺词表达想法时，先消歧并给出排序术语、跨领域类比与失效边界，再重写描述"
 policy:
   allow_implicit_invocation: false
