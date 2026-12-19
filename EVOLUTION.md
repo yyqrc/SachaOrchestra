@@ -4,9 +4,14 @@
 
 ## 当前版本线
 
-- 当前发布版本：`3.0.0`。发布身份以 annotated tag `v3.0.0` 及远端核对结果为准。
-- 当前源码版本：`3.0.0`。
+- 当前发布版本：`3.0.1`。发布身份以 annotated tag `v3.0.1` 及远端核对结果为准。
+- 当前源码版本：`3.0.1`。
 - 暂无待发布改动。
+- `3.0.1` 角色规则去官话/去黑话精简、移除 `sacha-feedback` 并升级/独立化 `grill` 方案质询：
+  - **角色与代理模板去官话精简**：重构 `core/interaction.md`、`skills/{explore,planner,executor,reviewer}/SKILL.md`、`explore/references/architecture-critique.md` 及 5 份 `setup-agents/assets/` 代理模板，确立“对用户一律说人话、不向对话硬塞内部黑话（英文裁决码、验收矩阵编号、验证分工分类词等）”，删去重型审查清单、模板化套话与重复防御条款，保留单写入者、只读独立性、真实入口实测与离线反例校验等硬底线。
+  - **移除 `sacha-feedback`**：删除低使用率技能 `plugins/sacha-orchestra/skills/sacha-feedback/` 并清理全仓库（`using-sacha`、发布 `README.md`、`manager`、双宿主适配器、`PLUGIN_DESIGN.md`、`docs/CONTEXT.md`、`plugin.json` 描述及测试）引用。
+  - **升级方案质询并新增独立公开技能 `grill`**：吸收 `grill-me` / `grill-with-docs` 核心机制，在 `explore/SKILL.md` 升级方案质询并新增纯手动公开技能 `skills/grill/`（决策树前沿分轮追问、事实自查不阻塞且决定绝不代拍、挑明含糊术语/代码矛盾与可删步骤、共识门禁，重要质询支持双模型独立核对并允许得出原方案成立的结论），同步更新 `agy/sacha-explorer/agent.md`、发布 `README.md`、`PLUGIN_DESIGN.md` 与 `validate_release_coherence.py`（公开技能总数保持 41，一句话技能 32）。
+  - 该版经 `git diff --check`、`validate_release_coherence.py`、59 份 Markdown 相对链接/锚点零断链核查、68 项单测（`test_setup_agents` / `test_release`）、标准库技能元数据核对及 `release.py publish` 机器发布门禁核实（本机 Python 缺少 `PyYAML`，未直接跑 `scripts/validate_skill.py`）。
 - `3.0.0` 架构大瘦身与多代理/JOJOHub 时代对齐（49+ 文件、净删超 10,300 行，升级前请查看[兼容边界](#兼容边界)）：
   - **Spec 双档分层与多代理协作**：`planner/SKILL.md` 将 Spec 正式拆分为 `adaptive` 轻规格（合约型：目标红线、核心数据形状/契约、并发切片与独占文件路径、可证伪验收，不写函数内步骤）与 `strict` 细规格（施工图型）；`executor/SKILL.md` 与 `explore/SKILL.md` 收敛为 4 字段决定记录及长程追加式单表决策轨迹（`阶段 | 决策/结论 | 理由 | 证据指针 | 结果`）；`manager/WORKFLOW.md` 清掉分布式黑话，确立五项精简派发单与执行边框（派发单验收即全部门槛、不加码不顺手修基线旧债）并统一收拢交接到四段 `handoff`。
   - **收口与项目文档大瘦身**：`closeout/WORKFLOW.md` 与 `document-project/WORKFLOW.md` 取消自动存档，回归“找/推荐模板 → 拿真实事实套写给人看 → 直接读写 Markdown 并 `git diff` 核对”；重构三份面向人读的内置模板（`change-archive.md`、`system-guide.md`、`roadmap.md`）；彻底删除 `internal/document-project/scripts/` 4 个生成脚本、`assets/{project-context,roadmap}.json`、`scripts/template_catalog.py` 及 3 个配套单测（约 3,800 行）；`setup-project` 绑定模板目录取消 `profiles.json` 校验，普通 `.md` 模板目录即插即用。
@@ -61,7 +66,7 @@
 
 ## 关键基线
 
-- 发布包保留 41 个公开技能和两份宿主清单。Codex 与 Antigravity 均按各自适配器支持原生子代理派发（Antigravity 以人类可见主会话作顶层主控自上而下分流，同时支持 Swarm 团队并行、局部 `run_workflow` 批处理与长程换脑交接）。跨模型探索和独立评审以适配器为准。
+- 发布包保留 40 个公开技能和两份宿主清单。Codex 与 Antigravity 均按各自适配器支持原生子代理派发（Antigravity 以人类可见主会话作顶层主控自上而下分流，同时支持 Swarm 团队并行、局部 `run_workflow` 批处理与长程换脑交接）。跨模型探索和独立评审以适配器为准。
 - 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 

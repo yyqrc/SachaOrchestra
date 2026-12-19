@@ -1,0 +1,5 @@
+interface:
+  display_name: "Grill"
+  short_description: "动手前按决策树前沿分轮质询方案，查清事实、挑明矛盾、挖空取舍直到达成共识"
+policy:
+  allow_implicit_invocation: false

@@ -33,7 +33,7 @@
 
 ### 2.3 独立任务创建与消息发送
 
-满足迁移、路线图后续规划或插件反馈条件并取得用户同意后调用 `create_thread`：
+满足迁移或路线图后续规划条件并取得用户同意后调用 `create_thread`：
 
 1. 仓库任务先 `list_projects({})` 锁定 `projectId`，默认 `environment:{type:"local"}`（用户要求隔离再选 `worktree`）；无仓库任务用 `projectless`。
 2. `prompt` 按[五项精简派发单](../../internal/manager/WORKFLOW.md#派发等待与停写)或四段 `/handoff` 写清任务、规则与交付要求，附简明 `title`。

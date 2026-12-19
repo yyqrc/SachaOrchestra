@@ -16,7 +16,6 @@
 | 工作单元 | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `manager` 流程、适配器 | 核对是否按独立交付成果划分，而不是按代理、文件或 Spec 数量硬拆 |
 | 主任务与委派代理 | [共同规则](../plugins/sacha-orchestra/core/invariants.md#职责与写入边界) | `PLUGIN_DESIGN.md`、`using-sacha`、`manager`、角色技能、适配器 | 核对最终判定和派发权是否归主任务，以及委派代理是否遵守单层派发、只返回结果或协调请求 |
 | 执行任务迁移 | [Manager 流程](../plugins/sacha-orchestra/internal/manager/WORKFLOW.md#执行任务迁移) | `PLUGIN_DESIGN.md`、`planner`、`executor`、`manager`、适配器 | 核对普通批准是否留在当前任务，另开新任务是否取得用户明确批准并满足迁移前提 |
-| 反馈移交 | [Manager 流程](../plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交) | `PLUGIN_DESIGN.md`、`sacha-feedback`、`manager`、适配器 | 核对是否只在另一真实任务显式调用时触发，以及查找、去重和交接责任边界 |
 | `base`、`root`、`path`、`reference` | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `setup-project`、`document-project`、`planner`、`explore`、`reviewer`、适配器 | 核对输入目录、生效根目录、直接文件路径和非文件引用是否各用其位、不混用 |
 | 实施策略（`implementation_policy`） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#实施策略) | `setup-project`、`using-sacha`、规划、协调、实施与评审 | 核对项目默认值、单次覆盖、局部风险收紧及交接，避免误当授权或降低验收 |
 | Project Integration（项目接入配置） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `using-sacha`、`setup-project`、角色技能、`document-project`、`roadmap` | 核对 `.sacha/project.json` 是否只放项目级配置与策略，不存任务进度或临时授权 |

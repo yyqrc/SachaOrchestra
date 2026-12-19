@@ -1,6 +1,6 @@
 {
   "name": "sacha-orchestra",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Codex deployment package for the cross-project Sacha Orchestra Multi-Agent Workflow Orchestration Framework.",
   "author": {
     "name": "Sacha Orchestra"
@@ -9,7 +9,7 @@
   "interface": {
     "displayName": "Sacha Orchestra",
     "shortDescription": "判断任务何时需要规划、协作或独立评审。",
-    "longDescription": "目标清晰且可以直接推进时，继续在当前任务完成。需要先确定方案、协调工作或独立评审时，Sacha 帮助安排这些步骤，并明确谁负责后续工作。也可以按需编写项目路线图、整理项目文档或提交插件反馈。",
+    "longDescription": "目标清晰且可以直接推进时，继续在当前任务完成。需要先确定方案、协调工作或独立评审时，Sacha 帮助安排这些步骤，并明确谁负责后续工作。也可以按需编写项目路线图或整理项目文档。",
     "developerName": "Sacha Orchestra",
     "category": "Productivity",
     "capabilities": ["Interactive", "Write"],

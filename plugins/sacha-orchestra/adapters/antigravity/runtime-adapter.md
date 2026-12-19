@@ -4,7 +4,7 @@
 
 ## 1. 边界与发现
 
-常规交互、原生子代理、Swarm 与 `run_workflow` 看第 1–3 节；跨模型外部调用看第 4 节；独立顶层会话迁移或反馈看第 5 节；取证看第 6 节。
+常规交互、原生子代理、Swarm 与 `run_workflow` 看第 1–3 节；跨模型外部调用看第 4 节；独立顶层会话迁移看第 5 节；取证看第 6 节。
 
 授权与证据遵循[共同规则](../../core/invariants.md)，提问与交付遵循[交互规则](../../core/interaction.md)，交接与恢复见[协调流程](../../internal/manager/WORKFLOW.md#恢复与交接)。实际可用的工具与技能以当前会话现场为准。
 
@@ -108,12 +108,12 @@ python -B <codex_exec.py> --cwd <目录> --prompt-file <UTF-8> --result-file <JS
 
 统一走 **JOJOHub ACP 透传**（一套入口复用长连接、按 `session_id` 续接复评，支持 CBC、OMP 及其他注册 Agent）；角色边界、靶子聚焦与核对规则见[外部 Agent 共用约定](../external-agents.md)。
 
-## 5. 独立用户会话：迁移、后续规划与反馈
+## 5. 独立用户会话：迁移与后续规划
 
 通过本机 `POST http://$ANTIGRAVITY_LS_ADDRESS/product.v1.ConversationService/<Method>`（头含 `Content-Type: application/json`、`Connect-Protocol-Version: 1`、`x-antigravity-csrf-token: $ANTIGRAVITY_CSRF_TOKEN`）调用 `ListConversations` / `GetConversation` / `CreateConversation` / `UpdateConversation` / `DeleteConversation`（勿泄露 CSRF token；`ANTIGRAVITY_PROJECT_ID` 为 `outside-of-project` 时不在 `CreateConversation` 里传 `projectId`）。
 
 - **定位与限制**：当前无向已有顶层独立会话追加消息的 RPC。需主任务留守多轮沟通的走原生子代理或 Swarm；`CreateConversation` 仅用于彻底移交任务、单向换脑（附四段 `/handoff` 作 `prompt`）或拆出独立顶层任务。
-- **去重与交付**：迁移或反馈前先查重，已有匹配直接复用引用（无法追加消息时给出 `conversation://` 与可复制交接文本，不重复新建）；新建成功后交付 `[任务](conversation://<id>)` 并按需用 `GetConversation` 核对启动状态。
+- **去重与交付**：迁移前先查重，已有匹配直接复用引用（无法追加消息时给出 `conversation://` 与可复制交接文本，不重复新建）；新建成功后交付 `[任务](conversation://<id>)` 并按需用 `GetConversation` 核对启动状态。
 
 ## 6. 证据
 

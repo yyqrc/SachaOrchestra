@@ -19,7 +19,7 @@ description: >-
 - **正式实施与独立评审**：按已授权范围和批准的 Spec 进入 [Executor](../executor/SKILL.md)；满足[评审条件](../reviewer/SKILL.md#进入评审)时交由独立的 [Reviewer](../reviewer/SKILL.md) 裁决。缺少授权时，只把授权内的准备工作做完。
 - **多单元协调与团队并行**：确有 2 个及以上可独立交付切片、多波次并行施工、依赖/并发归属安排，或需复用已核实基线/精确绑模的多路对照探索时，主任务先核对前置调研、契约/Spec、文件归属与并发必要性，按 [Manager](../../internal/manager/WORKFLOW.md#进入协调) 与当前宿主适配器优先调度团队并行能力；单兵受限委派或非并发场景由主任务直接管理或按适配器派发。协调结束后回到原步骤。
 - **收尾与项目文档**：用户明确要求把 Spec 标记完成或存档，直接走[标记完成和存档](../../internal/closeout/WORKFLOW.md)；明确要求写项目文档，直接走[项目文档](../../internal/document-project/WORKFLOW.md)（用户直接指定符合要求的项目内发布文档路径时覆盖该次写入，其余文档按[入口与首查](../../internal/document-project/WORKFLOW.md#输入与首查)的规则处理）。
-- **其他显式功能**：按用户明确请求进入 [Roadmap](../roadmap/SKILL.md)、[反馈](../sacha-feedback/SKILL.md)、[项目接入](../setup-project/SKILL.md) 或 [代理配置](../setup-agents/SKILL.md)。注意 Roadmap 的写入授权只限于那份路线图，后续新建任务、写 Spec、实施和发消息都要分别核对授权。
+- **其他显式功能**：按用户明确请求进入 [Roadmap](../roadmap/SKILL.md)、[项目接入](../setup-project/SKILL.md) 或 [代理配置](../setup-agents/SKILL.md)。注意 Roadmap 的写入授权只限于那份路线图，后续新建任务、写 Spec、实施和发消息都要分别核对授权。
 
 ## 最小加载
 

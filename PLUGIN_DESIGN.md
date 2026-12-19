@@ -35,7 +35,7 @@
 
 ## 2. 产品入口
 
-全部 41 个公开技能中，`using-sacha` 和 `call-agent` 2 个常驻隐式入口（前者管工作流智能路由，后者管点名外部助手做单次普通协作）；其余 8 个工程/配置技能与 31 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
+全部 40 个公开技能中，`using-sacha` 和 `call-agent` 2 个常驻隐式入口（前者管工作流智能路由，后者管点名外部助手做单次普通协作）；其余 7 个工程/配置技能与 31 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
 
 ```mermaid
 flowchart LR
@@ -47,14 +47,14 @@ flowchart LR
         CALL["call-agent 快捷调用 GPT / OMP / CBC / Gemini"]
     end
 
-    subgraph L2["工程工作流与配置 (8 个显式技能 + 3 个内部流程)"]
+    subgraph L2["工程工作流与配置 (7 个显式技能 + 3 个内部流程)"]
         DIRECT["Direct 当前会话直接完成"]
         EXP["explore: 脑暴 / Grill / 调研"]
         PLAN["planner: 写 spec.md"]
         EXEC["executor: 实施与验证"]
         REV["reviewer: 独立裁决 L1 / L2"]
         SPEC_OPS["closeout / document-project / roadmap"]
-        ADMIN["setup-project / setup-agents / sacha-feedback"]
+        ADMIN["setup-project / setup-agents"]
         MGR["internal/manager: 协调与迁移"]
     end
 
@@ -78,7 +78,7 @@ flowchart LR
     EXPLICIT -->|"手敲工程技能"| PLAN
     EXPLICIT -->|"手敲工程技能"| EXEC
     EXPLICIT -->|"手敲工程技能"| REV
-    EXPLICIT -->|"手敲配置 / 路线图 / 反馈"| ADMIN
+    EXPLICIT -->|"手敲配置 / 路线图"| ADMIN
     EXPLICIT -->|"手敲 /pick"| PICK
     EXPLICIT -->|"手敲思考技能"| THINK
     EXPLICIT -->|"手敲 /ggo"| GGO
@@ -97,9 +97,8 @@ flowchart LR
 - [项目文档流程](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md)：由 `using-sacha` 接收显式文档/归档请求直接进入，按“找/推荐模板 → 拿真实事实套写 → 落盘回读”沉淀给人看的技术文档（默认按需触发，不做自动存档）。
 - [收尾流程](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)：由 `using-sacha` 接收标记 Spec 完成或组合请求进入，仅原位改状态行或转交文档沉淀。
 - [内部协调流程](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)：仅由主任务在满足协调条件时读取。
-- [`sacha-feedback`](plugins/sacha-orchestra/skills/sacha-feedback/SKILL.md)：由用户在另一个真实任务中手动调用，按[反馈移交](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交)交给唯一处理目标。
 - [`setup-project`](plugins/sacha-orchestra/skills/setup-project/SKILL.md) 和 [`setup-agents`](plugins/sacha-orchestra/skills/setup-agents/SKILL.md)：只在用户明确要求时配置项目接入和用户级代理。
-- **三十一个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审，`sswarm` 负责在启动团队并行前核对前置调研、规格/契约与并发必要性并按规范拉起 Sacha Swarm，`stage` 负责复杂任务动手前按硬产物与相变点拆出阶段骨架，`handoff` 负责跨阶段换脑或零继承移交前压缩四段硬证据交接摘要。
+- **三十二个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审，`sswarm` 负责在启动团队并行前核对前置调研、规格/契约与并发必要性并按规范拉起 Sacha Swarm，`stage` 负责复杂任务动手前按硬产物与相变点拆出阶段骨架，`handoff` 负责跨阶段换脑或零继承移交前压缩四段硬证据交接摘要。
 
 ## 3. 日常工作流程
 
@@ -159,7 +158,7 @@ flowchart TD
 - 采用哪种方式由主任务按需要判断，已有决定和授权直接沿用；另开任务、向指定任务发消息、安装、发布或其他单独受控动作，仍分别核对授权。
 - 双主力宿主均已接入方案评审与分级结果评审：提交新正式 Spec 审阅前安排独立方案评审（外部不可用时按[替代条件](plugins/sacha-orchestra/adapters/external-agents.md#2-失败和恢复)核对已获准的独立路线，缺必需覆盖只能展示未评审草稿，不能据此放行）；请求实施批准时一并确认结果评审安排，交付前核对适用的验证和评审全部到位。
 - 探索阶段已经拍板清楚、在当前会话可直接落地的中小改动，拿到实施授权后直接实施，不无谓升级写完整 `spec.md`。
-- 路线图、文档、标记 Spec 完成、反馈和配置按第 2 节入口办理；协调见下图；另开新任务接手实施只在用户明确批准后走任务转移图。
+- 路线图、文档、标记 Spec 完成和配置按第 2 节入口办理；协调见下图；另开新任务接手实施只在用户明确批准后走任务转移图。
 - 标记 Spec 完成与沉淀技术文档默认仅响应用户明确请求（不做自动存档）；作为验收条件的文档在交付前完成。
 
 ### 图的判读规则
@@ -207,7 +206,7 @@ flowchart TD
 
 ### 任务转移细化
 
-下图说明“另开新任务接手实施”和“插件反馈移交”如何查找、交付和恢复，具体匹配条件见[执行任务迁移](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#执行任务迁移)和[反馈移交](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#反馈移交)。
+下图说明“另开新任务接手实施”如何查找、交付和恢复，具体匹配条件见[执行任务迁移](plugins/sacha-orchestra/internal/manager/WORKFLOW.md#执行任务迁移)。
 
 ```mermaid
 flowchart TD
@@ -215,19 +214,16 @@ flowchart TD
     T_PRE -->|否| T_HOLD["来源任务仍负责，暂停实施和写入派发<br/>报告恢复条件"]
     T_PRE -->|是| T_STOP["来源停止实施及写入派发"]
     T_STOP --> T_RESOLVE["优先核对已有任务标识，按需查找候选"]
-    T_FEEDBACK["用户在另一真实任务显式调用反馈"] --> T_RESEARCH["在限定范围内只读调查并确定反馈标识"]
-    T_RESEARCH --> T_RESOLVE
     T_RESOLVE -->|标识或唯一性不明| T_HOLD
     T_RESOLVE -->|匹配可继续目标| T_DELIVER["使用已有任务，交付必要规则、输入和证据"]
     T_RESOLVE -->|确定没有匹配且已有创建授权| T_CREATE["创建唯一目标，初始输入携带交接内容"]
     T_CREATE -->|创建后核对初始交付| T_OK
     T_CREATE -->|失败或状态不明| T_HOLD
-    T_RESOLVE -->|已转移的重复输入或已终止反馈精确重复| T_NOOP["返回已有任务引用"]
+    T_RESOLVE -->|已转移的重复输入| T_NOOP["返回已有任务引用"]
     T_DELIVER --> T_OK{"交接成功，目标已接管？"}
     T_OK -->|否| T_HOLD
     T_OK -->|是| T_TARGET["目标接管，来源交付任务链接或标识后结束"]
-    T_TARGET -->|执行迁移| T_CONTINUE["目标按原要求继续实施、评审、返修和交付"]
-    T_TARGET -->|反馈| T_INTAKE["目标按普通请求判断入口，另行核对写入和外部动作授权"]
+    T_TARGET --> T_CONTINUE["目标按原要求继续实施、评审、返修和交付"]
     T_HOLD -->|恢复对应前提或完成消歧| T_RESOLVE
     T_HOLD -->|"执行迁移改为普通批准<br/>且确认本次未成功创建目标任务、目标未接管<br/>同一范围也没有其他写入者"| T_ORDINARY["来源恢复普通执行"]
     T_HOLD -->|取消或无法继续| T_END["交付未完成范围与恢复条件后结束"]
@@ -251,7 +247,6 @@ flowchart TD
 | 只读探索 | `explore` | 通过脑暴、方案质询或调查比较补齐关键事实与取舍 | 按问题组合做法；重要质询时主任务组织跨模型核对，按需记决定或做界面草稿 | 用户、Planner、Roadmap 均可调用；生产代码与外部状态保持只读 |
 | 项目路线图 | `roadmap` | 编写可独立阅读的跨阶段路线图 | 沿用项目事实、按需探索，正文由 `document-project` 落盘回读 | 只写配置的路线图目录，不授权实施、写 Spec 或另开任务 |
 | 内部协调 | [manager](plugins/sacha-orchestra/internal/manager/WORKFLOW.md) | 为主任务统筹依赖、委派和结果集成 | 按协调规则与适配器直接推进或派发，收齐结果后回到原步骤 | 仅由主任务按条件读取 |
-| 插件反馈 | `sacha-feedback` | 核实另一真实任务中提交的插件反馈并交给唯一目标 | 按适配器查找、去重并移交 | 目标任务接手后按自身请求核对授权 |
 | 标记完成与文档沉淀 | [closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md) | 处理把 Spec 标为完成、归档或组合的明确请求 | 原位仅改 Spec 状态行或转交 `document-project`（默认不做自动存档） | 仅响应明确请求，不移动 Spec 或擅自改权限重试 |
 | 项目文档 | [document-project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 按需沉淀给人看的技术文档或 Roadmap | 找/推荐模板 → 用已核实事实套写（去空节与 AI 套话）→ 直接落盘并回读 | 写入范围随授权限定，不代写 Spec |
 | 项目接入 | `setup-project` | 生成或刷新项目根 `.sacha/project.json` 与 AGENTS 受管块 | 沿用已有设置，试运行核对后原子落盘 | 只写获准的项目配置 |
@@ -259,9 +254,9 @@ flowchart TD
 | 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从发布 README 挑出最适用的 1–3 个一句话技能供选 | 对照发布 README 清单（排除自身和 `ggo`）推荐，无合适项则建议直接处理 | 独立一句话技能，选定前不执行 |
 | 委派复审 | [ggo](plugins/sacha-orchestra/skills/ggo/SKILL.md) | 把实施、必要单测与真实入口实测交给本机 Codex（GPT）并由当前会话复审闭环把关 | 委派 GPT 实现并完成单测与可执行的真实入口实测，主会话对照最初目标与已确认调整逐条核账复审（揪出擅自缩水、放松标准、遗漏、超范围与过度设计）并核对实测证据，小问题自决、不达标打回返修至达标，缺实测前提时停下询问不直接结案 | 独立一句话技能，不进入 `pick` 推荐，遵守既有授权与单写入者边界 |
 | 团队并行 | [sswarm](plugins/sacha-orchestra/skills/sswarm/SKILL.md) | 启动团队并行前先核对 Sacha 前置调研、规格/契约、文件归属与并发必要性，就绪后再拉起蜂群 | 检查事实、契约、并发单元数与单设备无争用条件，就绪后在 Antigravity 按适配器显式调用 `swarm`（按责分档选模、中文公告板、禁二级派发、可选轻量外部评审 Broker 与收口全量 diff 越界核对），非 Antigravity 宿主退回 `manager` 多单元协调 | 独立一句话技能，遵守既有授权、单层派发、单写入者与评审独立性边界 |
-| 其他一句话技能 | [发布 README 清单](plugins/sacha-orchestra/README.md#一句话技能) | 提供 28 个独立的方法论、建模、交接与护栏快捷入口 | 完整清单与单句定义由发布 README 唯一维护，本文不重复抄写 | 均关闭隐式调用、仅手动触发 |
+| 其他一句话技能 | [发布 README 清单](plugins/sacha-orchestra/README.md#一句话技能) | 提供 29 个独立的方法论、建模、交接与护栏快捷入口 | 完整清单与单句定义由发布 README 唯一维护，本文不重复抄写 | 均关闭隐式调用、仅手动触发 |
 
-上述三十一个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现各自声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
+上述三十二个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现各自声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
 
 ## 6. 开发维护入口
 
