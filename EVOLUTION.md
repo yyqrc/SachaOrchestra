@@ -4,9 +4,13 @@
 
 ## 当前版本线
 
-- 当前发布版本：`3.0.1`。发布身份以 annotated tag `v3.0.1` 及远端核对结果为准。
-- 当前源码版本：`3.0.1`。
+- 当前发布版本：`3.0.2`。发布身份以 annotated tag `v3.0.2` 及远端核对结果为准。
+- 当前源码版本：`3.0.2`。
 - 暂无待发布改动。
+- `3.0.2` 保留 `acp_common.py` 流式吐字防截断宽限、补全交互规则触发与提问交互要点，并同步更新 JOJOHub 迁移清单：
+  - **ACP 流式防截断宽限**：在 `scripts/acp_common.py` 保留超时流式宽限（到达超时阈值时若近 `5` 秒仍在持续输出正文且未新起工具调用，最多延后 `+60` 秒并记录 `timing.streaming_grace_seconds`，服务于保留的 `agy_acp.py`），在 `tests/test_agy_acp.py` 补齐持续流式完成与新工具调用重置宽限单测。
+  - **交互与外呼规则微调**：`skills/using-sacha/SKILL.md` 将补读 `core/interaction.md` 的触发扩展至交付正式评审结论与等待用户拍板/确认修订；`core/interaction.md` 在 `提问紧凑` 补入源码符号/明细留工作记录及多项非平凡取舍直接调宿主多选交互工具；`skills/call-agent/SKILL.md` 明确显式指定 CBC/OMP 实施或测试时同样经 JOJOHub 可写通道委派并核对 `git diff`；在开发清单 `docs/integrations/jojohub-migration-checklist.md` 补记三段式超时解耦、流式防截断、同温进程软超时收口及写入高危审批挂起需求。
+  - 该版经全量 179 项单测（含新增流式宽限用例）、`git diff --check` 与 `release.py publish` 机器发布门禁核实。
 - `3.0.1` 角色规则去官话/去黑话精简、移除 `sacha-feedback` 并升级/独立化 `grill` 方案质询：
   - **角色与代理模板去官话精简**：重构 `core/interaction.md`、`skills/{explore,planner,executor,reviewer}/SKILL.md`、`explore/references/architecture-critique.md` 及 5 份 `setup-agents/assets/` 代理模板，确立“对用户一律说人话、不向对话硬塞内部黑话（英文裁决码、验收矩阵编号、验证分工分类词等）”，删去重型审查清单、模板化套话与重复防御条款，保留单写入者、只读独立性、真实入口实测与离线反例校验等硬底线。
   - **移除 `sacha-feedback`**：删除低使用率技能 `plugins/sacha-orchestra/skills/sacha-feedback/` 并清理全仓库（`using-sacha`、发布 `README.md`、`manager`、双宿主适配器、`PLUGIN_DESIGN.md`、`docs/CONTEXT.md`、`plugin.json` 描述及测试）引用。

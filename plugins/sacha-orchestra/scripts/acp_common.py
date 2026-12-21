@@ -21,6 +21,8 @@ REQUEST_TIMEOUT = 30
 CANCEL_GRACE = 5
 STDERR_LIMIT = 4096
 HEARTBEAT_INTERVAL = 60
+STREAMING_ACTIVE_WINDOW = 5.0
+STREAMING_GRACE_MAX = 60.0
 AUTH_ERROR_RE = re.compile(
     r"(not logged in|login required|unauthorized|authentication failed|invalid api key|token expired|re-?authenticate|401\b)",
     re.IGNORECASE,
@@ -213,11 +215,14 @@ class AcpClient:
         self.prompting = False
         self.prompt_started_at = None
         self.last_update_at = None
+        self.last_text_chunk_at = None
         self.first_update_seconds = None
         self.max_silence_seconds = 0.0
         self.next_heartbeat_at = math.inf
         self.cancel_reason = None
         self.cancel_deadline = math.inf
+        self._streaming_grace_logged = False
+        self.streaming_grace_started_at = None
         self.chunks: list[str] = []
         self.stderr_tail = b""
         self.stderr_reader = threading.Thread(target=self.read_stderr, daemon=True)
@@ -268,11 +273,19 @@ class AcpClient:
         request_id = self.send_request(method, params)
         return self.receive(request_id, method, REQUEST_TIMEOUT)
 
-    def receive(self, request_id: int, method: str, timeout: float) -> dict:
+    def receive(
+        self,
+        request_id: int,
+        method: str,
+        timeout: float,
+        *,
+        streaming_grace_max: float | None = None,
+    ) -> dict:
         deadline = time.monotonic() + timeout
+        grace_max = STREAMING_GRACE_MAX if streaming_grace_max is None else streaming_grace_max
         while True:
+            now = time.monotonic()
             if self.prompting and self.prompt_started_at is not None:
-                now = time.monotonic()
                 if now >= self.next_heartbeat_at:
                     elapsed = int(now - self.prompt_started_at)
                     silence = int(now - self.last_update_at)
@@ -283,7 +296,32 @@ class AcpClient:
                         flush=True,
                     )
                     self.next_heartbeat_at = now + HEARTBEAT_INTERVAL
-            remaining = min(deadline, self.cancel_deadline) - time.monotonic()
+            effective_deadline = deadline
+            if (
+                self.prompting
+                and self.cancel_reason is None
+                and self.last_text_chunk_at is not None
+                and STREAMING_ACTIVE_WINDOW > 0
+                and grace_max > 0
+            ):
+                # Extend past deadline only while text chunks continue arriving within the active window.
+                streaming_deadline = min(
+                    self.last_text_chunk_at + STREAMING_ACTIVE_WINDOW,
+                    deadline + grace_max,
+                )
+                if streaming_deadline > deadline and now < streaming_deadline:
+                    effective_deadline = streaming_deadline
+                    if now >= deadline:
+                        if self.streaming_grace_started_at is None:
+                            self.streaming_grace_started_at = deadline
+                        if not self._streaming_grace_logged:
+                            self._streaming_grace_logged = True
+                            print(
+                                f"[acp] timeout reached while streaming text; extending grace up to +{int(grace_max)}s",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+            remaining = min(effective_deadline, self.cancel_deadline) - now
             if remaining <= 0:
                 raise TimeoutError(f"Timed out waiting for {method}")
             try:
@@ -348,7 +386,10 @@ class AcpClient:
         if kind == "agent_message_chunk":
             content = update.get("content") or {}
             if content.get("type") == "text" and isinstance(content.get("text"), str):
-                self.chunks.append(content["text"])
+                text = content["text"]
+                self.chunks.append(text)
+                if text and self.prompt_started_at is not None:
+                    self.last_text_chunk_at = now
         elif kind == "config_option_update":
             # Remember even a temporary switch. A later update may restore the initial model.
             self.report["config_options"] = update.get("configOptions") or []
@@ -364,6 +405,8 @@ class AcpClient:
             # Keep provider fields and repeated snapshots intact; they are not additive deltas.
             self.report["usage_updates"].append(update)
         elif kind in {"tool_call", "tool_call_update"}:
+            if kind == "tool_call" or update.get("status") in {"pending", "in_progress"}:
+                self.last_text_chunk_at = None
             keys = ("sessionUpdate", "toolCallId", "title", "kind", "status", "locations")
             self.report["tool_updates"].append({key: update[key] for key in keys if key in update})
 
@@ -374,18 +417,21 @@ class AcpClient:
             self.report["cancel_requested"] = reason
             self.send(method="session/cancel", params={"sessionId": self.session_id})
 
-    def prompt(self, text: str, timeout: float):
+    def prompt(self, text: str, timeout: float, *, streaming_grace_max: float | None = None):
         now = time.monotonic()
         self.initial_settings = model_settings(self.report["config_options"])
         self.selection_error = None
         self.prompting = True
         self.prompt_started_at = now
         self.last_update_at = now
+        self.last_text_chunk_at = None
         self.first_update_seconds = None
         self.max_silence_seconds = 0.0
         self.next_heartbeat_at = now + HEARTBEAT_INTERVAL
         self.cancel_reason = None
         self.cancel_deadline = math.inf
+        self._streaming_grace_logged = False
+        self.streaming_grace_started_at = None
         self.chunks = []
         self.report["turn_state"] = "unknown"
         try:
@@ -394,7 +440,9 @@ class AcpClient:
                 "prompt": [{"type": "text", "text": text}],
             })
             try:
-                result = self.receive(request_id, "session/prompt", timeout)
+                result = self.receive(
+                    request_id, "session/prompt", timeout, streaming_grace_max=streaming_grace_max,
+                )
             except (TimeoutError, KeyboardInterrupt) as exc:
                 self.cancel("timeout" if isinstance(exc, TimeoutError) else "interrupt")
                 result = self.receive(request_id, "session/prompt", CANCEL_GRACE)
@@ -410,7 +458,7 @@ class AcpClient:
         finally:
             finished_at = time.monotonic()
             last_silence = finished_at - self.last_update_at
-            self.report["timing"] = {
+            timing = {
                 "elapsed_seconds": round(finished_at - self.prompt_started_at, 2),
                 "first_update_seconds": (
                     round(self.first_update_seconds, 2) if self.first_update_seconds is not None else None
@@ -418,6 +466,11 @@ class AcpClient:
                 "max_silence_seconds": round(max(self.max_silence_seconds, last_silence), 2),
                 "last_silence_seconds": round(last_silence, 2),
             }
+            if self.streaming_grace_started_at is not None:
+                timing["streaming_grace_seconds"] = round(
+                    max(0.0, finished_at - self.streaming_grace_started_at), 2
+                )
+            self.report["timing"] = timing
             self.prompting = False
             self.prompt_started_at = None
             self.next_heartbeat_at = math.inf

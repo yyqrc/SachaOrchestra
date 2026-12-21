@@ -179,6 +179,28 @@ def fake_agent():
                 }
                 send(id=request["id"], result={"stopReason": "cancelled"})
                 continue
+            if text == "stream-finish":
+                for index in range(5):
+                    send(method="session/update", params={"sessionId": session, "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": f"p{index}-"},
+                    }})
+                    time.sleep(0.08)
+                send(id=request["id"], result={"stopReason": "end_turn"})
+                continue
+            if text == "stream-tool-reset":
+                send(method="session/update", params={"sessionId": session, "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": "reading..."},
+                }})
+                send(method="session/update", params={"sessionId": session, "update": {
+                    "sessionUpdate": "tool_call", "toolCallId": "t1", "status": "pending",
+                }})
+                assert receive() == {
+                    "jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session},
+                }
+                send(id=request["id"], result={"stopReason": "cancelled"})
+                continue
             if text in {"disconnect", "usage-disconnect"}:
                 return
             if text == "empty-reply":
@@ -614,6 +636,22 @@ class AcpClientTests(unittest.TestCase):
                 code, result = self.invoke("fixture prompt")
                 self.assertEqual((2, "not_sent", 0), (code, result["turn_state"], self.process_starts))
                 self.assertIn("redirect", result["error"])
+
+    def test_streaming_grace_extends_text_and_resets_on_tool_call(self):
+        with patch.object(common, "STREAMING_ACTIVE_WINDOW", 0.3), \
+                patch.object(common, "STREAMING_GRACE_MAX", 1.0):
+            code, finished = self.invoke("stream-finish", extra=("--timeout", "0.2"))
+        self.assertEqual((0, "completed", "p0-p1-p2-p3-p4-"), (code, finished["status"], finished["text"]))
+        self.assertIn("streaming_grace_seconds", finished["timing"])
+
+        with patch.object(common, "STREAMING_ACTIVE_WINDOW", 0.6), \
+                patch.object(common, "STREAMING_GRACE_MAX", 1.0), \
+                patch.object(common, "CANCEL_GRACE", 0.5):
+            code, cancelled = self.invoke("stream-tool-reset", extra=("--timeout", "0.2"))
+        self.assertEqual((2, "timeout", "cancelled"), (
+            code, cancelled["cancel_requested"], cancelled["stop_reason"],
+        ))
+        self.assertNotIn("streaming_grace_seconds", cancelled["timing"])
 
 
 if __name__ == "__main__":
