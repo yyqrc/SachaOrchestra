@@ -4,9 +4,12 @@
 
 ## 当前版本线
 
-- 当前发布版本：`3.0.2`。发布身份以 annotated tag `v3.0.2` 及远端核对结果为准。
-- 当前源码版本：`3.0.2`。
+- 当前发布版本：`3.0.3`。发布身份以 annotated tag `v3.0.3` 及远端核对结果为准。
+- 当前源码版本：`3.0.3`。
 - 暂无待发布改动。
+- `3.0.3` 清理 Antigravity 常驻触发规则的官话黑话：
+  - 将 `plugins/sacha-orchestra/rules/AGENTS.md` 中的“高噪提纯下沉、可独立交付切片、按责分档、收口全量 diff 越界核对底线”等内部行话改写为直白中文，保留原有子代理单层派发、Swarm 触发前置、大命令委派与选模规则不变。
+  - 该版经残留黑话扫描、`git diff --check` 与 `release.py publish` 机器发布门禁核实。
 - `3.0.2` 保留 `acp_common.py` 流式吐字防截断宽限、补全交互规则触发与提问交互要点，并同步更新 JOJOHub 迁移清单：
   - **ACP 流式防截断宽限**：在 `scripts/acp_common.py` 保留超时流式宽限（到达超时阈值时若近 `5` 秒仍在持续输出正文且未新起工具调用，最多延后 `+60` 秒并记录 `timing.streaming_grace_seconds`，服务于保留的 `agy_acp.py`），在 `tests/test_agy_acp.py` 补齐持续流式完成与新工具调用重置宽限单测。
   - **交互与外呼规则微调**：`skills/using-sacha/SKILL.md` 将补读 `core/interaction.md` 的触发扩展至交付正式评审结论与等待用户拍板/确认修订；`core/interaction.md` 在 `提问紧凑` 补入源码符号/明细留工作记录及多项非平凡取舍直接调宿主多选交互工具；`skills/call-agent/SKILL.md` 明确显式指定 CBC/OMP 实施或测试时同样经 JOJOHub 可写通道委派并核对 `git diff`；在开发清单 `docs/integrations/jojohub-migration-checklist.md` 补记三段式超时解耦、流式防截断、同温进程软超时收口及写入高危审批挂起需求。
