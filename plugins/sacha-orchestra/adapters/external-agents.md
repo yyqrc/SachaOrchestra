@@ -1,6 +1,6 @@
 # 外部 Agent 共用调用说明
 
-Codex 和 Antigravity 主任务按本文调用本机外部只读探索、独立评审与续接：**主通道统一走本机 JOJOHub**（托管 GPT 桌面 AppServer 与 CBC/OMP 等长连接 ACP 透传），仅保留无头 `codex_exec.py`、Codex 侧 `agy_acp.py` 与本地零继承只读子代理作 Fallback。
+Codex 和 Antigravity 主任务按本文调用本机外部只读探索、独立评审与续接：**主通道统一走本机 JOJOHub**（托管 GPT 桌面 AppServer 与 OMP 等长连接 ACP 透传），仅保留无头 `codex_exec.py`、Codex 侧 `agy_acp.py` 与本地零继承只读子代理作 Fallback。
 
 ## 选路共用原则
 
@@ -11,7 +11,7 @@ Codex 和 Antigravity 主任务按本文调用本机外部只读探索、独立�
 以下经验只供主任务选路，不把模型评价或预期缺陷写入首轮请求：
 
 - **Gemini / Opus**：偏向发散、设计精简、交互方向与需求覆盖；**GPT**：偏向状态变化、并发边界、入口与测试实证。
-- **默认优先级**：日常单路外呼在 **Gemini 与 GPT 之间互配**（Codex 主任务优先 Gemini，Antigravity 主任务优先本机 GPT）；**L2 双模型评审默认 GPT + CBC（或按需用 OMP）**，两路须异构且各自独立首轮取证。
+- **默认优先级**：日常单路外呼在 **Gemini 与 GPT 之间互配**（Codex 主任务优先 Gemini，Antigravity 主任务优先本机 GPT）；**L2 双模型评审默认 GPT + OMP**（`omp-ro`，默认 `tencent-intranet/claude-opus-5.5` + `medium`），两路须异构且各自独立首轮取证。
 
 ## 1. 调用和续接
 
@@ -26,9 +26,24 @@ Codex 和 Antigravity 主任务按本文调用本机外部只读探索、独立�
 - 主力通道不可用时：GPT 退无头 `codex_exec.py`；单路未限异构可回退当前宿主的本地零继承只读 Reviewer，否则报告缺口并提示启动 JOJOHub 或重新登录。L2 缺一路先恢复该路，不用另一路复评顶替。
 - 遇超时或断线先看已输出内容与心跳，能续接则续接；鉴权失效直接提示重新登录，不原地重试。
 
-## 3. OMP 与 CBC（经 JOJOHub 统一 ACP 透传）
+## 3. OMP（经 JOJOHub 统一 ACP 透传）
 
-OMP、CBC 及其他已注册 ACP Agent 统一经 **JOJOHub** 透传调用（一套入口复用长连接、按 `session_id` 续接，角色提示词或只读范围随调用传入，不在目标项目根目录留临时角色文件）。
+OMP 及其他已注册 ACP Agent 统一经 **JOJOHub** 透传调用（一套入口复用长连接、按 `session_id` 续接，角色提示词或只读范围随调用传入，不在目标项目根目录留临时角色文件）。只读评审统一走 `omp-ro`（已通过 `--no-tools --tools=read,grep,glob` 物理裁剪写/执行工具）。
+
+### OMP 模型默认与备选分档
+
+常规深度评审默认使用 **`tencent-intranet/claude-opus-5.5`** 配 **`medium`** 思考档（避免多轮读码下 `high` 思考拖慢耗时；仅极高风险并发/深水区问题按需显式升 `high`），**不用于 Swarm 过程内的中途切片快审**（留到 Swarm 全部停写收口后的最终整仓评审登场）。Swarm 过程内经 `@review-broker` 或中途波次调用 OMP 时，默认改用 **`tencent-intranet/deepseek-v4.1-flash`** 配 **`low`** 保持流水线速度。其余 3 个备选模型均**不支持 `medium` 且默认 `high` 极易发散空转**，按任务复杂度推荐或选用时必须配对应思考档：
+
+| 档位 | 模型 ID（`omp-ro` / `omp`） | 必配思考档 | 适用复杂度与场景 |
+| --- | --- | --- | --- |
+| **默认主力（终审/深水区）** | `tencent-intranet/claude-opus-5.5` | `medium`（深水区按需 `high`） | 常规外部探索、重要 Grill、正式 Spec 评审、**Swarm 完成后最终整仓把关**与 L1/L2 深度评审（不用于 Swarm 中途快审） |
+| **Swarm 过程快审 · 中等复核** | `tencent-intranet/deepseek-v4.1-flash` | **`low`**（禁留默认 `high`） | **Swarm 过程内 `@review-broker` 切片/波次快审默认**、中等复杂度代码排查、定向 diff 复核、精确行号与跨模块追踪 |
+| **备选 · 轻量极速初筛** | `tencent-intranet/hy4flash` | 默认（免调参） | 轻量检索核对、中小范围代码排查、长日志/文本快速摘要 |
+| **备选 · 单仓取证梳理** | `tencent-intranet/hy4std` | **`auto`**（禁留默认 `high`） | 单仓深度取证、中文方案梳理与总结（避开超长跨仓多文件上下文防卡死） |
+
+**OMP 派发提示**：
+- OMP 的 `read` 工具读大文件时会自动折叠函数体，容易触发模型反复追读；派发审查时小 diff 直接内联，大文件明确给出起止行号（或提示按行号范围读取）。
+- `hy4flash` / `hy4std` 偶发在正文流前夹带英文读码旁白；派发提示词里要求跳过过程旁白、直接输出最终中文结论。
 
 ## 4. 结果与证据
 

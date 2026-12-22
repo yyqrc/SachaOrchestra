@@ -25,7 +25,6 @@ PATH_KINDS = {"project-relative", "external-absolute"}
 SPEC_DIRECTORY_PATTERN = "<YYYY-MM-DD>-<short-slug>/"
 SPEC_FILE_NAME = "spec.md"
 ROADMAP_FILE_PATTERN = "<YYYY-MM-DD>-<short-slug>-roadmap.md"
-CONTEXT_FILE_NAME = "CONTEXT.md"
 MACHINE_ABSOLUTE_PATH = re.compile(
     r"(?:^|[\s`'\"(\[{=:;,])(?:[A-Za-z]:[\\/]|\\\\|//|/(?!/)|~[\\/]|file:[/]+)",
     re.IGNORECASE,
@@ -86,9 +85,9 @@ def path_separator(value: str) -> str:
     return "\\" if re.match(r"^(?:[A-Za-z]:\\|\\\\)", value) else "/"
 
 
-def spec_paths(base: str) -> tuple[str, str]:
+def spec_root(base: str) -> str:
     sep = path_separator(base)
-    return f"{base}{sep}plan", f"{base}{sep}{CONTEXT_FILE_NAME}"
+    return f"{base}{sep}plan"
 
 
 def config_path(project: Path, error: type[RuntimeError]) -> Path:
@@ -169,11 +168,14 @@ def parse_project_config(data: bytes, error: type[RuntimeError]) -> dict:
     if config["scm_provider"] not in (None, "git", "svn", "none"):
         raise error("Project configuration has invalid SCM provider")
     spec = config["spec_storage"]
-    fields(spec, "base root_kind root portability context_path directory_pattern file_name", "Spec")
+    legacy_context = " context_path" if "context_path" in spec else ""
+    fields(spec, "base root_kind root portability directory_pattern file_name" + legacy_context, "Spec")
     location(spec, "Spec")
     string(spec["base"], "Spec base")
-    if (spec["root"], spec["context_path"]) != spec_paths(spec["base"]):
-        raise error("Project configuration Spec and Context paths are inconsistent with Spec base")
+    if legacy_context:
+        string(spec["context_path"], "Spec context_path")
+    if spec["root"] != spec_root(spec["base"]):
+        raise error("Project configuration Spec root is inconsistent with Spec base")
     if spec["directory_pattern"] != SPEC_DIRECTORY_PATTERN or spec["file_name"] != SPEC_FILE_NAME:
         raise error("Project configuration has an unsupported Spec path pattern")
     roadmap = config["roadmap_storage"]

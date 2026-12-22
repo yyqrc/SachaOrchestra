@@ -88,7 +88,7 @@
 
 #### 3.2.1 选路
 
-遵循[选路共用原则](../external-agents.md#选路共用原则)：执行与实证验收优先 GPT；重要 Grill、前端方向把关、方案评审与 L1 结果评审优先调用本机 **Gemini**（`sacha-explorer` / `sacha-reviewer`）。L2 双模型评审默认由独立 Gemini + GPT 互补（用户指定 OMP/CBC 时启用对应客户端）。Gemini 不可用且只需一路结果时，可回退到未参与实现的 Codex 原生 `sacha_reviewer`，不自动降级到 OMP。
+遵循[选路共用原则](../external-agents.md#选路共用原则)：执行与实证验收优先 GPT；重要 Grill、前端方向把关、方案评审与 L1 结果评审优先调用本机 **Gemini**（`sacha-explorer` / `sacha-reviewer`）。L2 双模型评审默认由独立 Gemini + GPT 互补（用户指定 OMP 时启用对应客户端）。Gemini 不可用且只需一路结果时，可回退到未参与实现的 Codex 原生 `sacha_reviewer`，不自动降级到 OMP。
 
 #### 3.2.2 Gemini：Antigravity ACP
 

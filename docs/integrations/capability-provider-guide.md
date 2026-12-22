@@ -73,13 +73,13 @@ Setup 分别确认四类项目值，不得互相推导：
 | 配置 | Owner | 保存内容 | 不承担 |
 | --- | --- | --- | --- |
 | Skill loading | Provider catalog 或项目 Skill 正文评估、Setup/Human | canonical Skill、load policy | Skill 摘要、unit、Spec/文档路径、写入或运行授权 |
-| Spec storage root | Setup/Human、Planner/Explore 消费 | Spec base 派生的 Spec storage root、同一 Spec base 下的 Project Context path、portability、任务目录模式、`spec.md`；按需 `decisions.md` 同目录 | 是否需要发布项目文档 |
+| Spec storage root | Setup/Human、Planner/Explore 消费 | Spec base 派生的 Spec storage root、portability、任务目录模式、`spec.md`；按需 `decisions.md` 同目录 | 是否需要发布项目文档 |
 | Roadmap storage root | Setup/Human、Roadmap/document-project 消费 | 明确提供并原样保存的 Roadmap root、portability、`<YYYY-MM-DD>-<short-slug>-roadmap.md` 文件模式 | Spec 分组决定、Roadmap 正文或实施授权 |
-| Project documentation | Setup/Human、Documentation writer 消费 | Project Documentation root 原值、portability、write authorization；可选 template catalog path kind/path | Spec/Review/Handoff 权威、provider mapping；不拥有 Project Context path，也不冻结 catalog manifest 或模板 hash |
+| Project documentation | Setup/Human、Documentation writer 消费 | Project Documentation root 原值、portability、write authorization；可选 template catalog path kind/path | Spec/Review/Handoff 权威、provider mapping；不冻结 catalog manifest 或模板 hash |
 
 Provider query 只展开公开 Skill 候选；不得选择 Spec base、Roadmap root、Project Documentation policy/root 或写入授权。四类值可在同一次 Setup 集中确认，但各自独立保存、rerun 分别保留。
 
-首次没有既有或显式 Spec storage root 时，Setup 推荐项目内 Spec storage root `docs/plan`。Human 显式配置时只提供 Spec base；Setup 派生 Spec storage root `<spec-base>/plan`，并把 Project Context path 定位到 `<spec-base>/CONTEXT.md`。Roadmap 另收独立 Roadmap root 并原样保存，例如 `G:\COD\iwiki\docs\roadmap`；Project Documentation 同样另收独立 root。三项配置不要求同 root 且不得互相推导。任务 path 为 Spec storage root 下的 `<YYYY-MM-DD>-<short-slug>/spec.md`，Roadmap path 为 Roadmap root 下的 `<YYYY-MM-DD>-<short-slug>-roadmap.md`。Setup 只保存/生成 path，不扫描历史任务，也不因配置自动创建正文。
+首次没有既有或显式 Spec storage root 时，Setup 推荐项目内 Spec storage root `docs/plan`。Human 显式配置时只提供 Spec base；Setup 派生 Spec storage root `<spec-base>/plan`。Roadmap 另收独立 Roadmap root 并原样保存，例如 `G:\COD\iwiki\docs\roadmap`；Project Documentation 同样另收独立 root。三项配置不要求同 root 且不得互相推导。任务 path 为 Spec storage root 下的 `<YYYY-MM-DD>-<short-slug>/spec.md`，Roadmap path 为 Roadmap root 下的 `<YYYY-MM-DD>-<short-slug>-roadmap.md`。Setup 只保存/生成 path，不扫描历史任务，也不因配置自动创建正文。
 
 ## Role 消费
 
@@ -92,7 +92,7 @@ Provider query 只展开公开 Skill 候选；不得选择 Spec base、Roadmap r
 
 Planner/Explore 消费 Provider 时，Provider 可按当前任务需要给出领域事实与 reference、约束、候选方案及推荐、需要 Human 决定的领域取舍、实施位置/依赖/数据边界，以及 A/B/C 验收输入和 Unknown。遇到术语或边界问题时，Provider 还可返回已有领域术语 owner/path、当前定义、代码/文档冲突、真实用例，以及可能改变方案的极值、生命周期、迁移或跨版本压力场景；没有 owner 时明确返回“无”。上述名称只是信息覆盖说明，不是固定输出 schema；实施越依赖顺序、owner、数据边界和领域约束，信息越接近可直接执行，只剩局部代码表达时停止细化。
 
-Provider 提供领域依据。Planner 和 Explore 管各自流程，批准 Spec 和启动 Executor 仍按 Sacha 的合同处理。Sacha 按 Project Integration 指定的路径读取项目上下文，并向用户交代术语澄清、审阅重点和最终建议。禁止为这些交接另增词汇或方案质疑能力、Provider 协议、决策关口、状态、字段或工作记录。
+Provider 提供领域依据。Planner 和 Explore 管各自流程，批准 Spec 和启动 Executor 仍按 Sacha 的合同处理。Sacha 向用户交代术语澄清、审阅重点和最终建议。禁止为这些交接另增词汇或方案质疑能力、Provider 协议、决策关口、状态、字段或工作记录。
 
 没有已确认的 Skill loading 条目时，沿项目规则和已有授权选择可用做法。Skill 不可见或前置不足时，按[领域技能加载](../../plugins/sacha-orchestra/skills/using-sacha/SKILL.md#领域技能加载)处理受影响部分，保留因此未完成的验证。
 

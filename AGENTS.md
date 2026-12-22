@@ -22,7 +22,7 @@
 | 角色的进入、动作和交付 | `skills/{explore,planner,executor,reviewer}/SKILL.md` |
 | 协调交接、Spec 收尾、项目文档 | `internal/{manager,closeout,document-project}/WORKFLOW.md`，仅按路径读取 |
 | 宿主调用、选型、回退、恢复和取证 | `adapters/<runtime>/runtime-adapter.md`，跨模型选路见 Codex 第 3.2 节、Antigravity 第 4 节 |
-| 外部只读调用、续接与回执 | `adapters/external-agents.md` 和 `scripts/{acp_common.py,omp_acp.py,cbc_acp.py}` |
+| 外部只读调用、续接与回执 | `adapters/external-agents.md` 和 `scripts/acp_common.py` |
 
 ## 按任务读取
 

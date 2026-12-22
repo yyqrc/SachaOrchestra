@@ -21,7 +21,6 @@
 | Project Integration（项目接入配置） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `using-sacha`、`setup-project`、角色技能、`document-project`、`roadmap` | 核对 `.sacha/project.json` 是否只放项目级配置与策略，不存任务进度或临时授权 |
 | 规范技能（canonical Skill） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `using-sacha`、`setup-project`、角色技能、适配器 | 核对技能身份能否按当前宿主目录唯一定位，以及别名或内部工作单元是否被误作技能身份 |
 | 技能加载策略 | [using-sacha](../plugins/sacha-orchestra/skills/using-sacha/SKILL.md#领域技能加载) | `using-sacha`、`setup-project`、四个角色技能 | 核对四种策略（`on-demand`、`change-authorized`、`review-only`、`risk-matched`）的读取条件和独立动作授权 |
-| Project Context（项目上下文） | [共同规则](../plugins/sacha-orchestra/core/invariants.md#术语) | `setup-project`、`document-project`、`planner` | 核对是否只保存跨任务稳定的项目术语和约束，不替代接入配置、任务状态或 Spec |
 | Spec（实施规格） | [Planner 技能](../plugins/sacha-orchestra/skills/planner/SKILL.md#spec-标准) | `using-sacha`、`manager`、`closeout`、四个角色技能、适配器 | 核对同一份已批准的 `spec.md` 是否仍是实施和评审基线，且不泄露 Sacha 内部术语 |
 | Spec 原位完成 | [Closeout 流程](../plugins/sacha-orchestra/internal/closeout/WORKFLOW.md#spec-原位完成) | `PLUGIN_DESIGN.md`、`using-sacha`、`planner`、`executor`、`closeout` | 核对是否到达已完成状态、是否只在原 Spec 内改状态行而不移动文件 |
 | 界面草稿与决定记录 | [界面草稿](../plugins/sacha-orchestra/skills/explore/SKILL.md#界面草稿) / [决定记录](../plugins/sacha-orchestra/skills/explore/SKILL.md#决定记录) | `interaction.md`、`explore`、`planner`、`roadmap`、`reviewer` | 核对决定是否进入 Spec，草稿和记录是否未被当作实施授权或运行证据 |

@@ -13,7 +13,7 @@
 工作流只负责决定谁承担任务、依赖怎么排、何时派发以及结果交回给谁——只有确实需要时才进入规划、协调或独立评审。各项核对随派发、写入或交付完成，已确认的选择、范围、授权和方案直接沿用；事实变化或恢复资料不足时，只补查受影响的部分。
 
 1. **授权与责任明确**：任务沿已确认的目标、范围和授权推进，每项工作和交接都有唯一负责方。调用角色、工具可用或转移上下文都不会自动扩大授权。
-2. **方案写到能直接实施**：[Planner 技能](plugins/sacha-orchestra/skills/planner/SKILL.md#spec-标准)负责把代表性输入、主要使用过程、必要设计和可观察验收写进 Spec；[Executor 技能](plugins/sacha-orchestra/skills/executor/SKILL.md#核对改动)根据[实施策略](plugins/sacha-orchestra/core/invariants.md#实施策略)选择允许的局部做法并验证。策略调整设计粒度与实施自主权，不改变入口、授权、独立性或验收。
+2. **方案写到能直接实施**：[Planner 技能](plugins/sacha-orchestra/skills/planner/SKILL.md#spec-标准)负责把必要设计、关键排除理由与可观察验收（涉及交互时含代表性输入与主要使用过程）写进 Spec；[Executor 技能](plugins/sacha-orchestra/skills/executor/SKILL.md#核对改动)根据[实施策略](plugins/sacha-orchestra/core/invariants.md#实施策略)选择允许的局部做法并验证。策略调整设计粒度与实施自主权，不改变入口、授权、独立性或验收。
 3. **每项判断只由一个文件负责**：核心规则管跨宿主共用底线，技能管各自职责内的做法，适配器管具体宿主工具怎么调；其他地方只保留引用和本处必要的说明。
 4. **复杂度与需求相称**：既要覆盖必要行为，也避免为重构本身增设层级。新增机制的依据和论证范围按[共同规则](plugins/sacha-orchestra/core/invariants.md#授权与范围)和[实施策略](plugins/sacha-orchestra/core/invariants.md#实施策略)判断。是否启动某步骤看真实条件，是否委派看独立性和实际收益，不为了派发人为拆分工作。
 5. **只读当前需要的规则，只存后续用得上的记录**：按当前要判断、实施、验收或恢复的内容决定读什么、记什么，同时保留使用方依赖的格式和入口。
@@ -28,8 +28,8 @@
 | [入口技能](plugins/sacha-orchestra/skills/using-sacha/SKILL.md) | 入口判断、按需加载、意图转折和恢复定位 | 各角色的动作细节 |
 | [Explore](plugins/sacha-orchestra/skills/explore/SKILL.md)、[Planner](plugins/sacha-orchestra/skills/planner/SKILL.md)、[Executor](plugins/sacha-orchestra/skills/executor/SKILL.md)、[Reviewer](plugins/sacha-orchestra/skills/reviewer/SKILL.md) | 各自进入、工作和交付，分别管探索材料、Spec、实施验收和独立裁决 | 未授权的其他职责、宿主调用细节 |
 | [Manager](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)、[Closeout](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)、[Document-Project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 依赖调度与五项派发单/四段交接、Spec 原位完成、按需模板套写技术文档 | 参与方的实际权限、独立评审裁决 |
-| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md#32-antigravity-acp) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md)与[Antigravity 触发规则](plugins/sacha-orchestra/rules/AGENTS.md) | 各宿主的发现、交互、原生子代理/Swarm/工作流、选型、独立任务、恢复和取证。Codex 支持原生子代理派发和逐次选模；Antigravity 以人类可见主会话作顶层主控，自上而下分流到 Swarm 团队并行（多单元/多波次/多路探索优先载体，含按责分档选模、中文公告板与外部评审 Broker）、原生子代理（硬隔离与单兵载体，双向 `send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程交接（插件内 `rules/AGENTS.md` 仅由 Antigravity 常驻加载作为轻量触发索引）。跨模型探索与独立评审在获准的 Gemini（Codex 主任务）与本机 Codex（Antigravity 主任务，已获桌面协同授权且底座在线时优先桌面共享协同；纯 Antigravity L1 可回退只读原生子代理）之间优先互配；OMP / CBC 启用限制见[外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md#选路共用原则) | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
-| [外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md) | 双宿主共用的调用、续接、回执、失败恢复和 OMP / CBC 配置 | 各宿主的选路与降级顺序 |
+| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md)及其[外部 Agent 调用说明](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md#32-antigravity-acp) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md)与[Antigravity 触发规则](plugins/sacha-orchestra/rules/AGENTS.md) | 各宿主的发现、交互、原生子代理/Swarm/工作流、选型、独立任务、恢复和取证。Codex 支持原生子代理派发和逐次选模；Antigravity 以人类可见主会话作顶层主控，自上而下分流到 Swarm 团队并行（多单元/多波次/多路探索优先载体，含主会话同族内按责分档选模、中文公告板与外部评审 Broker）、原生子代理（硬隔离与单兵载体，双向 `send_message` 持续沟通与档位选型）、局部 `run_workflow` 批处理与长程交接（插件内 `rules/AGENTS.md` 仅由 Antigravity 常驻加载作为轻量触发索引）。跨模型探索与独立评审在获准的 Gemini（Codex 主任务）与本机 Codex（Antigravity 主任务，已获桌面协同授权且底座在线时优先桌面共享协同；纯 Antigravity L1 可回退只读原生子代理）之间优先互配；OMP 启用规则见[外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md#选路共用原则) | 启动条件、工作能否开始、角色职责、通用流程和评审裁决 |
+| [外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md) | 双宿主共用的调用、续接、回执、失败恢复和 OMP 配置 | 各宿主的选路与降级顺序 |
 
 技能内的 `scripts`、`assets`、`references` 只实现该技能已声明的能力。Codex 和 Antigravity 共用核心规则和技能，具体调用和能力缺口由各自适配器处理。发布目录内只保留开放标准 `plugin.json` 和 Codex `.codex-plugin/plugin.json` 两份部署清单，部署和市场清单只记录版本、身份和入口。
 
@@ -44,7 +44,7 @@ flowchart LR
 
     subgraph L1["常驻隐式入口 (2 个)"]
         ROUTER["using-sacha 智能路由"]
-        CALL["call-agent 快捷调用 GPT / OMP / CBC / Gemini"]
+        CALL["call-agent 快捷调用 GPT / OMP / Gemini"]
     end
 
     subgraph L2["工程工作流与配置 (7 个显式技能 + 3 个内部流程)"]
@@ -92,7 +92,7 @@ flowchart LR
 
 - [`using-sacha`](plugins/sacha-orchestra/skills/using-sacha/SKILL.md)：默认智能入口，决定直接处理、进入专门步骤还是恢复既有工作。
 - `planner`、`executor`、`reviewer`、`explore`：显式角色入口，按本次请求的范围工作。
-- [`call-agent`](plugins/sacha-orchestra/skills/call-agent/SKILL.md)：薄入口外部协同技能，直接复用现有 GPT/Codex、OMP、CBC 与 Gemini 脚本，满足日常单次看方案、审改动、出思路或派活。
+- [`call-agent`](plugins/sacha-orchestra/skills/call-agent/SKILL.md)：薄入口外部协同技能，直接复用现有 GPT/Codex、OMP 与 Gemini 通道，满足日常单次看方案、审改动、出思路或派活。
 - [`roadmap`](plugins/sacha-orchestra/skills/roadmap/SKILL.md)：独立路线图入口；按需调用 `explore` 补齐事实，由 `document-project` 落盘，路线图规则负责判断何时建议另开规划任务。
 - [项目文档流程](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md)：由 `using-sacha` 接收显式文档/归档请求直接进入，按“找/推荐模板 → 拿真实事实套写 → 落盘回读”沉淀给人看的技术文档（默认按需触发，不做自动存档）。
 - [收尾流程](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)：由 `using-sacha` 接收标记 Spec 完成或组合请求进入，仅原位改状态行或转交文档沉淀。
@@ -129,7 +129,7 @@ flowchart TD
 
     ASK -->|"补充信息或要求调整"| EXPLORE
     ASK -->|"要求写或修订正式 Spec"| PLAN
-    ASK -->|"批准方案 + 授权实施 + 确认评审等级"| IMPLEMENT
+    ASK -->|"批准方案与实施授权（高风险时确认评审等级）"| IMPLEMENT
     ASK -->|"明确批准另开新任务接手"| MIGRATE["执行任务迁移 (见任务转移图) -> 来源结束"]
     ASK -->|"取消或本轮只交付已有结果"| RESULT
 
@@ -156,7 +156,7 @@ flowchart TD
 ```
 
 - 采用哪种方式由主任务按需要判断，已有决定和授权直接沿用；另开任务、向指定任务发消息、安装、发布或其他单独受控动作，仍分别核对授权。
-- 双主力宿主均已接入方案评审与分级结果评审：提交新正式 Spec 审阅前安排独立方案评审（外部不可用时按[替代条件](plugins/sacha-orchestra/adapters/external-agents.md#2-失败和恢复)核对已获准的独立路线，缺必需覆盖只能展示未评审草稿，不能据此放行）；请求实施批准时一并确认结果评审安排，交付前核对适用的验证和评审全部到位。
+- 双主力宿主均已接入方案评审与分级结果评审：提交新正式 Spec 审阅前安排独立方案评审（外部不可用时按[替代条件](plugins/sacha-orchestra/adapters/external-agents.md#2-失败和恢复)核对已获准的独立路线，缺必需覆盖只能展示未评审草稿，不能据此放行）；高风险变更请求实施批准时一并确认结果评审安排，交付前核对适用的验证和评审全部到位。
 - 探索阶段已经拍板清楚、在当前会话可直接落地的中小改动，拿到实施授权后直接实施，不无谓升级写完整 `spec.md`。
 - 路线图、文档、标记 Spec 完成和配置按第 2 节入口办理；协调见下图；另开新任务接手实施只在用户明确批准后走任务转移图。
 - 标记 Spec 完成与沉淀技术文档默认仅响应用户明确请求（不做自动存档）；作为验收条件的文档在交付前完成。
@@ -253,7 +253,7 @@ flowchart TD
 | 代理配置 | `setup-agents` | 创建、更新或核对用户级 Sacha 代理配置 | 配置 Codex 能力代理或 Antigravity ACP 角色与连接 | 只管用户级 Sacha 配置，实际能力以宿主调用为准 |
 | 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从发布 README 挑出最适用的 1–3 个一句话技能供选 | 对照发布 README 清单（排除自身和 `ggo`）推荐，无合适项则建议直接处理 | 独立一句话技能，选定前不执行 |
 | 委派复审 | [ggo](plugins/sacha-orchestra/skills/ggo/SKILL.md) | 把实施、必要单测与真实入口实测交给本机 Codex（GPT）并由当前会话复审闭环把关 | 委派 GPT 实现并完成单测与可执行的真实入口实测，主会话对照最初目标与已确认调整逐条核账复审（揪出擅自缩水、放松标准、遗漏、超范围与过度设计）并核对实测证据，小问题自决、不达标打回返修至达标，缺实测前提时停下询问不直接结案 | 独立一句话技能，不进入 `pick` 推荐，遵守既有授权与单写入者边界 |
-| 团队并行 | [sswarm](plugins/sacha-orchestra/skills/sswarm/SKILL.md) | 启动团队并行前先核对 Sacha 前置调研、规格/契约、文件归属与并发必要性，就绪后再拉起蜂群 | 检查事实、契约、并发单元数与单设备无争用条件，就绪后在 Antigravity 按适配器显式调用 `swarm`（按责分档选模、中文公告板、禁二级派发、可选轻量外部评审 Broker 与收口全量 diff 越界核对），非 Antigravity 宿主退回 `manager` 多单元协调 | 独立一句话技能，遵守既有授权、单层派发、单写入者与评审独立性边界 |
+| 团队并行 | [sswarm](plugins/sacha-orchestra/skills/sswarm/SKILL.md) | 启动团队并行前先核对 Sacha 前置调研、规格/契约、文件归属与并发必要性，就绪后再拉起蜂群 | 检查事实、契约、并发单元数与单设备无争用条件，就绪后在 Antigravity 按适配器显式调用 `swarm`（主会话同族内按责分档选模、中文公告板、禁二级派发、可选轻量外部评审 Broker 与收口全量 diff 越界核对），非 Antigravity 宿主退回 `manager` 多单元协调 | 独立一句话技能，遵守既有授权、单层派发、单写入者与评审独立性边界 |
 | 其他一句话技能 | [发布 README 清单](plugins/sacha-orchestra/README.md#一句话技能) | 提供 29 个独立的方法论、建模、交接与护栏快捷入口 | 完整清单与单句定义由发布 README 唯一维护，本文不重复抄写 | 均关闭隐式调用、仅手动触发 |
 
 上述三十二个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现各自声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。

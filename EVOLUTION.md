@@ -4,9 +4,15 @@
 
 ## 当前版本线
 
-- 当前发布版本：`3.0.3`。发布身份以 annotated tag `v3.0.3` 及远端核对结果为准。
-- 当前源码版本：`3.0.3`。
+- 当前发布版本：`3.0.4`。发布身份以 annotated tag `v3.0.4` 及远端核对结果为准。
+- 当前源码版本：`3.0.4`。
 - 暂无待发布改动。
+- `3.0.4` 固化 Antigravity Swarm 同族选模与异构评审快慢分流、完善 OMP 模型分档并清理 CBC 残留与 `context_path` 派生：
+  - **Swarm 同族优先与异构快慢分流**：在 `adapters/antigravity/runtime-adapter.md`、`rules/AGENTS.md`、`skills/sswarm/SKILL.md` 及 `adapters/external-agents.md` 明确 Swarm 成员默认锁在主会话同族模型内（核心开发不传 `model` 或选同族高档，轻量角色查 `models` 仅选同族低/中档，禁止因异族排前或配额略高跨族选 Claude）；同时为 `@review-broker` 建立 OMP 快慢分流（Swarm 过程内切片/波次快审默认 `tencent-intranet/deepseek-v4.1-flash` 配 `low`，`tencent-intranet/claude-opus-5.5` 配 `medium` 留到 Swarm 收口后的最终整仓评审登场）。
+  - **OMP 分档与去 CBC 残留**：在 `adapters/external-agents.md` 固化 OMP 默认主力与 3 款备选模型（`deepseek-v4.1-flash`/`low`、`hy4flash`、`hy4std`/`auto`）及读码派发提示，清理 `AGENTS.md`、`PLUGIN_DESIGN.md`、发布 `README.md`、双宿主适配器、`core/invariants.md` 与 `skills/call-agent/` 中旧 CBC 引用。
+  - **Planner 规格与送审门禁精修**：`skills/planner/SKILL.md` 明确仅获只读规划授权或关键前提未拍板前先在对话给草稿不直接落盘，`adaptive` 增补关键排除理由与失败保护，修订时原位删净已推翻旧条款并清理 `decisions.md`，统一 Spec 头部 `状态：<未开始|已完成>` 并重申缺失必需独立评审覆盖仅展示未评审草稿不放行实施。
+  - **移除 `context_path` 派生并兼容旧配置迁移**：`scripts/project_integration.py`、`skills/setup-project/scripts/integration_config.py` 及 `skills/setup-project/SKILL.md`、`core/invariants.md`、`docs/CONTEXT.md`、`docs/integrations/capability-provider-guide.md` 移除 `Project Context` / `spec_storage.context_path` 派生（解析旧 `.sacha/project.json` 时仍兼容读取并在刷新写入时自动清理），同步在 `tests/test_setup_project.py` 补齐迁移单测。
+  - 该版经全量 179 项单测、4 项受影响技能校验（`call-agent`/`planner`/`setup-project`/`sswarm`）、`git diff --check` 与 `release.py publish` 机器发布门禁核实。
 - `3.0.3` 清理 Antigravity 常驻触发规则的官话黑话：
   - 将 `plugins/sacha-orchestra/rules/AGENTS.md` 中的“高噪提纯下沉、可独立交付切片、按责分档、收口全量 diff 越界核对底线”等内部行话改写为直白中文，保留原有子代理单层派发、Swarm 触发前置、大命令委派与选模规则不变。
   - 该版经残留黑话扫描、`git diff --check` 与 `release.py publish` 机器发布门禁核实。

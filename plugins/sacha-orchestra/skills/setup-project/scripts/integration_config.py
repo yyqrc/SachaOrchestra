@@ -204,7 +204,7 @@ def _normalize_spec_storage(
         label="spec_base",
     )
     spec_base = base["root"].rstrip("/\\")
-    spec_storage_root, context = shared.spec_paths(spec_base)
+    spec_storage_root = shared.spec_root(spec_base)
     location, storage_warnings = _normalize_storage_root(
         root,
         root_kind=root_kind,
@@ -215,7 +215,6 @@ def _normalize_spec_storage(
     return {
         **location,
         "base": spec_base,
-        "context_path": context,
         "directory_pattern": shared.SPEC_DIRECTORY_PATTERN,
         "file_name": shared.SPEC_FILE_NAME,
     }, warnings

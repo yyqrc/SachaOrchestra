@@ -673,6 +673,7 @@ Inspect project state and return a bounded report.
         )
         self.assertEqual("committed", configured["transaction"])
         self.assertEqual(str(external_spec / "plan"), configured["spec_storage"]["root"])
+        self.assertNotIn("context_path", configured["spec_storage"])
         self.assertEqual("non-portable", configured["spec_storage"]["portability"])
         self.assertEqual("spec.md", configured["spec_storage"]["file_name"])
         self.assertEqual("docs/archive", configured["documentation"]["root"])
@@ -695,6 +696,22 @@ Inspect project state and return a bounded report.
         self.assertEqual("no_changes", preserved["transaction"])
         self.assertEqual(str(external_spec / "plan"), preserved["spec_storage"]["root"])
         self.assertEqual("docs/archive", preserved["documentation"]["root"])
+
+        legacy_payload = json.loads(content)
+        legacy_payload["spec_storage"]["context_path"] = str(external_spec / "CONTEXT.md")
+        workflow.write_text(json.dumps(legacy_payload, indent=2) + "\n", encoding="utf-8")
+        migrated = generator.run_setup(
+            generator.SetupConfig(
+                project_root=project,
+                manage_agents=False,
+                scm_provider="none",
+                expected_project_config_sha256=digest(workflow),
+            ),
+            write=True,
+        )
+        self.assertEqual("committed", migrated["transaction"])
+        self.assertNotIn("context_path", migrated["spec_storage"])
+        self.assertNotIn("context_path", json.loads(workflow.read_text(encoding="utf-8"))["spec_storage"])
 
         nested_plan_project = self.root / "nested-plan-base"
         nested_plan_project.mkdir()
