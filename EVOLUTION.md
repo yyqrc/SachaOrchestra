@@ -4,9 +4,13 @@
 
 ## 当前版本线
 
-- 当前发布版本：`3.0.4`。发布身份以 annotated tag `v3.0.4` 及远端核对结果为准。
-- 当前源码版本：`3.0.4`。
+- 当前发布版本：`3.0.5`。发布身份以 annotated tag `v3.0.5` 及远端核对结果为准。
+- 当前源码版本：`3.0.5`。
 - 暂无待发布改动。
+- `3.0.5` 升级 `planner` 可执行验收与实际生产入口/工具取证细则，并同步调整 `reviewer` 方案与结果评审重心：
+  - **Planner 验收细化**：在 `skills/planner/SKILL.md` 的 `adaptive` 第 4 项“可证伪的验收标准”下按需细化用例要素（正向、保留行为/关闭态、致命异常反例或禁止副作用、覆盖数据/兼容/删除/并发高风险、重构功能等价与性能同条件实测、缺陷改前基线与偶发重复采样、界面沿用主要使用过程补边界态）与实际生产入口/工具取证要求（将调试器、界面/设备/图形/浏览器等 MCP 或自动化入口纳入验收并标明是否为必需验证，写清稳定入口标识、触发路径、固定条件与观测断言，易变参数写成环境前提、不写死脆弱底层参数），不新增独立章节或固定表格。
+  - **Reviewer 重心同步**：在 `skills/reviewer/SKILL.md` 保留原有目标/范围/可实施性、全变更集与调用链联动检查的基础上，方案评审增补既有模式贴合度与验收设计红队拷问；结果评审增补无 Spec 基线兼容、区分必需入口外部前提缺失（`Blocked`）与可补未补/无效（`Needs Evidence`）并对齐画面缺证据口径、按业务语义核对测试断言与被 mock 边界，并将测试盲区严格限定在本次改动引入或加重的风险。
+  - 该版经 OMP 双模型独立评审两轮复核通过（`claude-opus-5.5`/`medium` 与 `deepseek-v4.1-flash`/`low`，首轮修订闭环、二轮均判 `Accepted with follow-up` 并收口 3 处轻微措辞对齐）、`validate_skill.py`（`planner`/`reviewer`）、`cprobe` 空白检查与 `release.py publish` 机器发布门禁核实。
 - `3.0.4` 固化 Antigravity Swarm 同族选模与异构评审快慢分流、完善 OMP 模型分档并清理 CBC 残留与 `context_path` 派生：
   - **Swarm 同族优先与异构快慢分流**：在 `adapters/antigravity/runtime-adapter.md`、`rules/AGENTS.md`、`skills/sswarm/SKILL.md` 及 `adapters/external-agents.md` 明确 Swarm 成员默认锁在主会话同族模型内（核心开发不传 `model` 或选同族高档，轻量角色查 `models` 仅选同族低/中档，禁止因异族排前或配额略高跨族选 Claude）；同时为 `@review-broker` 建立 OMP 快慢分流（Swarm 过程内切片/波次快审默认 `tencent-intranet/deepseek-v4.1-flash` 配 `low`，`tencent-intranet/claude-opus-5.5` 配 `medium` 留到 Swarm 收口后的最终整仓评审登场）。
   - **OMP 分档与去 CBC 残留**：在 `adapters/external-agents.md` 固化 OMP 默认主力与 3 款备选模型（`deepseek-v4.1-flash`/`low`、`hy4flash`、`hy4std`/`auto`）及读码派发提示，清理 `AGENTS.md`、`PLUGIN_DESIGN.md`、发布 `README.md`、双宿主适配器、`core/invariants.md` 与 `skills/call-agent/` 中旧 CBC 引用。
