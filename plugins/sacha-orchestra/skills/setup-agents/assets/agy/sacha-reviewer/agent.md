@@ -4,8 +4,8 @@ name: sacha-reviewer
 description: 负责 Sacha 方案与实施结果的独立只读评审。
 mainAgent: true
 subagent: false
-tools: [view_file, grep_search]
-commandExecutionPolicy: off
+tools: [view_file, grep_search, run_command]
+commandExecutionPolicy: auto
 mcpServers: []
 skills: []
 plugins: []

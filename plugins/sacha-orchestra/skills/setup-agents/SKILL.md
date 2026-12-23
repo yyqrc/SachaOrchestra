@@ -17,7 +17,7 @@ description: 仅在用户明确要求配置或检查 Sacha 管理的 Codex 或 A
    - [研究代理](assets/sacha-researcher.toml)只读代码、资料和运行状态，关闭 Shell 与 Apps。
    - [Reviewer](assets/sacha-reviewer.toml)可执行评审所需验证并产生已授权临时状态；[Executor](assets/sacha-executor.toml)实施并验证获授权工作单元。
    - 三类模板都关闭自动 Skill instructions、bundled Skills、Memory 和权限请求，模型和推理强度由适配器在每次派发时指定。
-3. **Antigravity**：在 `~/.gemini/config/agents/<name>/agent.md` 下管理 [Explorer](assets/agy/sacha-explorer/agent.md) 和 [Reviewer](assets/agy/sacha-reviewer/agent.md) 模板，不固定模型；Reviewer 提示词允许跑只读核查命令，不改代码或派发子代理（模板 `commandExecutionPolicy` 当前仍保留 `off`，待核实 `agy` 可选档位后再决定是否放开）。
+3. **Antigravity**：在 `~/.gemini/config/agents/<name>/agent.md` 下管理 [Explorer](assets/agy/sacha-explorer/agent.md) 和 [Reviewer](assets/agy/sacha-reviewer/agent.md) 模板，均不固定模型：Explorer 仅开放读文件和搜索（`commandExecutionPolicy: off`）；Reviewer 开放 `run_command` 与 `commandExecutionPolicy: auto` 以便运行只读核查命令，不改代码或派发子代理。
 
 ## 动作顺序
 

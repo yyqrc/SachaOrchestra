@@ -80,6 +80,35 @@ class SetupAgentsTests(unittest.TestCase):
         self.assertEqual(3, len(both["written_paths"]))
         self.assertEqual("no_changes", invoke("both", "--write")["transaction"])
 
+    def test_agy_reviewer_allows_auto_run_command_and_upgrades_legacy_off_template(self):
+        explorer = next(d for d in setup_agents.AGY_DEFINITIONS if d.name == "sacha-explorer")
+        reviewer = next(d for d in setup_agents.AGY_DEFINITIONS if d.name == "sacha-reviewer")
+        reviewer_bytes = reviewer.template_path.read_bytes()
+        self.assertIn(b"tools: [view_file, grep_search, run_command]\n", reviewer_bytes)
+        self.assertIn(b"commandExecutionPolicy: auto\n", reviewer_bytes)
+        explorer_bytes = explorer.template_path.read_bytes()
+        self.assertIn(b"tools: [view_file, grep_search]\n", explorer_bytes)
+        self.assertIn(b"commandExecutionPolicy: off\n", explorer_bytes)
+
+        for bad in (
+            reviewer_bytes.replace(b"commandExecutionPolicy: auto", b"commandExecutionPolicy: off"),
+            reviewer_bytes.replace(b"commandExecutionPolicy: auto", b"commandExecutionPolicy: true"),
+            reviewer_bytes.replace(b"tools: [view_file, grep_search, run_command]", b"tools: [view_file, grep_search]"),
+        ):
+            with self.assertRaises(setup_agents.SetupAgentsError):
+                setup_agents.validate_agy_definition(bad, reviewer)
+
+        config = self.root / "upgrade" / ".gemini" / "config"
+        target = config / reviewer.target_relative
+        target.parent.mkdir(parents=True)
+        legacy = reviewer_bytes.replace(
+            b"tools: [view_file, grep_search, run_command]", b"tools: [view_file, grep_search]"
+        ).replace(b"commandExecutionPolicy: auto", b"commandExecutionPolicy: off")
+        target.write_bytes(legacy)
+        upgraded = self.apply(target="agy", agy_config=config)
+        self.assertEqual("written", upgraded["transaction"])
+        self.assertEqual(reviewer_bytes, target.read_bytes())
+
     def test_agy_setup_verifies_once_before_saving_the_connection(self):
         agy_dir = self.root.resolve() / ".gemini" / "config"
         path = self.root.resolve() / ".sacha" / "agy.json"

@@ -168,17 +168,24 @@ def agy_frontmatter(data: bytes) -> list[str]:
     raise SetupAgentsError("missing managed Antigravity frontmatter or instructions")
 
 
+AGY_ROLE_POLICIES = {
+    "sacha-explorer": ("[view_file, grep_search]", "off"),
+    "sacha-reviewer": ("[view_file, grep_search, run_command]", "auto"),
+}
+
+
 def validate_agy_definition(data: bytes, definition: AgentDefinition) -> None:
     # The shipped templates use flat keys and YAML flow lists. Only these
     # controlled fields participate in ownership and verification.
     lines = agy_frontmatter(data)
     fields = dict(line.split(": ", 1) for line in lines if ": " in line)
+    tools, policy = AGY_ROLE_POLICIES[definition.name]
     expected = {
         "name": definition.name,
         "mainAgent": "true",
         "subagent": "false",
-        "tools": "[view_file, grep_search]",
-        "commandExecutionPolicy": "off",
+        "tools": tools,
+        "commandExecutionPolicy": policy,
         "mcpServers": "[]",
         "skills": "[]",
         "plugins": "[]",
