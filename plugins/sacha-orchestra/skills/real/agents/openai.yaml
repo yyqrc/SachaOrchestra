@@ -1,0 +1,5 @@
+interface:
+  display_name: "Real"
+  short_description: "不改代码，按实际运行环境复核权限与防御设计，区分真实可达风险与假想威胁"
+policy:
+  allow_implicit_invocation: false
