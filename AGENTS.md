@@ -20,8 +20,8 @@
 | 授权、写入、评审独立性、证据、完成状态与术语 | `core/invariants.md` |
 | 进度、实测展示、决策与等待 | `core/interaction.md` |
 | 角色的进入、动作和交付 | `skills/{explore,planner,executor,reviewer}/SKILL.md` |
-| 协调交接、Spec 收尾、项目文档 | `internal/{manager,closeout,document-project}/WORKFLOW.md`，仅按路径读取 |
-| 宿主调用、选型、回退、恢复和取证 | `adapters/<runtime>/runtime-adapter.md`，跨模型选路见 Codex 第 3.2 节、Antigravity 第 4 节 |
+| 协调交接、Spec 收尾与项目文档 | `internal/{manager,document-project}/WORKFLOW.md`，仅按路径读取 |
+| 宿主调用、选型、回退、恢复和证据核对 | `adapters/<runtime>/runtime-adapter.md`，跨模型选路见 Codex 第 3.2 节、Antigravity 第 4 节 |
 | 外部只读调用、续接与回执 | `adapters/external-agents.md` 和 `scripts/acp_common.py` |
 
 ## 按任务读取
@@ -62,7 +62,7 @@
 | --- | --- |
 | 开发文档、核心规则、适配器或技能纯正文 | 核对负责位置、使用方、语义和链接，用 `cprobe` 检查差异 |
 | 技能前置元数据或 `agents/openai.yaml` | 对受影响技能跑 `scripts/validate_skill.py`（结构校验不代替语义核对） |
-| 部署清单、技能目录、代理元数据、资源或打包路径 | 核对部署身份、使用方、元数据、发布目录可达性与打包路径 |
+| 改动涉及部署清单、技能目录、代理元数据、资源或打包路径 | 核对部署身份、使用方、元数据、发布目录可达性与打包路径 |
 | 生产脚本、解析器、生成器或数据接口 | 在隔离临时目录通过真实入口跑最小测试，按风险覆盖成功、失败、副作用、重复执行、恢复和禁止行为；横跨完整测试面时跑全量测试 |
 | 触发、流转、派发、返回或宿主调用语义 | 修复已观察行为问题、涉及高风险改动或用户要求验收时跑对应真实场景，其余核对源码与使用方 |
 
