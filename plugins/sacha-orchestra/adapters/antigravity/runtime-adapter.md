@@ -106,7 +106,7 @@ python -B <codex_exec.py> --cwd <目录> --prompt-file <UTF-8> --result-file <JS
 
 ### 4.3 本机 OMP ACP
 
-统一走 **JOJOHub ACP 透传**（一套入口复用长连接、按 `session_id` 续接复评，只读深度/终审默认走 `omp-ro` + `tencent-intranet/gpt-6.2-astra` / `medium`，Swarm 过程内切片快审默认走 `tencent-intranet/deepseek-v4.1-flash` / `low`，需 Claude 异构深审时按需点名 `claude-opus-5.5` / `medium`）；备选模型按复杂度选型、角色边界、靶子聚焦与核对规则见[外部 Agent 共用约定](../external-agents.md#3-omp经-jojohub-统一-acp-透传)。
+统一走 **JOJOHub ACP 透传**（一套入口复用长连接、按 `session_id` 续接复评，只读深度/终审默认走 `omp-ro` + `tencent-intranet/gpt-6.2-astra` / `medium`，Swarm 过程内切片快审与本地规则/文档/Lint 审阅及瘦身复核默认走 `tencent-intranet/deepseek-v4.1-flash` / `low`，需 Claude 异构深审时按需点名 `claude-opus-5.5` / `medium`）；外派信任边界与复评约束、备选模型按复杂度选型、靶子聚焦与核对规则见[外部 Agent 共用约定](../external-agents.md)。
 
 ## 5. 独立用户会话：迁移与后续规划
 

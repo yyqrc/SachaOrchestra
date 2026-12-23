@@ -4,9 +4,14 @@
 
 ## 当前版本线
 
-- 当前发布版本：`3.0.6`。发布身份以 annotated tag `v3.0.6` 及远端核对结果为准。
-- 当前源码版本：`3.0.6`。
+- 当前发布版本：`3.0.7`。发布身份以 annotated tag `v3.0.7` 及远端核对结果为准。
+- 当前源码版本：`3.0.7`。
 - 暂无待发布改动。
+- `3.0.7` 补齐无继承外部评审防过度防御护栏、返修复评硬上限与模型务实分工：
+  - **外派评审信任边界与阻断门槛**：在 `adapters/external-agents.md` 新增「外派审阅必附信任边界与复评约束」，要求 `omp-ro` 等外部无继承审阅进程在派发单显式写明运行环境、同仓同用户可信边界、阻断门槛与禁扩防区；同步在 `skills/reviewer/SKILL.md`、`skills/setup-agents/assets/agy/sacha-reviewer/agent.md` 及双宿主适配器（`antigravity/runtime-adapter.md`、`codex/runtime-adapter.md`）建立引用与独立模板约束。
+  - **返修复评 `/real` 甄别与 2 轮硬上限**：在 `skills/executor/SKILL.md`、`skills/planner/SKILL.md` 与 `skills/reviewer/SKILL.md` 明确收回外部意见先按 `/real` 甄别并允许按依据驳回跨信任边界的过度防御项，设定自动返修复评硬上限 2 轮（第 2 轮仅验闭环与直接回归，禁止对着防御补丁继续叠加新层级设防；单次返修拟新增超 100 行纯校验/防御代码或新跨进程协议/解析状态机先过 `/real` 或停问）。
+  - **务实模型分工补充**：保持 `tencent-intranet/gpt-6.2-astra`（`medium`）为常规深度与终审默认主力，将本地规则/文档/Lint 脚本评审及怀疑过度防御时的独立瘦身复核明确归口 `deepseek-v4.1-flash`（`low`），并在双宿主适配器提示避免让 `gpt-6.2-astra` / `gpt-6.2-sol` 在无边界约束下对本地辅助脚本做完备解析式追审。
+  - 该版经全量 179 项单测、4 项受影响技能校验（`reviewer`/`executor`/`planner`/`setup-agents`）、零继承只读黑盒 `/gap` 链接与同步核查、`git diff --check` 及 `release.py publish` 机器发布门禁核实。
 - `3.0.6` 新增 `/real` 与 `/guard` 两条工程护栏技能、升级 `/cure` 规则散文上移审计，并切换 OMP 默认主力为 `gpt-6.2-astra:medium`：
   - **新增第六/第七工程支柱（`/real` 与 `/guard`）**：新增纯手动一句话技能 `skills/real/`（按实际运行环境与信任边界区分真实可达风险与假想威胁、删去过度防御）与 `skills/guard/`（受灰度/特性/降级开关保护路径须入口早返回或显式 `if/else` 隔离，禁为精简折叠破坏关态可审计性），同步落入 `core/invariants.md`、`skills/executor/SKILL.md`、`skills/reviewer/SKILL.md`、发布 `README.md`、`PLUGIN_DESIGN.md`、`tests/validate_release_coherence.py` 与 `tests/test_release.py`（公开技能总数更新为 43，一句话技能 34）。
   - **升级 `/cure` 规则审计优先级**：在 `skills/cure/SKILL.md` 与 `agents/openai.yaml` 扩展为同时支持审计指定规则/规范文档中的散文条款，优先级调整为“架构消除 → 类型/行为测试 → 脚本化 lint/CI → 文档/规则散文（最后手段）”，并支持构造最小违规样例反验。
