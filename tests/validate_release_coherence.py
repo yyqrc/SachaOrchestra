@@ -22,13 +22,10 @@ SKILLS = PLUGIN / "skills"
 PUBLIC_SKILLS = (
     "100x", "call-agent", "copy", "crazy", "cure", "day1", "decode", "delta", "echo", "executor", "explore", "funnel", "gap", "ggo", "grill", "guard", "halt",
     "handoff", "invariant", "map", "no-comments", "pick", "planner", "prove", "pure", "real", "repro", "reviewer",
-    "ripple", "roadmap", "roast", "root", "setup-agents", "setup-project",
+    "ripple", "roadmap", "roast", "root", "setup-agents",
     "sharpen", "sketch", "sswarm", "stage", "steal", "trim", "unslop", "using-sacha", "why",
 )
 
-SETUP_PROJECT_SCRIPT = (
-    PLUGIN / "skills" / "setup-project" / "scripts" / "generate_project_integration.py"
-)
 SETUP_AGENTS_SCRIPT = (
     PLUGIN / "skills" / "setup-agents" / "scripts" / "setup_agents.py"
 )
@@ -40,13 +37,8 @@ REQUIRED_ENTRYPOINTS = (
     PLUGIN / "README.md",
     PLUGIN / "core" / "invariants.md",
     PLUGIN / "core" / "interaction.md",
-    SETUP_PROJECT_SCRIPT,
-    SETUP_PROJECT_SCRIPT.with_name("integration_config.py"),
-    SETUP_PROJECT_SCRIPT.with_name("integration_discovery.py"),
-    SETUP_PROJECT_SCRIPT.with_name("skill_assessment.py"),
-    SETUP_PROJECT_SCRIPT.with_name("agents_block.py"),
-    SETUP_PROJECT_SCRIPT.parents[1] / "references" / "project-skill-evidence.md",
     SETUP_AGENTS_SCRIPT,
+    SETUP_AGENTS_SCRIPT.with_name("atomic_file.py"),
     SETUP_AGENT_ASSETS / "sacha-executor.toml",
     SETUP_AGENT_ASSETS / "sacha-researcher.toml",
     SETUP_AGENT_ASSETS / "sacha-reviewer.toml",
@@ -55,8 +47,6 @@ REQUIRED_ENTRYPOINTS = (
     PLUGIN / "adapters" / "codex" / "scripts" / "agy_acp.py",
     PLUGIN / "scripts" / "acp_common.py",
     PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_exec.py",
-    SETUP_PROJECT_SCRIPT.with_name("resolve_provider_queries.py"),
-    PLUGIN / "scripts" / "project_integration.py",
     INTERNAL / "manager" / "WORKFLOW.md",
     INTERNAL / "closeout" / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "WORKFLOW.md",

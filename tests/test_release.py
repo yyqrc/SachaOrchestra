@@ -226,8 +226,7 @@ class ReleaseScriptTests(unittest.TestCase):
                 "adapters/codex/scripts/agy_acp.py",
                 "scripts/acp_common.py",
                 "adapters/antigravity/scripts/codex_exec.py",
-                "skills/setup-project/scripts/resolve_provider_queries.py",
-                "scripts/project_integration.py",
+                "skills/setup-agents/scripts/atomic_file.py",
             ):
                 script = plugin / path
                 original = script.read_bytes()
@@ -246,7 +245,7 @@ class ReleaseScriptTests(unittest.TestCase):
                 finally:
                     script.write_bytes(original)
             skill_roots = sorted(path for path in (plugin / "skills").iterdir() if (path / "SKILL.md").is_file())
-            self.assertEqual(43, len(skill_roots))
+            self.assertEqual(42, len(skill_roots))
             assets = (
                 "README.md",
                 "adapters/antigravity/runtime-adapter.md",
@@ -255,7 +254,6 @@ class ReleaseScriptTests(unittest.TestCase):
                 "internal/document-project/assets/change-archive.md",
                 "internal/document-project/assets/roadmap.md",
                 "internal/document-project/assets/system-guide.md",
-                "skills/setup-project/references/project-skill-evidence.md",
                 "skills/setup-agents/assets/sacha-executor.toml",
                 "skills/setup-agents/assets/sacha-researcher.toml",
                 "skills/setup-agents/assets/sacha-reviewer.toml",
@@ -352,9 +350,8 @@ class ReleaseScriptTests(unittest.TestCase):
             "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-reviewer/agent.md": {
                 "tests.test_setup_agents"
             },
-            "plugins/sacha-orchestra/scripts/project_integration.py": {
-                "tests.test_setup_project",
-                "tests.test_skill_loading",
+            "plugins/sacha-orchestra/skills/setup-agents/scripts/atomic_file.py": {
+                "tests.test_setup_agents"
             },
         }
         for path, expected in cases.items():
@@ -363,18 +360,6 @@ class ReleaseScriptTests(unittest.TestCase):
                     "0.1.0", [path], deltas={path: ("before\n", "after\n")}
                 )
                 self.assertEqual(unittest_modules(commands), expected)
-
-    def test_setup_project_modules_select_both_setup_and_skill_loading_tests(self) -> None:
-        for name in (
-            "generate_project_integration.py", "integration_config.py", "integration_discovery.py",
-            "skill_assessment.py", "agents_block.py", "resolve_provider_queries.py",
-        ):
-            with self.subTest(module=name):
-                path = "plugins/sacha-orchestra/skills/setup-project/scripts/" + name
-                self.assertEqual(
-                    ["tests.test_setup_project", "tests.test_skill_loading"],
-                    release.narrow_test_modules([path], set()),
-                )
 
     def test_codex_external_acp_helpers_have_release_tests(self) -> None:
         adapter = SCRIPT.parents[1] / "plugins" / "sacha-orchestra" / "adapters" / "codex"
@@ -402,24 +387,9 @@ class ReleaseScriptTests(unittest.TestCase):
         adapter = SCRIPT.parents[1] / "plugins" / "sacha-orchestra" / "adapters" / "antigravity"
         helper = adapter / "scripts" / "codex_exec.py"
         self.assertTrue(helper.is_file())
-        path = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py"
+        helper = "plugins/sacha-orchestra/adapters/antigravity/scripts/codex_exec.py"
         self.assertEqual(
-            release.narrow_test_modules([path], set()), ["tests.test_cli_contracts", "tests.test_codex_exec"],
-        )
-
-    def test_shared_project_test_support_selects_all_consumers(self) -> None:
-        path = "tests/project_test_support.py"
-        commands = release.validation_commands(
-            "0.1.0",
-            [path],
-            deltas={path: ("before\n", "after\n")},
-        )
-        self.assertEqual(
-            unittest_modules(commands),
-            {
-                "tests.test_setup_project",
-                "tests.test_skill_loading",
-            },
+            release.narrow_test_modules([helper], set()), ["tests.test_cli_contracts", "tests.test_codex_exec"],
         )
 
     def test_runtime_scenario_paths_select_direct_tests(self) -> None:
@@ -473,10 +443,10 @@ class ReleaseScriptTests(unittest.TestCase):
             with_dependencies = [
                 *staged,
                 "scripts/release.py",
-                "plugins/sacha-orchestra/scripts/project_integration.py",
+                "plugins/sacha-orchestra/skills/setup-agents/scripts/atomic_file.py",
             ]
             self.assertEqual(
-                ["tests.test_cli_contracts", "tests.test_release", "tests.test_setup_project", "tests.test_skill_loading"],
+                ["tests.test_cli_contracts", "tests.test_release"],
                 release.narrow_test_modules(with_dependencies, deleted),
             )
 

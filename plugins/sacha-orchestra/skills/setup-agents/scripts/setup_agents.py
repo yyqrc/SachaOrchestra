@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    from project_integration import AtomicWriteConflict, change_file
+    from atomic_file import AtomicWriteConflict, change_file
 finally:
     del sys.path[0]
 

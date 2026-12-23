@@ -224,12 +224,9 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             "tests/test_skill_validation.py",
         ), "tests.test_skill_validation"),
         ((
-            "plugins/sacha-orchestra/skills/setup-project/scripts/",
-            "tests/test_setup_project.py",
-            "tests/project_test_support.py",
-            "plugins/sacha-orchestra/scripts/project_integration.py",
-        ), "tests.test_setup_project"),
-        (("plugins/sacha-orchestra/skills/setup-agents/scripts/", "tests/test_setup_agents.py"), "tests.test_setup_agents"),
+            "plugins/sacha-orchestra/skills/setup-agents/scripts/",
+            "tests/test_setup_agents.py",
+        ), "tests.test_setup_agents"),
         (("plugins/sacha-orchestra/skills/setup-agents/assets/",), "tests.test_setup_agents"),
         ((
             "plugins/sacha-orchestra/adapters/codex/scripts/agy_acp.py",
@@ -241,12 +238,6 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             "plugins/sacha-orchestra/scripts/acp_common.py",
             "tests/test_codex_exec.py",
         ), "tests.test_codex_exec"),
-        ((
-            "plugins/sacha-orchestra/skills/setup-project/scripts/",
-            "plugins/sacha-orchestra/scripts/project_integration.py",
-            "tests/test_skill_loading.py",
-            "tests/project_test_support.py",
-        ), "tests.test_skill_loading"),
         (
             (
                 "tests/test_runtime_scenario_verifiers.py",
@@ -266,11 +257,9 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
             ("tests/test_release.py", "tests.test_release"),
             ("tests/test_skill_validation.py", "tests.test_skill_validation"),
             ("tests/test_cli_contracts.py", "tests.test_cli_contracts"),
-            ("tests/test_setup_project.py", "tests.test_setup_project"),
             ("tests/test_setup_agents.py", "tests.test_setup_agents"),
             ("tests/test_agy_acp.py", "tests.test_agy_acp"),
             ("tests/test_codex_exec.py", "tests.test_codex_exec"),
-            ("tests/test_skill_loading.py", "tests.test_skill_loading"),
             ("tests/test_runtime_scenario_verifiers.py", "tests.test_runtime_scenario_verifiers"),
         )
         if test_path in deleted_paths
