@@ -1,0 +1,5 @@
+interface:
+  display_name: "Guard"
+  short_description: "不改代码，检查开关保护的改动是否显式隔离新旧路径，确认关开关可一眼退回旧行为"
+policy:
+  allow_implicit_invocation: false

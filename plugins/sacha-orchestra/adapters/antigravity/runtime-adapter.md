@@ -66,7 +66,7 @@
 - **主会话同族优先、同族内分档与配额热切**：Swarm 成员默认锁在**主会话同族模型**内——核心开发不传 `model`（沿用主会话）或显式选同族高档；建组前调 `swarm(action="models")` 核对同族实时 `quota_remaining` 并为 `@monitor`、外部评审中转 `@review-broker` 和纯机械收集选**同族低/中档**。**禁止因异族列表排前或配额略高（如 `100%` vs `90%`）而跨族选 Claude 等异族模型**；仅在用户明确指定、做异构模型评审/多模对照探索，或主模型族实际限流/配额告警时才允许跨族（必要时用 `swarm(action="model")` 对 `waiting` 成员原地热切；若跨池切入与外部评审同族模型，如实说明异构退化）。
 - **零 merge 优先隔离 + 五项派发单**：跨多仓或单仓文件天然零重叠切片，默认 `workspace: "inherit"`，在 `brief` 按[五项精简派发单与执行边框](../../internal/manager/WORKFLOW.md#派发等待与停写)顶部写死独占路径（`You own ONLY <精确路径>`，派发单验收即全部门槛、不加码不顺手修基线旧债）；高冲突单 Git 仓或需同仓边写边审再选 `share` / `branch`，`kill` 前经 Coordinator 串行合入主分支。
 - **中文公告板 & 防漏报**：Roster 名小写英文（`<= 24` 字符），`title` 和公告板交流一律自然中文；所有 `brief` 禁调 `swarm(add)` 衍生二级帮手，并约定完工或受阻前在公告板发 `[done]` / `[ready-for-review]` / `[blocked]`，按需配轻量 `@monitor` 防停滞，交付 `[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)`。
-- **外部独立评审 Broker 与快慢分流**：严禁 Swarm 成员直任正式 L1/L2 Reviewer 或对 Reviewer `fork`。需在 Swarm 过程内做切片/波次异构复核时配轻量 `@review-broker`，切片完工发 `@review-broker [ready-for-review]` 外呼独立进程异构 Reviewer（Codex / OMP）：经 OMP 外呼时**过程内默认用 `tencent-intranet/deepseek-v4.1-flash`（必设 `low`）做快速定向复核，不拉 `claude-opus-5.5` 拖慢流水线**；`claude-opus-5.5`（`medium`）留到 Swarm 全部停写收口后的最终整仓评审阶段再登场。同仓 `inherit` 多写手并发时，等该仓写入切片全部停写再启动整仓评审（或改用 `share`/`branch`/独立只读快照目录防撞车）。
+- **外部独立评审 Broker 与快慢分流**：严禁 Swarm 成员直任正式 L1/L2 Reviewer 或对 Reviewer `fork`。需在 Swarm 过程内做切片/波次异构复核时配轻量 `@review-broker`，切片完工发 `@review-broker [ready-for-review]` 外呼独立进程异构 Reviewer（Codex / OMP）：经 OMP 外呼时**过程内默认用 `tencent-intranet/deepseek-v4.1-flash`（必设 `low`）做快速定向复核**；最终整仓评审默认用 **`tencent-intranet/gpt-6.2-astra`（`medium`）**（需 Claude 异构视角或深水区复核时按需点名 `claude-opus-5.5` / `medium`，不拉 Opus 进中途快审）。同仓 `inherit` 多写手并发时，等该仓写入切片全部停写再启动整仓评审（或改用 `share`/`branch`/独立只读快照目录防撞车）。
 - **收口全量 diff 核对与清理**：全波次结束前，Coordinator 对涉及仓库跑 `git status` / `git diff` 核对零越界修改与必需验证，合入 `share`/`branch` 后调 `swarm(action="kill")` 清理成员。
 
 ### 3.3 Python 动态工作流（`run_workflow` 局部有界批处理）
@@ -106,7 +106,7 @@ python -B <codex_exec.py> --cwd <目录> --prompt-file <UTF-8> --result-file <JS
 
 ### 4.3 本机 OMP ACP
 
-统一走 **JOJOHub ACP 透传**（一套入口复用长连接、按 `session_id` 续接复评，只读深度/终审默认走 `omp-ro` + `tencent-intranet/claude-opus-5.5` / `medium`，Swarm 过程内切片快审默认走 `tencent-intranet/deepseek-v4.1-flash` / `low`）；备选模型按复杂度选型、角色边界、靶子聚焦与核对规则见[外部 Agent 共用约定](../external-agents.md#3-omp经-jojohub-统一-acp-透传)。
+统一走 **JOJOHub ACP 透传**（一套入口复用长连接、按 `session_id` 续接复评，只读深度/终审默认走 `omp-ro` + `tencent-intranet/gpt-6.2-astra` / `medium`，Swarm 过程内切片快审默认走 `tencent-intranet/deepseek-v4.1-flash` / `low`，需 Claude 异构深审时按需点名 `claude-opus-5.5` / `medium`）；备选模型按复杂度选型、角色边界、靶子聚焦与核对规则见[外部 Agent 共用约定](../external-agents.md#3-omp经-jojohub-统一-acp-透传)。
 
 ## 5. 独立用户会话：迁移与后续规划
 

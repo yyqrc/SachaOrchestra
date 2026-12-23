@@ -1,5 +1,5 @@
 interface:
   display_name: "Cure"
-  short_description: "针对重复出现的真实错误，按架构→类型/lint→测试→文档优先级给防错与旧错验证方案"
+  short_description: "针对重复真实错误或指定规则散文，按架构→类型/测试→lint/CI→文档优先级给防错上移方案"
 policy:
   allow_implicit_invocation: false

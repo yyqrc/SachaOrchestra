@@ -35,7 +35,7 @@
 
 ## 2. 产品入口
 
-全部 42 个公开技能中，`using-sacha` 和 `call-agent` 2 个常驻隐式入口（前者管工作流智能路由，后者管点名外部助手做单次普通协作）；其余 7 个工程/配置技能与 33 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
+全部 43 个公开技能中，`using-sacha` 和 `call-agent` 2 个常驻隐式入口（前者管工作流智能路由，后者管点名外部助手做单次普通协作）；其余 7 个工程/配置技能与 34 个一句话技能均关闭隐式调用，按手动触发或主流程路径按需读取。
 
 ```mermaid
 flowchart LR
@@ -58,9 +58,9 @@ flowchart LR
         MGR["internal/manager: 协调与迁移"]
     end
 
-    subgraph L3["一句话快捷技能 (33 个纯手动，清单见发布 README)"]
+    subgraph L3["一句话快捷技能 (34 个纯手动，清单见发布 README)"]
         PICK["pick: 从 README 清单推荐 1-3 个 (排除自身与 ggo)"]
-        THINK["思考、建模、交接与护栏类 (30 个，只提建议/先别改代码等)"]
+        THINK["思考、建模、交接与护栏类 (31 个，只提建议/先别改代码等)"]
         GGO["ggo: 委派 Codex 实施验证 + 主会话复审返修闭环"]
         SSWARM["sswarm: 前置核对调研/规格/并发性后拉起 Sacha Swarm"]
     end
@@ -98,7 +98,7 @@ flowchart LR
 - [收尾流程](plugins/sacha-orchestra/internal/closeout/WORKFLOW.md)：由 `using-sacha` 接收标记 Spec 完成或组合请求进入，仅原位改状态行或转交文档沉淀。
 - [内部协调流程](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)：仅由主任务在满足协调条件时读取。
 - [`setup-project`](plugins/sacha-orchestra/skills/setup-project/SKILL.md) 和 [`setup-agents`](plugins/sacha-orchestra/skills/setup-agents/SKILL.md)：只在用户明确要求时配置项目接入和用户级代理。
-- **三十三个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审，`sswarm` 负责在启动团队并行前核对前置调研、规格/契约与并发必要性并按规范拉起 Sacha Swarm，`stage` 负责复杂任务动手前按硬产物与相变点拆出阶段骨架，`handoff` 负责跨阶段换脑或零继承移交前压缩四段硬证据交接摘要。
+- **三十四个一句话技能**（见第 5 节与[发布 README](plugins/sacha-orchestra/README.md#一句话技能)）：纯手动快捷入口，不依赖角色切换；`pick` 负责按上下文推荐，`ggo` 负责委派本机 Codex 实施并由主会话闭环复审，`sswarm` 负责在启动团队并行前核对前置调研、规格/契约与并发必要性并按规范拉起 Sacha Swarm，`stage` 负责复杂任务动手前按硬产物与相变点拆出阶段骨架，`handoff` 负责跨阶段换脑或零继承移交前压缩四段硬证据交接摘要。
 
 ## 3. 日常工作流程
 
@@ -254,9 +254,9 @@ flowchart TD
 | 选单推荐 | [pick](plugins/sacha-orchestra/skills/pick/SKILL.md) | 结合当前上下文从发布 README 挑出最适用的 1–3 个一句话技能供选 | 对照发布 README 清单（排除自身和 `ggo`）推荐，无合适项则建议直接处理 | 独立一句话技能，选定前不执行 |
 | 委派复审 | [ggo](plugins/sacha-orchestra/skills/ggo/SKILL.md) | 把实施、必要单测与真实入口实测交给本机 Codex（GPT）并由当前会话复审闭环把关 | 委派 GPT 实现并完成单测与可执行的真实入口实测，主会话对照最初目标与已确认调整逐条核账复审（揪出擅自缩水、放松标准、遗漏、超范围与过度设计）并核对实测证据，小问题自决、不达标打回返修至达标，缺实测前提时停下询问不直接结案 | 独立一句话技能，不进入 `pick` 推荐，遵守既有授权与单写入者边界 |
 | 团队并行 | [sswarm](plugins/sacha-orchestra/skills/sswarm/SKILL.md) | 启动团队并行前先核对 Sacha 前置调研、规格/契约、文件归属与并发必要性，就绪后再拉起蜂群 | 检查事实、契约、并发单元数与单设备无争用条件，就绪后在 Antigravity 按适配器显式调用 `swarm`（主会话同族内按责分档选模、中文公告板、禁二级派发、可选轻量外部评审 Broker 与收口全量 diff 越界核对），非 Antigravity 宿主退回 `manager` 多单元协调 | 独立一句话技能，遵守既有授权、单层派发、单写入者与评审独立性边界 |
-| 其他一句话技能 | [发布 README 清单](plugins/sacha-orchestra/README.md#一句话技能) | 提供 30 个独立的方法论、建模、交接与护栏快捷入口 | 完整清单与单句定义由发布 README 唯一维护，本文不重复抄写 | 均关闭隐式调用、仅手动触发 |
+| 其他一句话技能 | [发布 README 清单](plugins/sacha-orchestra/README.md#一句话技能) | 提供 31 个独立的方法论、建模、交接与护栏快捷入口 | 完整清单与单句定义由发布 README 唯一维护，本文不重复抄写 | 均关闭隐式调用、仅手动触发 |
 
-上述三十三个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现各自声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
+上述三十四个独立一句话技能均关闭隐式调用、仅手动触发；技能只实现各自声明的能力，新增功能、入口、副作用或跨步骤接管须按[开发改动与决定](AGENTS.md#开发改动与决定)取得批准。
 
 ## 6. 开发维护入口
 

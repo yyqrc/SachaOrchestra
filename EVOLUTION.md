@@ -4,9 +4,14 @@
 
 ## 当前版本线
 
-- 当前发布版本：`3.0.5`。发布身份以 annotated tag `v3.0.5` 及远端核对结果为准。
-- 当前源码版本：`3.0.5`。
+- 当前发布版本：`3.0.6`。发布身份以 annotated tag `v3.0.6` 及远端核对结果为准。
+- 当前源码版本：`3.0.6`。
 - 暂无待发布改动。
+- `3.0.6` 新增 `/real` 与 `/guard` 两条工程护栏技能、升级 `/cure` 规则散文上移审计，并切换 OMP 默认主力为 `gpt-6.2-astra:medium`：
+  - **新增第六/第七工程支柱（`/real` 与 `/guard`）**：新增纯手动一句话技能 `skills/real/`（按实际运行环境与信任边界区分真实可达风险与假想威胁、删去过度防御）与 `skills/guard/`（受灰度/特性/降级开关保护路径须入口早返回或显式 `if/else` 隔离，禁为精简折叠破坏关态可审计性），同步落入 `core/invariants.md`、`skills/executor/SKILL.md`、`skills/reviewer/SKILL.md`、发布 `README.md`、`PLUGIN_DESIGN.md`、`tests/validate_release_coherence.py` 与 `tests/test_release.py`（公开技能总数更新为 43，一句话技能 34）。
+  - **升级 `/cure` 规则审计优先级**：在 `skills/cure/SKILL.md` 与 `agents/openai.yaml` 扩展为同时支持审计指定规则/规范文档中的散文条款，优先级调整为“架构消除 → 类型/行为测试 → 脚本化 lint/CI → 文档/规则散文（最后手段）”，并支持构造最小违规样例反验。
+  - **OMP 默认主力切换与读码提示对齐**：在 `adapters/external-agents.md` 与 `adapters/antigravity/runtime-adapter.md` 将 OMP 常规深度与 Swarm 收口终审默认主力从 `claude-opus-5.5` 切为 `tencent-intranet/gpt-6.2-astra`（`medium`），`claude-opus-5.5` 调整为 L2 异构互补/深水区按需备选（保持 L2 两路异构不重跑同族 GPT），Swarm 过程快审维持 `deepseek-v4.1-flash`（`low`），并同步 OMP `read` 超大文件（>2000 行 / 200KB）行号派发提示。
+  - 该版经 `tests.test_release` / `tests.test_skill_validation`（41 项全通）、`validate_skill.py`（`real`/`guard`/`cure`/`executor`/`reviewer` 全通）、`git diff --check` 与 `release.py publish` 机器发布门禁核实。
 - `3.0.5` 升级 `planner` 可执行验收与实际生产入口/工具取证细则，并同步调整 `reviewer` 方案与结果评审重心：
   - **Planner 验收细化**：在 `skills/planner/SKILL.md` 的 `adaptive` 第 4 项“可证伪的验收标准”下按需细化用例要素（正向、保留行为/关闭态、致命异常反例或禁止副作用、覆盖数据/兼容/删除/并发高风险、重构功能等价与性能同条件实测、缺陷改前基线与偶发重复采样、界面沿用主要使用过程补边界态）与实际生产入口/工具取证要求（将调试器、界面/设备/图形/浏览器等 MCP 或自动化入口纳入验收并标明是否为必需验证，写清稳定入口标识、触发路径、固定条件与观测断言，易变参数写成环境前提、不写死脆弱底层参数），不新增独立章节或固定表格。
   - **Reviewer 重心同步**：在 `skills/reviewer/SKILL.md` 保留原有目标/范围/可实施性、全变更集与调用链联动检查的基础上，方案评审增补既有模式贴合度与验收设计红队拷问；结果评审增补无 Spec 基线兼容、区分必需入口外部前提缺失（`Blocked`）与可补未补/无效（`Needs Evidence`）并对齐画面缺证据口径、按业务语义核对测试断言与被 mock 边界，并将测试盲区严格限定在本次改动引入或加重的风险。
