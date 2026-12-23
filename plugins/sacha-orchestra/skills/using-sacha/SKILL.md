@@ -19,7 +19,7 @@ description: >-
 - **正式实施与独立评审**：按授权范围和批准的 Spec 进入 [Executor](../executor/SKILL.md)；满足[评审条件](../reviewer/SKILL.md#进入评审)时交由零继承的 [Reviewer](../reviewer/SKILL.md) 独立复核。
 - **多单元协调与团队并行**：确有 2 个及以上可独立交付切片、多波次并行施工、依赖/并发归属安排，或需多路对照探索时，按 [Manager](../../internal/manager/WORKFLOW.md#进入协调) 与宿主适配器调度；单兵受限委派由主任务直接管理。
 - **标记 Spec 完成与项目文档**：用户明确要求把 Spec 标为完成、存档或写项目文档时，直接走[项目文档与 Spec 收尾](../../internal/document-project/WORKFLOW.md)。
-- **其他显式功能**：按用户明确请求进入 [Roadmap](../roadmap/SKILL.md) 或 [代理配置](../setup-agents/SKILL.md)。Roadmap 的写入授权只限于那份路线图。
+- **其他显式功能**：按用户明确请求进入 [代理配置](../setup-agents/SKILL.md)。
 
 ## 最小加载
 

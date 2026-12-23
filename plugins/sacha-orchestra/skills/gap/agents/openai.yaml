@@ -1,5 +1,5 @@
 interface:
   display_name: "Gap"
-  short_description: "对照最初目标和已确认的调整核账，检查落实、缩水、遗漏与超出范围的部分"
+  short_description: "对照最初目标和已确认的调整逐条核对，检查落实、缩水、遗漏与超出范围的部分"
 policy:
   allow_implicit_invocation: false

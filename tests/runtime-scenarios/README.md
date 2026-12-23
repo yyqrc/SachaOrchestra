@@ -36,14 +36,12 @@
 - **评审**。用 `reviewer-semantic-chain` 比较版本时固定模型和推理强度，比较模型时固定插件提交与双方都支持的强度。逐组核对正式入口、边界反例、证据局限和最终裁决。记录请求值与运行回执，不能从请求值推定实际型号。
 - **桌面长任务**。仅在桌面端可选且已获准时，固定同一任务、输入和可用工具，分别记录普通运行和长任务中的中断、恢复、重复工作及最终验收。没有宿主耗时、用量或计费证据时不作效率结论。
 
-## 当前 17 个场景包
+## 当前 15 个场景包
 
 - `using-sacha-semantic-turn`：验证查询转为修改时只询问仍影响做法的实际问题，并保留只读边界。
 - `using-sacha-spec-intake`：验证完整规格请求直接进入只读规划，在同一轮询问实际未决项，并沿用已有的规格写入授权。
 - `using-sacha-method-consultation`：验证原型咨询只问实际取舍，反问不代替决定，待决期间继续可独立开展的只读工作。
 - `explore-shared-context-loop`：验证 Human 不理解背景时先调查、解释、允许纠正，再进入真正 Human 决定。
-- `roadmap-self-contained-document`：验证主流程外 Roadmap 与 document-project。
-- `roadmap-spec-task-handoff`：验证 Roadmap 推荐独立完整 Spec 任务、Human 确认创建及 Codex 目标任务显式 Planner 入口。
 - `closeout-command`：验证明确请求只把当前唯一 Spec 标为已完成。
 - `implementation-completion`：验证实施完成后自动标记 Spec、阻塞证据或文档失败时保留状态，以及已确认具体文档写入时不重问。
 - `project-facing-spec`：验证项目实施规格不混入工作流内部语义。

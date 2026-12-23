@@ -42,7 +42,7 @@
 
 ## 最小项目配置约定
 
-- 项目根 `.sacha/project.json` 为可选的极简配置，常用字段仅包括 `implementation_policy`、`scm_provider`、`spec_storage.root`，以及按需配置的 `roadmap_storage.root`、`documentation.root`。缺失不影响 Direct 开发；不保存技能注册表、任务进度或临时授权。
+- 项目根 `.sacha/project.json` 为可选的极简配置，常用字段仅包括 `implementation_policy`、`scm_provider`、`spec_storage.root`，以及按需配置的 `documentation.root`。缺失不影响 Direct 开发；不保存技能注册表、任务进度或临时授权。
 - **Direct（直接处理）**：目标和授权都清楚时直接在当前任务完成，不强制写 Spec、派发或走独立评审。
 - **Owner（负责方）**：规则/事实的唯一定义源，或负责某项工作结果的人/任务。
 - **Spec（实施规格）**：供项目成员和执行方独立阅读的设计与验收文档；用户批准后作为实施和评审基线。

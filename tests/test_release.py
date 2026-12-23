@@ -245,14 +245,13 @@ class ReleaseScriptTests(unittest.TestCase):
                 finally:
                     script.write_bytes(original)
             skill_roots = sorted(path for path in (plugin / "skills").iterdir() if (path / "SKILL.md").is_file())
-            self.assertEqual(42, len(skill_roots))
+            self.assertEqual(41, len(skill_roots))
             assets = (
                 "README.md",
                 "adapters/antigravity/runtime-adapter.md",
                 "adapters/external-agents.md",
                 "rules/AGENTS.md",
                 "internal/document-project/assets/change-archive.md",
-                "internal/document-project/assets/roadmap.md",
                 "internal/document-project/assets/system-guide.md",
                 "skills/setup-agents/assets/sacha-executor.toml",
                 "skills/setup-agents/assets/sacha-researcher.toml",
@@ -397,8 +396,6 @@ class ReleaseScriptTests(unittest.TestCase):
             "tests/test_runtime_scenario_verifiers.py",
             "tests/runtime-scenarios/packs/explore-shared-context-loop/fixture/verify.py",
             "tests/runtime-scenarios/packs/using-sacha-spec-intake/fixture/verify.py",
-            "tests/runtime-scenarios/packs/roadmap-self-contained-document/fixture/verify.py",
-            "tests/runtime-scenarios/packs/roadmap-spec-task-handoff/fixture/verify.py",
             "tests/runtime-scenarios/packs/reviewer-semantic-chain/fixture/baseline/cli.py",
         ]
         commands = release.validation_commands(

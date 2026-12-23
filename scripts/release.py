@@ -30,7 +30,6 @@ DEPLOYMENT_MANIFESTS = {
 }
 PRODUCTION_TESTED_MARKDOWN = {
     "plugins/sacha-orchestra/internal/document-project/assets/change-archive.md",
-    "plugins/sacha-orchestra/internal/document-project/assets/roadmap.md",
     "plugins/sacha-orchestra/internal/document-project/assets/system-guide.md",
     "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-explorer/agent.md",
     "plugins/sacha-orchestra/skills/setup-agents/assets/agy/sacha-reviewer/agent.md",
@@ -243,8 +242,6 @@ def narrow_test_modules(staged: list[str], deleted_paths: set[str]) -> list[str]
                 "tests/test_runtime_scenario_verifiers.py",
                 "tests/runtime-scenarios/packs/explore-shared-context-loop/",
                 "tests/runtime-scenarios/packs/using-sacha-spec-intake/",
-                "tests/runtime-scenarios/packs/roadmap-self-contained-document/",
-                "tests/runtime-scenarios/packs/roadmap-spec-task-handoff/",
                 "tests/runtime-scenarios/packs/reviewer-semantic-chain/",
             ),
             "tests.test_runtime_scenario_verifiers",

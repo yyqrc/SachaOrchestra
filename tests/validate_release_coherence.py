@@ -22,7 +22,7 @@ SKILLS = PLUGIN / "skills"
 PUBLIC_SKILLS = (
     "100x", "call-agent", "copy", "crazy", "cure", "day1", "decode", "delta", "echo", "executor", "explore", "funnel", "gap", "ggo", "grill", "guard", "halt",
     "handoff", "invariant", "map", "no-comments", "pick", "planner", "prove", "pure", "real", "repro", "reviewer",
-    "ripple", "roadmap", "roast", "root", "setup-agents",
+    "ripple", "roast", "root", "setup-agents",
     "sharpen", "sketch", "sswarm", "stage", "steal", "trim", "unslop", "using-sacha", "why",
 )
 
@@ -48,10 +48,8 @@ REQUIRED_ENTRYPOINTS = (
     PLUGIN / "scripts" / "acp_common.py",
     PLUGIN / "adapters" / "antigravity" / "scripts" / "codex_exec.py",
     INTERNAL / "manager" / "WORKFLOW.md",
-    INTERNAL / "closeout" / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "WORKFLOW.md",
     DOCUMENTATION_ROOT / "assets" / "change-archive.md",
-    DOCUMENTATION_ROOT / "assets" / "roadmap.md",
     DOCUMENTATION_ROOT / "assets" / "system-guide.md",
     PLUGIN / "adapters" / "codex" / "runtime-adapter.md",
     PLUGIN / "adapters" / "antigravity" / "runtime-adapter.md",

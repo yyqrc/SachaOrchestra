@@ -1,6 +1,6 @@
 # Codex 运行时适配器
 
-> 说明 Codex 下的工具映射、原生子代理调度与选型、独立任务、跨模型外部调用（Gemini ACP）与取证方式。
+> 说明 Codex 下的工具映射、原生子代理调度与选型、独立任务、跨模型外部调用（Gemini ACP）与证据核对方式。
 
 ## 1. 边界
 
@@ -33,18 +33,14 @@
 
 ### 2.3 独立任务创建与消息发送
 
-满足迁移或路线图后续规划条件并取得用户同意后调用 `create_thread`：
+满足迁移条件并取得用户同意后调用 `create_thread`：
 
 1. 仓库任务先 `list_projects({})` 锁定 `projectId`，默认 `environment:{type:"local"}`（用户要求隔离再选 `worktree`）；无仓库任务用 `projectless`。
 2. `prompt` 按[五项精简派发单](../../internal/manager/WORKFLOW.md#派发等待与停写)或四段 `/handoff` 写清任务、规则与交付要求，附简明 `title`。
 3. 提交一次后保留返回的 `threadId` / `hostId`，向用户输出 `::created-thread{threadId="…"}`（未返回正式 ID 时输出 `clientThreadId`）。
 4. 向用户既有个人线程调用 `send_message_to_thread` 前先确认目标；`Persistent` 持续模式由用户自行选择，不隐式传给子代理。
 
-#### 2.3.1 路线图后续 Sacha Planner 任务
-
-在对应项目下新建独立任务，`prompt` 明确写“使用 Sacha Planner”，附唯一路线图路径、候选 Spec 目标、已确认决定和未决项。拿到 `threadId` 后调一次 `wait_threads({targets, timeoutMs: 0})` 核对启动快照，交付引用后来源任务结束。
-
-#### 2.3.2 查找已有独立任务
+#### 2.3.1 查找已有独立任务
 
 已知 `threadId` / `hostId` 先 `read_thread`，否则用 `list_threads(mode="history")` 查找匹配目标（已存在直接复用或返回 `no_op`，避免重复创建）。
 
@@ -88,7 +84,7 @@
 
 #### 3.2.1 选路
 
-遵循[选路共用原则](../external-agents.md#选路共用原则)：执行与实证验收优先 GPT；重要 Grill、前端方向把关、方案评审与 L1 结果评审优先调用本机 **Gemini**（`sacha-explorer` / `sacha-reviewer`）。L2 双模型评审默认由独立 Gemini + GPT 互补（用户指定 OMP 时启用对应客户端）。Gemini 不可用且只需一路结果时，可回退到未参与实现的 Codex 原生 `sacha_reviewer`，不自动降级到 OMP。
+遵循[选路共用原则](../external-agents.md#选路共用原则)：执行与实证验收优先 GPT；重要 Grill、前端方向把关、方案评审与单路独立评审优先调用本机 **Gemini**（`sacha-explorer` / `sacha-reviewer`）。双路异构评审默认由独立 Gemini + GPT 互补（用户指定 OMP 时启用对应客户端）。Gemini 不可用且只需一路结果时，可回退到未参与实现的 Codex 原生 `sacha_reviewer`，不自动降级到 OMP。
 
 #### 3.2.2 Gemini：Antigravity ACP
 
