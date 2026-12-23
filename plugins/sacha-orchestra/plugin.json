@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sacha-orchestra",
-  "version": "3.0.7",
+  "version": "4.0.0",
   "description": "面向 Codex 与 Antigravity 的轻量工作流编排插件，聚焦 Spec 产出与对齐、执行派发与任务编排、独立 Review 流程。",
   "author": {
     "name": "Sacha Orchestra"

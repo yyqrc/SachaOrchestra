@@ -4,9 +4,15 @@
 
 ## 当前版本线
 
-- 当前发布版本：`3.0.7`。发布身份以 annotated tag `v3.0.7` 及远端核对结果为准。
-- 当前源码版本：`3.0.7`。
+- 当前发布版本：`4.0.0`。发布身份以 annotated tag `v4.0.0` 及远端核对结果为准。
+- 当前源码版本：`4.0.0`。
 - 暂无待发布改动。
+- `4.0.0` 聚焦三大核心能力完成破坏性架构瘦身（净删超 5,400 行，升级前请查看[兼容边界](#兼容边界)）：
+  - **卸掉两套重型历史机制**：彻底移除 `skills/setup-project/`（6 个脚本与证据参考）、`scripts/project_integration.py`、`docs/integrations/capability-provider-guide.md` 及配套单测，不再维护项目 `AGENTS.md` 受管块注入和 `skill_loadings` 技能注册表；仅抽取 4 个原子写入辅助函数到 `skills/setup-agents/scripts/atomic_file.py` 供 `setup_agents.py` 复用；同步移除低使用率技能 `skills/roadmap/`、`internal/document-project/assets/roadmap.md` 及 2 个旧路线图测试场景。
+  - **对齐新版全局规则与七大支柱**：重写 `core/invariants.md` 与 `core/interaction.md`，对齐三类不可逆红线（丢数据/触外部/动全局）、本地提交跟随宿主全局规则、七大支柱和极简 `.sacha/project.json` 读取约定（缺配置不再一刀切退回 `strict`）；去掉 `using-sacha` 简介中强绑离线反例的条款和技能加载表；`call-agent` 外部主路切为 OMP（`omp-ro`），Codex 标为暂停/恢复后可选。
+  - **聚焦 Spec / 执行编排 / 独立评审并清洗黑话**：合并 `grill` 与 `explore` 质询规则至 `grill` 单点维护，取消普通单人 Spec 强制初评与 `decisions.md`/`decisions.tsv` 双轨维护；去掉 `Go/Rollback/Stop` 阶段门状态机、删除独立 `internal/closeout/WORKFLOW.md` 并入 `internal/document-project/WORKFLOW.md`、将 `@monitor`/`@review-broker` 公告板硬协议简化为按需轻量检查/外呼；`reviewer` 简化 `L0/L1/L2` 为直白中文、`executor` 去掉 `>100 行` 机械阈值、OMP 选模与思考档表仅在 `adapters/external-agents.md` 单点维护；彻底清洗插件内高频流程黑话，并同步更新 `PLUGIN_DESIGN.md`、`AGENTS.md`、发布 `README.md`、`docs/CONTEXT.md` 及旧测试场景。
+  - **解除 `agy sacha-reviewer` 只读命令捆绑**：在 `skills/setup-agents/assets/agy/sacha-reviewer/agent.md` 开放 `tools: [view_file, grep_search, run_command]` 与 `commandExecutionPolicy: auto`，同步更新 `setup_agents.py` 角色差异化校验、`setup-agents/SKILL.md` 及旧 `off` 模板升级单测。
+  - 公开技能总数收敛为 41（2 隐式 + 5 显式 + 34 一句话技能），经 `128` 项全量单测 + 新增 `test_setup_agents`（38 项）单测、全量 41 个技能 `validate_skill.py`、60 份 Markdown 0 断链检查、OMP Opus + DeepSeek 双路异构独立评审、零继承只读 `/gap` 复核及 `release.py publish` 机器发布校验核实。
 - `3.0.7` 补齐无继承外部评审防过度防御护栏、返修复评硬上限与模型务实分工：
   - **外派评审信任边界与阻断门槛**：在 `adapters/external-agents.md` 新增「外派审阅必附信任边界与复评约束」，要求 `omp-ro` 等外部无继承审阅进程在派发单显式写明运行环境、同仓同用户可信边界、阻断门槛与禁扩防区；同步在 `skills/reviewer/SKILL.md`、`skills/setup-agents/assets/agy/sacha-reviewer/agent.md` 及双宿主适配器（`antigravity/runtime-adapter.md`、`codex/runtime-adapter.md`）建立引用与独立模板约束。
   - **返修复评 `/real` 甄别与 2 轮硬上限**：在 `skills/executor/SKILL.md`、`skills/planner/SKILL.md` 与 `skills/reviewer/SKILL.md` 明确收回外部意见先按 `/real` 甄别并允许按依据驳回跨信任边界的过度防御项，设定自动返修复评硬上限 2 轮（第 2 轮仅验闭环与直接回归，禁止对着防御补丁继续叠加新层级设防；单次返修拟新增超 100 行纯校验/防御代码或新跨进程协议/解析状态机先过 `/real` 或停问）。
@@ -93,11 +99,13 @@
 
 ## 关键基线
 
-- 发布包保留 40 个公开技能和两份宿主清单。Codex 与 Antigravity 均按各自适配器支持原生子代理派发（Antigravity 以人类可见主会话作顶层主控自上而下分流，同时支持 Swarm 团队并行、局部 `run_workflow` 批处理与长程换脑交接）。跨模型探索和独立评审以适配器为准。
-- 项目接入仅使用 `.sacha/project.json`（JSON schema 2），按 Skill 级证据校验并单步写入；文档生成统一走 `template_profile` + `rendered_markdown` 主链。
+- 发布包保留 41 个公开技能（2 隐式 + 5 显式 + 34 一句话技能）、2 个内部流程（`manager`、`document-project`）和两份宿主清单。Codex 与 Antigravity 均按各自适配器支持原生子代理派发（Antigravity 以人类可见主会话作顶层主控自上而下分流，同时支持 Swarm 团队并行与局部 `run_workflow` 批处理）。跨模型探索和独立评审以适配器与 `adapters/external-agents.md` 为准。
+- 项目根 `.sacha/project.json` 为可选的极简配置（仅放 `implementation_policy`、`scm_provider`、`spec_storage.root` 与按需 `documentation.root`），不再维护 `AGENTS.md` 受管块或技能注册表。
 - `2.0.0` 发布基线为 220 项源码单测、17 个技能校验和本地链接与锚点检查通过，Wave 1–4 经 Codex 与 Antigravity 独立复核达成 `Accepted`。这些结果覆盖发布时的源码和对应测试场景。
 
 ## 兼容边界
+
+- `4.0.0` 移除了公开技能 `setup-project`（含 6 个接入脚本、`scripts/project_integration.py`、`skill_loadings` 技能注册表与 `AGENTS.md` 受管块注入机制）、公开技能 `roadmap`（含 `assets/roadmap.md`）与独立 `internal/closeout/WORKFLOW.md`（原位标记 Spec 完成并入 `internal/document-project/WORKFLOW.md`），并将 `agy/sacha-reviewer` 模板更新为 `tools: [view_file, grep_search, run_command]` + `commandExecutionPolicy: auto`（旧版 `off` 受管模板可通过 `setup-agents` 平滑升级；已删模块完整历史保留在 `v3.0.7` 及以前提交中）。
 
 - `3.0.0` 移除插件内置的 `internal/document-project/scripts/*`（`generate_project_document.py` 等 4 个文档生成脚本）、`scripts/template_catalog.py`（不再校验 `profiles.json`，普通 `.md` 模板目录即可直接绑定，已有 `.sacha/project.json` schema v2 结构继续兼容），以及 `codex_app_server.py`、`codex_queue.py`、`cbc_acp.py`、`omp_acp.py` 四套本地协议胶水（跨模型外呼主通道切向本机 JOJOHub，保留无头 `codex_exec.py`、Codex 侧 `agy_acp.py` 与本地只读子代理作 Fallback；旧脚本完整历史保留在 `v2.1.39` 及以前提交中）。
 - 升级到 `2.1.29` 后，已有项目用 `setup-project` 刷新受管指令块，避免直接修改沿用旧的缺省策略。显式设置的 `strict` 或 `adaptive` 保持不变，应有的配置缺失、无效或无法核实时仍从严。
