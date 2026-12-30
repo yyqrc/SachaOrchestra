@@ -1,6 +1,6 @@
 # 外部 Agent 共用调用说明
 
-Codex 和 Antigravity 主任务按本文调用本机外部只读探索、独立评审与续接：**主通道统一走本机 JOJOHub**（统一 ACP 透传 + 可选桌面 AppServer），仅保留无头 `codex_exec.py`、Codex 侧 `agy_acp.py` 与本地零继承只读子代理作备用。
+Codex 和 Antigravity 主任务按本文调用本机外部 Agent：**只读探索、独立评审与快评走本机 JOJOHub**（原生 Pi RPC 硬锁只读 `pi-ro` + 恢复后可选桌面 AppServer），**需要改代码、交接任务、开 worktree 或持续长聊的外部 Agent 委派走 Paseo**（`create_agent` + 已配 Pi profile `pi`）；无头 `codex_exec.py`、Codex 侧 `agy_acp.py` 与本地零继承只读子代理作备用。
 
 ## 选路共用原则
 
@@ -11,7 +11,7 @@ Codex 和 Antigravity 主任务按本文调用本机外部只读探索、独立�
 以下经验只供主任务选路，不把模型评价或预期缺陷写入首轮请求：
 
 - **Gemini / Opus**：偏向发散、设计精简、交互方向与需求覆盖；**GPT**：偏向状态变化、并发边界、入口与测试实证。
-- **默认优先级**：当前本机 Codex（GPT）暂停使用，Antigravity 主任务默认经 **JOJOHub ACP 调 `omp-ro`**（Codex 主任务优先 Gemini）；双路异构评审须保持两路来自不同模型（例如 `gpt-6.2-astra` 配 `claude-opus-5.5` 或 `deepseek-v4.1-flash`，若本机 Codex 恢复也可与其互补），两路各自独立首轮核查。
+- **默认优先级**：当前本机 Codex（GPT）暂停使用，Antigravity 主任务做只读探索与评审默认经 **JOJOHub 原生 Pi RPC 调 `pi-ro`**（Codex 主任务优先 Gemini），要改代码、跑测试、交接任务或持续长聊则走 **Paseo**（`create_agent`，先 `list_profiles` 选已配 Pi profile `pi`）；双路异构评审须保持两路来自不同模型（例如 `ttsw-gpt-6.3-astra-272k` 配 `claude-opus-5.6` 或 `deepseek-v4.1-flash`，若本机 Codex 恢复也可与其互补），两路各自独立首轮核查。
 
 ## 1. 调用和续接
 
@@ -19,13 +19,14 @@ Codex 和 Antigravity 主任务按本文调用本机外部只读探索、独立�
 
 ### 外派审阅必附信任边界与复评约束
 
-外部无继承审阅进程（尤其是 `omp-ro`）不加载主宿主全局规则或 `/real`，每次外派方案/代码评审必须在提示词中写清 3 项：
+外部无继承审阅进程（尤其是 `pi-ro`）不加载主宿主全局规则或 `/real`，每次外派方案/代码评审必须在提示词中写清 3 项：
 
 1. **运行环境与可信边界**：写明属于“本机单人工具 / 内部辅助脚本”还是“公网 / 多租户入口”，并指明同仓、同用户组件属**可信伙伴（非恶意对手）**；
 2. **阻断门槛**：仅对当前受支持路径下**真实可达的故障、竞态、资源泄漏或回归**要求修改；
 3. **禁扩防区**：不为假想的“己方进程伪造回包”、非默认 OS 怪异配置、或内部辅助脚本的完备语法/控制流数据流绕过阻断验收（最多记一句非阻塞备忘）。
 
 **复评与驳回纪律**：收回外部意见后，主任务须先按 [real](../skills/real/SKILL.md) 核对是否落在真实信任边界内——跨信任边界或过度防御项直接写明理由驳回，不盲从叠补丁；复评续接仅核对上轮问题是否修好及直接回归，禁止对着防御补丁本身继续发明新层级设防或边角反例，自动返修复评最多 2 轮（详见 [Executor](../skills/executor/SKILL.md#交付与返修) / [Planner](../skills/planner/SKILL.md#方案评审与交付)）。
+- **本地单人工具硬限制（如 JOJOHub、super-agent-jojo、个人脚本）**：外派评审默认**仅 1 轮**（修完不续接多轮复评），只收必现 Bug、丢数据、死锁/死循环或与热重载/主流程直接撞车的实证问题；`ttsw-gpt-6.3-astra-272k` / `gpt-6.3-astra-1m` 构造的微秒级理论并发竞态、极端时序反例、未启用跨平台假设，或为防御补丁再叠锁/状态机的意见，一律按 `/real` 直接驳回；怀疑体量膨胀时直接用 `deepseek-v4.1-flash`（`low`）做务实瘦身复核。
 
 ### 保存回执
 
@@ -36,26 +37,24 @@ Codex 和 Antigravity 主任务按本文调用本机外部只读探索、独立�
 - 主力通道不可用时：单路未限异构可回退当前宿主的本地零继承只读 Reviewer（Codex 恢复后也可退无头 `codex_exec.py`），否则报告缺口并提示启动 JOJOHub 或重新登录。双路异构评审缺一路时先恢复该路，不用另一路复评顶替。
 - 遇超时或断线先看已输出内容与心跳，能续接则续接；鉴权失效直接提示重新登录，不原地重试。
 
-## 3. OMP（经 JOJOHub 统一 ACP 透传）
+## 3. Pi（只读 `pi-ro` 经 JOJOHub 原生 Pi RPC 调用）
 
-OMP 及其他已注册 ACP Agent 统一经 **JOJOHub** 透传调用（一套入口复用长连接、按 `session_id` 续接，角色提示词或只读范围随调用传入，不在目标项目根目录留临时角色文件）。只读评审统一走 `omp-ro`（已通过 `--no-tools --tools=read,grep,glob` 裁剪写/执行工具）。
+只读 Pi（`pi-ro`）经 **JOJOHub 原生 Pi RPC**（底层为 `pi --mode rpc`，无 ACP 包装层）调用：通过 JOJOHub `agent_ask` 等 MCP/CLI 入口传入 `agent: "pi-ro"`（或角色 `pi`），复用长连接并按 `session_id` 续接，角色提示词或只读范围随调用传入，不在目标项目根目录留临时角色文件；`pi-ro` 已硬锁只读 4 工具（`read,grep,find,ls`），裁剪写与执行能力。需要改代码、跑测试、交接或持续长聊的 Pi 委派改走 **Paseo** 的已配 Pi profile（`pi`）。
 
-### OMP 模型默认与备选分档
+### Pi 模型默认与备选分档
 
-本文是 OMP 选模与思考档的唯一维护位置，其他文档只链接不重复抄表。其余 3 个国内备选模型均**不支持 `medium` 且默认 `high` 极易发散空转**，选用时必须配对应思考档：
+本文是 Pi 选模与思考档的唯一维护位置，其他文档只链接不重复抄表；本机 Pi 实测验证通过的模型统一使用 `tencent-intranet/` 前缀：
 
-| 档位 | 模型 ID（`omp-ro` / `omp`） | 必配思考档 | 适用复杂度与场景 |
+| 档位 | 模型 ID（`pi-ro`，Paseo `pi` profile 同款参考） | 必配思考档 | 适用复杂度与场景 |
 | --- | --- | --- | --- |
-| **默认主力（常规深度/终审）** | `tencent-intranet/gpt-6.2-astra` | `medium`（深水区按需 `high`） | 常规外部探索、重要 Grill、正式 Spec 评审、Swarm 完成后最终整仓把关与单路评审 |
-| **深度异构备选（Claude 视角）** | `tencent-intranet/claude-opus-5.5` | `medium`（深水区按需 `high`） | 双路异构互补评审、复杂设计/方案深审（内网通道排队偏慢，不用于 Swarm 中途快审） |
-| **中途快审 · 务实复核** | `tencent-intranet/deepseek-v4.1-flash` | **`low`**（禁留默认 `high`） | Swarm 过程内切片/波次快审、本地规则/文档/Lint 脚本评审、怀疑过度防御时的瘦身/务实复核、中等复杂度代码排查与精确行号追踪 |
-| **备选 · 轻量极速初筛** | `tencent-intranet/hy4flash` | 默认（免调参） | 轻量检索核对、中小范围代码排查、长日志/文本快速摘要 |
-| **备选 · 单仓梳理** | `tencent-intranet/hy4std` | **`auto`**（禁留默认 `high`） | 单仓深度排查、中文方案梳理与总结（避开超长跨仓多文件上下文防卡死） |
+| **默认主力（常规深度/终审）** | `tencent-intranet/ttsw-gpt-6.3-astra-272k`（超长上下文备选 `tencent-intranet/gpt-6.3-astra-1m`） | `medium`（深水区按需 `high`） | 常规外部探索、重要 Grill、正式 Spec 评审、Swarm 完成后最终整仓把关与单路评审 |
+| **深度异构备选（Claude 视角）** | `tencent-intranet/claude-opus-5.6` | `medium`（深水区按需 `high`） | 双路异构互补评审、复杂设计/方案深审（内网通道排队偏慢，不用于 Swarm 中途快审） |
+| **常规/快速辅助与编码参考** | `tencent-intranet/gpt-6.2-sol` | `medium` | 常规编码参考、快速外部辅助与中等复杂度代码排查 |
+| **规则/文档/脚本务实瘦身复核与轻量探索** | `tencent-intranet/deepseek-v4.1-flash` | **`low`**（禁留默认 `high`） | Swarm 过程内切片/波次快审、本地规则/文档/Lint 脚本评审、怀疑过度防御时的瘦身/务实复核、轻量探索与精确行号追踪 |
 
-**OMP 派发提示**：
+**Pi 派发提示**：
 - 派发审查时小 diff 直接内联，超过 2000 行 / 200KB 的超大文件明确给出起止行号（或提示按行号范围读取），减少分段翻页轮次。
-- `gpt-6.2-astra` / `gpt-6.2-sol` 极擅长构造静态反例，不附第 1 节信任边界极易滑向对抗式设防或解析器完备主义；本地规则/文档/Lint 类脚本评审及返修后瘦身复核优先用 `deepseek-v4.1-flash`（`low`）。
-- `hy4flash` / `hy4std` 偶发在正文流前夹带英文读码旁白；派发提示词里要求跳过过程旁白、直接输出最终中文结论。
+- `ttsw-gpt-6.3-astra-272k` / `gpt-6.3-astra-1m` / `gpt-6.2-sol` 极擅长构造静态反例，不附第 1 节信任边界极易滑向对抗式设防或解析器完备主义；本地规则/文档/Lint 类脚本评审及返修后瘦身复核优先用 `deepseek-v4.1-flash`（`low`）。
 
 ## 4. 结果与证据
 

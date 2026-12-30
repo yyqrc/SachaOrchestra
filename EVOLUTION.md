@@ -4,9 +4,13 @@
 
 ## 当前版本线
 
-- 当前发布版本：`4.0.0`。发布身份以 annotated tag `v4.0.0` 及远端核对结果为准。
-- 当前源码版本：`4.0.0`。
+- 当前发布版本：`4.0.1`。发布身份以 annotated tag `v4.0.1` 及远端核对结果为准。
+- 当前源码版本：`4.0.1`。
 - 暂无待发布改动。
+- `4.0.1` 全面将外部通道从 OMP 迁至 Pi、拆分只读与可写路由，并补齐一次性只读子代理回收规则：
+  - **外部只读 / 可写分流与 OMP 迁 Pi**：在 `adapters/external-agents.md`、`adapters/antigravity/runtime-adapter.md`、`adapters/codex/runtime-adapter.md`、`skills/call-agent/`、`skills/reviewer/SKILL.md`、发布 `README.md`、`PLUGIN_DESIGN.md` 与 `docs/integrations/jojohub-migration-checklist.md` 中，将只读外部探索与独立评审统一由 JOJOHub ACP（`omp-ro`）切换为 **JOJOHub 原生 Pi RPC（`pi-ro`，硬锁 4 只读工具 `read,grep,find,ls`）**，将改代码、交接与持续长聊委派明确归口 **Paseo 已配 Pi profile（`pi`）**（离线或未连 Paseo 时直接报错提示，不拿只读顶替可写）。
+  - **Pi 模型分档升级与评审克制**：单点维护统一前缀 `tencent-intranet/` 的 4 档实测 Pi 模型（默认主力 `ttsw-gpt-6.3-astra-272k` / 超长备选 `gpt-6.3-astra-1m`、异构 `claude-opus-5.6`、常规辅助 `gpt-6.2-sol`、瘦身复核 `deepseek-v4.1-flash`），并纳入单人本地小工具默认 1 轮评审与一次性只读 `research` / Reviewer 子代理用完及时 `kill`（保留 `browser`）规则。
+  - 经 129 项全量单测、全量 41 个技能 `validate_skill.py`、62 份活跃 Markdown（213 条链接）0 断链、零继承只读 `/gap` 复核及 `release.py publish` 机器发布门禁核实。
 - `4.0.0` 聚焦三大核心能力完成破坏性架构瘦身（净删超 5,400 行，升级前请查看[兼容边界](#兼容边界)）：
   - **卸掉两套重型历史机制**：彻底移除 `skills/setup-project/`（6 个脚本与证据参考）、`scripts/project_integration.py`、`docs/integrations/capability-provider-guide.md` 及配套单测，不再维护项目 `AGENTS.md` 受管块注入和 `skill_loadings` 技能注册表；仅抽取 4 个原子写入辅助函数到 `skills/setup-agents/scripts/atomic_file.py` 供 `setup_agents.py` 复用；同步移除低使用率技能 `skills/roadmap/`、`internal/document-project/assets/roadmap.md` 及 2 个旧路线图测试场景。
   - **对齐新版全局规则与七大支柱**：重写 `core/invariants.md` 与 `core/interaction.md`，对齐三类不可逆红线（丢数据/触外部/动全局）、本地提交跟随宿主全局规则、七大支柱和极简 `.sacha/project.json` 读取约定（缺配置不再一刀切退回 `strict`）；去掉 `using-sacha` 简介中强绑离线反例的条款和技能加载表；`call-agent` 外部主路切为 OMP（`omp-ro`），Codex 标为暂停/恢复后可选。

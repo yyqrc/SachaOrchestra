@@ -32,7 +32,7 @@
 
 - `invoke_subagent` 默认零继承父会话历史，派发单按[五项精简派发单](../../internal/manager/WORKFLOW.md#派发等待与停写)填写；
 - 同一职责连续追问、返修或反复重构建时用 `send_message` 复用原 `conversationId`；
-- `manage_subagents(kill)` 会永久销毁子代理及其 `share`/`branch` 隔离工作区，收尾先集成再 `kill`。
+- `manage_subagents(kill)` 会永久销毁子代理及其 `share`/`branch` 隔离工作区，收尾先集成再 `kill`；一次性只读 `research` / Reviewer 子代理在交回最终结果且不再追问后，及时 `kill` 清理（勿 `kill` 处于空闲可复用的 `browser` 子代理），避免长会话堆积或因滞留 `waiting_for_dependents` 导致界面一直挂着「正在等待子智能体」。
 
 #### 自上而下档位选型表（一次选准，按需按缺口重派）
 
@@ -66,7 +66,7 @@
 - **主会话同族优先、同族内分档与配额热切**：Swarm 成员默认锁在**主会话同族模型**内——核心开发不传 `model`（沿用主会话）或显式选同族高档；建组前调 `swarm(action="models")` 核对同族实时 `quota_remaining`，为轻量协调、进度检查或机械收集选**同族低/中档**。**禁止因异族列表排前或配额略高而跨族选 Claude 等异族模型**；仅在用户明确指定、做异构模型评审/多模对照探索，或主模型族实际限流/配额告警时才允许跨族（必要时用 `swarm(action="model")` 对 `waiting` 成员原地热切；若跨池切入与外部评审同族模型，如实说明异构退化）。
 - **零 merge 优先隔离 + 五项派发单**：跨多仓或单仓文件天然零重叠切片，默认 `workspace: "inherit"`，在 `brief` 按[五项精简派发单与执行边框](../../internal/manager/WORKFLOW.md#派发等待与停写)顶部写死独占路径（`You own ONLY <精确路径>`）；高冲突单 Git 仓或需同仓边写边审再选 `share` / `branch`，`kill` 前经 Coordinator 串行合入主分支。
 - **中文公告板 & 单层防递归**：Roster 名小写英文（`<= 24` 字符），`title` 和公告板交流一律自然中文；所有 `brief` 禁调 `swarm(add)` 衍生二级帮手，并让成员完工或受阻时简洁告知状态（例如完工/待审/受阻）。长跑波次按需留一个轻量定时检查防停滞即可，交付 `[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)`。
-- **外部独立评审**：严禁 Swarm 成员直任正式独立 Reviewer 或对 Reviewer `fork`。需要中途切片快审或最终整仓复核时，由 Coordinator（或按需委派一个轻量中转成员）外呼独立进程只读 Reviewer；OMP 选模与快慢档位统一看[外部 Agent 共用约定](../external-agents.md#omp-模型默认与备选分档)。同仓 `inherit` 多写手并发时，等该仓写入切片全部停写再启动整仓评审（或改用 `share`/`branch`/独立只读快照目录防撞车）。
+- **外部独立评审**：严禁 Swarm 成员直任正式独立 Reviewer 或对 Reviewer `fork`。需要中途切片快审或最终整仓复核时，由 Coordinator（或按需委派一个轻量中转成员）外呼独立进程只读 Reviewer；Pi 选模与快慢档位统一看[外部 Agent 共用约定](../external-agents.md#pi-模型默认与备选分档)。同仓 `inherit` 多写手并发时，等该仓写入切片全部停写再启动整仓评审（或改用 `share`/`branch`/独立只读快照目录防撞车）。
 - **收口全量 diff 核对与清理**：全波次结束前，Coordinator 对涉及仓库跑 `git status` / `git diff` 核对零越界修改与必需验证，合入 `share`/`branch` 后调 `swarm(action="kill")` 清理成员。
 
 ### 3.3 Python 动态工作流（`run_workflow` 局部有界批处理）
@@ -84,17 +84,18 @@
 
 ### 4.1 选路
 
-遵循[选路共用原则](../external-agents.md#选路共用原则)（禁用 `agy-powertools_external` MCP）：**主通道统一走本机 JOJOHub**。当前本机 Codex 暂停使用，默认外部主路为 **OMP（`omp-ro`）**；Codex 恢复后可作为互补或备用通道。
+遵循[选路共用原则](../external-agents.md#选路共用原则)（禁用 `agy-powertools_external` MCP）：**只读探索与评审默认走本机 JOJOHub 原生 Pi RPC（`pi-ro`），要改代码、交接任务或持续长聊的外部 Agent 委派走 Paseo（已配 Pi profile `pi`）**。当前本机 Codex 暂停使用；恢复后可作为互补或备用通道。
 
 | 场景 | 默认模型与主通道 | 备用（Fallback） |
 | --- | --- | --- |
-| 日常外部探索 / 方案评审 / 单路独立评审 | **OMP（`omp-ro`）** → JOJOHub ACP 透传 | 第 3.1 节本地零继承只读子代理（Codex 恢复后也可用 JOJOHub AppServer 或无头 [codex_exec.py](scripts/codex_exec.py)） |
-| 双路异构评审 | **两路异构模型**（OMP 选模组合见[外部 Agent 共用约定](../external-agents.md#omp-模型默认与备选分档)，Codex 恢复后亦可与 GPT 互补） | 缺一路先恢复该路，不用另一路复评顶替 |
-| 显式指定外部 CLI | **OMP** / 其他已注册 Agent → JOJOHub ACP 透传 | JOJOHub 离线时直接报错提示启动或登录 |
+| 日常外部探索 / 方案评审 / 单路独立评审（只读） | **Pi（`pi-ro`）** → JOJOHub 原生 Pi RPC（`agent_ask` 等入口） | 第 3.1 节本地零继承只读子代理（Codex 恢复后也可用 JOJOHub AppServer 或无头 [codex_exec.py](scripts/codex_exec.py)） |
+| 可写委派 / 交接（handoff）/ 持续长聊 | **Paseo** → `create_agent`（先 `list_profiles` 选已配 Pi profile `pi`，按需开 worktree） | 未连 Paseo 或离线时直接提示用户，不拿只读 `pi-ro` 顶替 |
+| 双路异构评审 | **两路异构模型**（Pi 选模组合见[外部 Agent 共用约定](../external-agents.md#pi-模型默认与备选分档)，Codex 恢复后亦可与 GPT 互补） | 缺一路先恢复该路，不用另一路复评顶替 |
+| 显式指定外部 CLI（只读） | **Pi（`pi-ro`）** / 其他只读已注册 Agent → JOJOHub 通道 | JOJOHub 离线时直接报错提示启动或登录 |
 
-### 4.2 本机 OMP ACP（主通道）
+### 4.2 本机 Pi RPC（主通道）
 
-统一走 **JOJOHub ACP 透传**（长连接复用、按 `session_id` 续接复评）。具体模型 ID、必配思考档、Swarm 快慢分流、信任边界提示词与派发技巧统一以[外部 Agent 共用约定](../external-agents.md)为唯一维护位置，本文不重复抄表。
+统一走 **JOJOHub 原生 Pi RPC**（底层 `pi --mode rpc` 硬锁只读 4 工具 `read,grep,find,ls`，无 ACP 包装层；经 `agent_ask` 等 MCP/CLI 入口传 `agent: "pi-ro"` 或角色 `pi`，长连接复用并按 `session_id` 续接复评）。具体模型 ID、必配思考档、Swarm 快慢分流、信任边界提示词与派发技巧统一以[外部 Agent 共用约定](../external-agents.md)为唯一维护位置，本文不重复抄表。
 
 ### 4.3 本机 Codex（恢复后可选）
 

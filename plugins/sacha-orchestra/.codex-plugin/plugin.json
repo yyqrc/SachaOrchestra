@@ -1,6 +1,6 @@
 {
   "name": "sacha-orchestra",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Codex deployment package for the focused Sacha Orchestra workflow plugin (Spec alignment, execution orchestration, independent review).",
   "author": {
     "name": "Sacha Orchestra"
