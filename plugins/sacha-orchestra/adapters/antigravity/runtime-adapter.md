@@ -66,7 +66,7 @@
 - **主会话同族优先、同族内分档与配额热切**：Swarm 成员默认锁在**主会话同族模型**内——核心开发不传 `model`（沿用主会话）或显式选同族高档；建组前调 `swarm(action="models")` 核对同族实时 `quota_remaining`，为轻量协调、进度检查或机械收集选**同族低/中档**。**禁止因异族列表排前或配额略高而跨族选 Claude 等异族模型**；仅在用户明确指定、做异构模型评审/多模对照探索，或主模型族实际限流/配额告警时才允许跨族（必要时用 `swarm(action="model")` 对 `waiting` 成员原地热切；若跨池切入与外部评审同族模型，如实说明异构退化）。
 - **零 merge 优先隔离 + 五项派发单**：跨多仓或单仓文件天然零重叠切片，默认 `workspace: "inherit"`，在 `brief` 按[五项精简派发单与执行边框](../../internal/manager/WORKFLOW.md#派发等待与停写)顶部写死独占路径（`You own ONLY <精确路径>`）；高冲突单 Git 仓或需同仓边写边审再选 `share` / `branch`，`kill` 前经 Coordinator 串行合入主分支。
 - **中文公告板 & 单层防递归**：Roster 名小写英文（`<= 24` 字符），`title` 和公告板交流一律自然中文；所有 `brief` 禁调 `swarm(add)` 衍生二级帮手，并让成员完工或受阻时简洁告知状态（例如完工/待审/受阻）。长跑波次按需留一个轻量定时检查防停滞即可，交付 `[Open the Swarm UI](sidecar://swarm/swarm_board/?auto_open=false)`。
-- **外部独立评审**：严禁 Swarm 成员直任正式独立 Reviewer 或对 Reviewer `fork`。需要中途切片快审或最终整仓复核时，由 Coordinator（或按需委派一个轻量中转成员）外呼独立进程只读 Reviewer；Pi 选模与快慢档位统一看[外部 Agent 共用约定](../external-agents.md#pi-模型默认与备选分档)。同仓 `inherit` 多写手并发时，等该仓写入切片全部停写再启动整仓评审（或改用 `share`/`branch`/独立只读快照目录防撞车）。
+- **外部独立评审**：严禁 Swarm 成员直任正式独立 Reviewer 或对 Reviewer `fork`。需要中途切片快审或最终整仓复核时，由 Coordinator（或按需委派一个轻量中转成员）外呼独立进程只读 Reviewer；外部模型角色分档与快慢选型统一看[外部 Agent 共用约定](../external-agents.md#3-外部模型角色分档)。同仓 `inherit` 多写手并发时，等该仓写入切片全部停写再启动整仓评审（或改用 `share`/`branch`/独立只读快照目录防撞车）。
 - **收口全量 diff 核对与清理**：全波次结束前，Coordinator 对涉及仓库跑 `git status` / `git diff` 核对零越界修改与必需验证，合入 `share`/`branch` 后调 `swarm(action="kill")` 清理成员。
 
 ### 3.3 Python 动态工作流（`run_workflow` 局部有界批处理）
@@ -84,18 +84,18 @@
 
 ### 4.1 选路
 
-遵循[选路共用原则](../external-agents.md#选路共用原则)（禁用 `agy-powertools_external` MCP）：**外部探索、评审与点名外部委派默认优先本机 Codex（GPT，统一复用共享桌面 AppServer 底座：即时外呼走 JOJOHub，需开 worktree、交接或持续长聊走 Paseo `codex` profile，离线或需强制只读沙箱才退无头 `codex_exec.py`）**；**本机 Pi（JOJOHub 原生 Pi RPC `pi-ro` / Paseo `pi`）** 负责提供 **Opus（审美/品位视角）及内部模型支持**。
+遵循[选路共用原则](../external-agents.md#选路共用原则)：外部探索、独立评审与点名外部委派默认优先调用与当前宿主不同模型族的外部代理（通常优先本机 **Codex / GPT**，并可搭配环境已配置的其他异构代理提供审美/品位视角或轻量快审能力）。调度时优先复用当前环境已配置的外部调度通道（本地代理服务、MCP 或已注册外部 CLI）；未配置额外通道、通道离线或需强制只读沙箱时，回退插件自带的无头官方原生脚本 [codex_exec.py](scripts/codex_exec.py) 或本地零继承只读子代理。
 
-| 场景 | 默认模型与主通道 | 备用（Fallback） |
+| 场景 | 默认角色与主通道 | 备用（Fallback） |
 | --- | --- | --- |
-| 日常外部探索 / 方案评审 / 单路独立评审（只读） | **Codex（GPT）** → JOJOHub 桌面 AppServer | 无头 [codex_exec.py](scripts/codex_exec.py) → Pi（`pi-ro`）→ 第 3.1 节本地零继承只读子代理 |
-| 可写委派 / 交接（handoff）/ 持续长聊 | **Codex（GPT）**（JOJOHub 桌面 AppServer 或 Paseo `codex` profile）/ 按需 Paseo Pi profile（`create_agent`，先 `list_profiles`，按需开 worktree） | JOJOHub 或 Paseo 离线时直接提示用户，不拿只读 `pi-ro` 顶替 |
-| 双路异构评审 / 审美与品位把关 | **Codex（GPT）** + **Pi（提供 Opus 审美/品位视角及内部模型支持，选模见[外部 Agent 共用约定](../external-agents.md#pi-模型默认与备选分档)）** | 缺一路先恢复该路，不用另一路复评顶替 |
-| 显式指定外部 CLI（只读） | **Pi（`pi-ro`）** / 其他只读已注册 Agent → JOJOHub 通道 | JOJOHub 离线时直接报错提示启动或登录 |
+| 日常外部探索 / 方案评审 / 单路独立评审（只读） | **主力异构评审**（默认本机 Codex/GPT）→ 当前环境已配置的外部调度通道 | 无头 [codex_exec.py](scripts/codex_exec.py) → 其他已配置的只读外部代理 → 第 3.1 节本地零继承只读子代理 |
+| 可写委派 / 交接（handoff）/ 持续长聊 | 当前环境已配置的可写外部调度通道（按需建 worktree 或独立会话） | 通道离线或未配置时直接提示用户，不拿只读外部通道顶替 |
+| 双路异构评审 / 审美与品位把关 | **主力异构评审** + **审美/品位与架构深审**（不同模型族独立首轮核查，分档见[外部 Agent 共用约定](../external-agents.md#3-外部模型角色分档)） | 缺一路先恢复该路，不用同模型或另一路复评顶替 |
+| 显式指定外部代理 / CLI | 按用户指定的外部通道或已注册 CLI 调用 | 目标通道离线或鉴权失效时直接报错提示启动或登录 |
 
-### 4.2 本机 Codex（主通道）
+### 4.2 本机 Codex（通道与官方原生脚本）
 
-日常与本机 Codex（GPT）协同（只读评审或委派实施）优先走 **JOJOHub AppServer**（仅向用户既有活跃个人桌面线程发消息前先确认）；JOJOHub 离线或需强制只读沙箱时，回退无头 [codex_exec.py](scripts/codex_exec.py)：
+日常与本机 Codex（GPT）协同（只读评审或获授权委派）优先使用当前环境已配置的外部调度通道（向用户既有活跃桌面线程发消息前先确认）；未配置额外通道、通道离线或需强制只读沙箱时，回退插件自带的无头 [codex_exec.py](scripts/codex_exec.py)：
 
 ```text
 python -B <codex_exec.py> --cwd <目录> --prompt-file <UTF-8> --result-file <JSON>
@@ -103,9 +103,9 @@ python -B <codex_exec.py> --cwd <目录> --prompt-file <UTF-8> --result-file <JS
 
 连续复评传 `--resume-result <上次成功回执>` 续接。
 
-### 4.3 本机 Pi RPC（提供 Opus 审美/品位视角及内部模型支持）
+### 4.3 其他已配置的外部代理与只读通道
 
-负责提供 **Opus（审美/品位视角）及内部模型支持**；只读统一走 **JOJOHub 原生 Pi RPC**（底层 `pi --mode rpc` 硬锁只读 4 工具 `read,grep,find,ls`，无 ACP 包装层；经 `agent_ask` 等 MCP/CLI 入口传 `agent: "pi-ro"` 或角色 `pi`，长连接复用并按 `session_id` 续接复评）。具体模型 ID、必配思考档、Swarm 快慢分流、信任边界提示词与派发技巧统一以[外部 Agent 共用约定](../external-agents.md)为唯一维护位置，本文不重复抄表。
+当环境配置了支持多模型、审美/品位视角或轻量快审的外部代理通道（本地代理服务、MCP 或已注册只读 CLI）时，只读探索与评审优先通过只读通道或只读参数限制写入能力，并复用会话 ID 续接复评。具体模型 ID 与私有通道配置归用户宿主全局规则或主控配置，通用角色能力分档、信任边界提示词、复评约束与派发技巧统一以[外部 Agent 共用约定](../external-agents.md)为唯一维护位置，本文不重复抄表。
 
 ## 5. 独立用户会话：迁移与后续规划
 

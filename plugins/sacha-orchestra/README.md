@@ -4,7 +4,7 @@ Sacha Orchestra 是一套面向 Codex 与 Antigravity（反重力）的项目工
 
 ## 默认入口
 
-两个宿主会先根据 `using-sacha` 的简短描述判断当前任务是否需要探索、规划、协调、独立评审或恢复；随口单次叫本机 **Codex（GPT）**、**Pi**（或 Codex 宿主下的 Gemini）看方案、审改动、出思路或派活时，可直接隐式触发 `call-agent`。普通请求直接在当前任务完成。
+两个宿主会先根据 `using-sacha` 的简短描述判断当前任务是否需要探索、规划、协调、独立评审或恢复；随口单次叫本机外部助手（如 **Codex/GPT**、**Gemini** 或环境已配置的其他外部 Agent）看方案、审改动、出思路或派活时，可直接隐式触发 `call-agent`。普通请求直接在当前任务完成。
 
 未指定[实施策略](core/invariants.md#实施策略)时，普通、可回退的局部工作默认按 `adaptive`，高风险部分按 `strict`。项目根 `.sacha/project.json` 为可选的极简配置（仅放 `implementation_policy`、`scm_provider`、`spec_storage.root`，以及按需的 `documentation.root`），缺失不影响日常开发。
 
@@ -61,5 +61,5 @@ Sacha Orchestra 是一套面向 Codex 与 Antigravity（反重力）的项目工
 - [交互规则](core/interaction.md)：可见/实测证据、多选拍板、界面草稿与等待用户收口。
 - [using-sacha](skills/using-sacha/SKILL.md)：入口判断与恢复；按需进入[规划](skills/planner/SKILL.md)、[执行](skills/executor/SKILL.md)、[评审](skills/reviewer/SKILL.md)或[协调与交接](internal/manager/WORKFLOW.md)。
 - [Codex 适配器](adapters/codex/runtime-adapter.md)：Codex 原生子代理与[外部 Agent 调用说明](adapters/codex/runtime-adapter.md#32-antigravity-acp)（日常优先 Gemini）。
-- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：原生子代理、Swarm 团队并行、局部 `run_workflow` 与跨模型外呼（默认优先本机 Codex，Pi `pi-ro` / Paseo `pi` 提供 Opus 审美/品位视角及内部模型支持）。
-- [外部 Agent 共用约定](adapters/external-agents.md)：Pi 选模与思考档唯一维护表、信任边界、续接与失败恢复。
+- [Antigravity 适配器](adapters/antigravity/runtime-adapter.md)：原生子代理、Swarm 团队并行、局部 `run_workflow` 与跨模型外呼（默认优先本机 Codex 等异构外部代理，并支持接入环境已配置的外部调度通道）。
+- [外部 Agent 共用约定](adapters/external-agents.md)：外部模型角色能力分档、信任边界、续接、失败恢复与靶子聚焦策略。
