@@ -84,28 +84,28 @@
 
 ### 4.1 选路
 
-遵循[选路共用原则](../external-agents.md#选路共用原则)（禁用 `agy-powertools_external` MCP）：**只读探索与评审默认走本机 JOJOHub 原生 Pi RPC（`pi-ro`），要改代码、交接任务或持续长聊的外部 Agent 委派走 Paseo（已配 Pi profile `pi`）**。当前本机 Codex 暂停使用；恢复后可作为互补或备用通道。
+遵循[选路共用原则](../external-agents.md#选路共用原则)（禁用 `agy-powertools_external` MCP）：**外部探索、评审与点名外部委派默认优先本机 Codex（GPT，统一复用共享桌面 AppServer 底座：即时外呼走 JOJOHub，需开 worktree、交接或持续长聊走 Paseo `codex` profile，离线或需强制只读沙箱才退无头 `codex_exec.py`）**；**本机 Pi（JOJOHub 原生 Pi RPC `pi-ro` / Paseo `pi`）** 负责提供 **Opus（审美/品位视角）及内部模型支持**。
 
 | 场景 | 默认模型与主通道 | 备用（Fallback） |
 | --- | --- | --- |
-| 日常外部探索 / 方案评审 / 单路独立评审（只读） | **Pi（`pi-ro`）** → JOJOHub 原生 Pi RPC（`agent_ask` 等入口） | 第 3.1 节本地零继承只读子代理（Codex 恢复后也可用 JOJOHub AppServer 或无头 [codex_exec.py](scripts/codex_exec.py)） |
-| 可写委派 / 交接（handoff）/ 持续长聊 | **Paseo** → `create_agent`（先 `list_profiles` 选已配 Pi profile `pi`，按需开 worktree） | 未连 Paseo 或离线时直接提示用户，不拿只读 `pi-ro` 顶替 |
-| 双路异构评审 | **两路异构模型**（Pi 选模组合见[外部 Agent 共用约定](../external-agents.md#pi-模型默认与备选分档)，Codex 恢复后亦可与 GPT 互补） | 缺一路先恢复该路，不用另一路复评顶替 |
+| 日常外部探索 / 方案评审 / 单路独立评审（只读） | **Codex（GPT）** → JOJOHub 桌面 AppServer | 无头 [codex_exec.py](scripts/codex_exec.py) → Pi（`pi-ro`）→ 第 3.1 节本地零继承只读子代理 |
+| 可写委派 / 交接（handoff）/ 持续长聊 | **Codex（GPT）**（JOJOHub 桌面 AppServer 或 Paseo `codex` profile）/ 按需 Paseo Pi profile（`create_agent`，先 `list_profiles`，按需开 worktree） | JOJOHub 或 Paseo 离线时直接提示用户，不拿只读 `pi-ro` 顶替 |
+| 双路异构评审 / 审美与品位把关 | **Codex（GPT）** + **Pi（提供 Opus 审美/品位视角及内部模型支持，选模见[外部 Agent 共用约定](../external-agents.md#pi-模型默认与备选分档)）** | 缺一路先恢复该路，不用另一路复评顶替 |
 | 显式指定外部 CLI（只读） | **Pi（`pi-ro`）** / 其他只读已注册 Agent → JOJOHub 通道 | JOJOHub 离线时直接报错提示启动或登录 |
 
-### 4.2 本机 Pi RPC（主通道）
+### 4.2 本机 Codex（主通道）
 
-统一走 **JOJOHub 原生 Pi RPC**（底层 `pi --mode rpc` 硬锁只读 4 工具 `read,grep,find,ls`，无 ACP 包装层；经 `agent_ask` 等 MCP/CLI 入口传 `agent: "pi-ro"` 或角色 `pi`，长连接复用并按 `session_id` 续接复评）。具体模型 ID、必配思考档、Swarm 快慢分流、信任边界提示词与派发技巧统一以[外部 Agent 共用约定](../external-agents.md)为唯一维护位置，本文不重复抄表。
-
-### 4.3 本机 Codex（恢复后可选）
-
-本机 Codex（GPT）恢复在线后，桌面协同走 **JOJOHub AppServer**（仅向用户既有活跃个人桌面线程发消息前先确认）；JOJOHub 离线或需强制只读沙箱时，回退无头 [codex_exec.py](scripts/codex_exec.py)：
+日常与本机 Codex（GPT）协同（只读评审或委派实施）优先走 **JOJOHub AppServer**（仅向用户既有活跃个人桌面线程发消息前先确认）；JOJOHub 离线或需强制只读沙箱时，回退无头 [codex_exec.py](scripts/codex_exec.py)：
 
 ```text
 python -B <codex_exec.py> --cwd <目录> --prompt-file <UTF-8> --result-file <JSON>
 ```
 
 连续复评传 `--resume-result <上次成功回执>` 续接。
+
+### 4.3 本机 Pi RPC（提供 Opus 审美/品位视角及内部模型支持）
+
+负责提供 **Opus（审美/品位视角）及内部模型支持**；只读统一走 **JOJOHub 原生 Pi RPC**（底层 `pi --mode rpc` 硬锁只读 4 工具 `read,grep,find,ls`，无 ACP 包装层；经 `agent_ask` 等 MCP/CLI 入口传 `agent: "pi-ro"` 或角色 `pi`，长连接复用并按 `session_id` 续接复评）。具体模型 ID、必配思考档、Swarm 快慢分流、信任边界提示词与派发技巧统一以[外部 Agent 共用约定](../external-agents.md)为唯一维护位置，本文不重复抄表。
 
 ## 5. 独立用户会话：迁移与后续规划
 

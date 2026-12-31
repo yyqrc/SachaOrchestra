@@ -23,7 +23,7 @@ Sacha Orchestra 聚焦三件核心事，不再维护项目 `AGENTS.md` 受管块
 | [入口技能](plugins/sacha-orchestra/skills/using-sacha/SKILL.md) | 入口判断、最小加载、意图转折和恢复定位 | 各角色动作细节、技能注册表 |
 | [Explore](plugins/sacha-orchestra/skills/explore/SKILL.md)、[Planner](plugins/sacha-orchestra/skills/planner/SKILL.md)、[Executor](plugins/sacha-orchestra/skills/executor/SKILL.md)、[Reviewer](plugins/sacha-orchestra/skills/reviewer/SKILL.md) | 探索与决定留存、Spec 产出、实施验证与返修、零继承独立评审 | 未授权的其他职责、宿主调用细节 |
 | [Manager](plugins/sacha-orchestra/internal/manager/WORKFLOW.md)、[Document-Project](plugins/sacha-orchestra/internal/document-project/WORKFLOW.md) | 多单元依赖调度、五项精简派发单、四段交接与迁移；按需标记 Spec 完成与套模板写技术文档 | 独立评审结论、阶段门状态机 |
-| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md)与[Antigravity 触发规则](plugins/sacha-orchestra/rules/AGENTS.md) | 各宿主的交互、原生子代理/Swarm/`run_workflow`、选型、独立会话迁移与证据核对；Antigravity 只读默认走 JOJOHub 原生 Pi RPC（`pi-ro`）、可写/长聊走 Paseo（`pi`），Codex 恢复后可选；Codex 宿主默认走 Gemini | 启动条件、角色职责、Pi 选模表副本 |
+| [Codex 适配器](plugins/sacha-orchestra/adapters/codex/runtime-adapter.md) / [Antigravity 适配器](plugins/sacha-orchestra/adapters/antigravity/runtime-adapter.md)与[Antigravity 触发规则](plugins/sacha-orchestra/rules/AGENTS.md) | 各宿主的交互、原生子代理/Swarm/`run_workflow`、选型、独立会话迁移与证据核对；Antigravity 外部探索/评审与点名外部委派默认优先本机 Codex（JOJOHub 桌面 AppServer / Paseo `codex`），Pi（`pi-ro` / Paseo `pi`）提供 Opus（审美/品位视角）及内部模型支持；Codex 宿主默认走 Gemini | 启动条件、角色职责、Pi 选模表副本 |
 | [外部 Agent 共用约定](plugins/sacha-orchestra/adapters/external-agents.md) | 双宿主共用的调用、续接、外派信任边界、Pi 选模与思考档唯一维护表、失败恢复 | 各宿主的原生工具映射 |
 
 发布目录内只保留开放标准 `plugin.json` 和 Codex `.codex-plugin/plugin.json` 两份部署清单。
@@ -39,7 +39,7 @@ flowchart LR
 
     subgraph L1["常驻隐式入口 (2 个)"]
         ROUTER["using-sacha 智能路由"]
-        CALL["call-agent 快捷调用 Pi / 可选 Codex / Gemini"]
+        CALL["call-agent 快捷调用 Codex / Pi / Gemini"]
     end
 
     subgraph L2["工程工作流与配置 (5 个显式技能 + 2 个内部流程)"]

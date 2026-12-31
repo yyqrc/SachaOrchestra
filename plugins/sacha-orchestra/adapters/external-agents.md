@@ -1,6 +1,6 @@
 # 外部 Agent 共用调用说明
 
-Codex 和 Antigravity 主任务按本文调用本机外部 Agent：**只读探索、独立评审与快评走本机 JOJOHub**（原生 Pi RPC 硬锁只读 `pi-ro` + 恢复后可选桌面 AppServer），**需要改代码、交接任务、开 worktree 或持续长聊的外部 Agent 委派走 Paseo**（`create_agent` + 已配 Pi profile `pi`）；无头 `codex_exec.py`、Codex 侧 `agy_acp.py` 与本地零继承只读子代理作备用。
+Codex 和 Antigravity 主任务按本文调用本机外部 Agent：**外部探索、独立评审与点名外部委派默认优先本机 Codex（GPT，统一复用共享桌面 AppServer 底座：Antigravity 经 JOJOHub、Paseo 经桥接共连，离线或需强制只读沙箱才退无头 `codex_exec.py`）**，**本机 Pi（JOJOHub 原生 Pi RPC 硬锁只读 `pi-ro` / Paseo `pi`）负责提供 Opus（审美/品位视角）及内部模型支持**；需要开 worktree、交接任务或持续长聊的外部 Agent 委派走 **Paseo**（`create_agent` + 已配 `codex` / `pi` profile）；Codex 侧 `agy_acp.py` 与本地零继承只读子代理作备用。
 
 ## 选路共用原则
 
@@ -11,7 +11,7 @@ Codex 和 Antigravity 主任务按本文调用本机外部 Agent：**只读探�
 以下经验只供主任务选路，不把模型评价或预期缺陷写入首轮请求：
 
 - **Gemini / Opus**：偏向发散、设计精简、交互方向与需求覆盖；**GPT**：偏向状态变化、并发边界、入口与测试实证。
-- **默认优先级**：当前本机 Codex（GPT）暂停使用，Antigravity 主任务做只读探索与评审默认经 **JOJOHub 原生 Pi RPC 调 `pi-ro`**（Codex 主任务优先 Gemini），要改代码、跑测试、交接任务或持续长聊则走 **Paseo**（`create_agent`，先 `list_profiles` 选已配 Pi profile `pi`）；双路异构评审须保持两路来自不同模型（例如 `ttsw-gpt-6.3-astra-272k` 配 `claude-opus-5.6` 或 `deepseek-v4.1-flash`，若本机 Codex 恢复也可与其互补），两路各自独立首轮核查。
+- **默认优先级**：Antigravity 主任务做外部探索、独立评审与点名外部委派默认优先本机 **Codex（GPT）**（统一复用共享桌面 AppServer 底座，即时单次经 JOJOHub，需要开 worktree、交接或持续长聊走 Paseo `create_agent` + `codex` profile，离线或需强制只读沙箱才退无头 `codex_exec.py`），Codex 主任务优先 Gemini；**Pi（JOJOHub 原生 Pi RPC `pi-ro` / Paseo `pi`）** 负责提供 **Opus（审美/品位视角）及内部模型支持**。双路异构评审须保持两路来自不同模型（默认本机 **Codex（GPT）** 配 Pi 的 **Opus** 或内部模型，具体模型 ID 见第 3 节），两路各自独立首轮核查。
 
 ## 1. 调用和续接
 
@@ -34,12 +34,12 @@ Codex 和 Antigravity 主任务按本文调用本机外部 Agent：**只读探�
 
 ## 2. 失败和恢复
 
-- 主力通道不可用时：单路未限异构可回退当前宿主的本地零继承只读 Reviewer（Codex 恢复后也可退无头 `codex_exec.py`），否则报告缺口并提示启动 JOJOHub 或重新登录。双路异构评审缺一路时先恢复该路，不用另一路复评顶替。
+- 主力通道不可用时：Codex 桌面通道不可用退无头 `codex_exec.py`；单路未限异构可回退 Pi（`pi-ro`）或当前宿主的本地零继承只读 Reviewer，否则报告缺口并提示启动 JOJOHub 或重新登录。双路异构评审缺一路时先恢复该路，不用另一路复评顶替。
 - 遇超时或断线先看已输出内容与心跳，能续接则续接；鉴权失效直接提示重新登录，不原地重试。
 
-## 3. Pi（只读 `pi-ro` 经 JOJOHub 原生 Pi RPC 调用）
+## 3. Pi（提供 Opus 审美/品位视角及内部模型支持）
 
-只读 Pi（`pi-ro`）经 **JOJOHub 原生 Pi RPC**（底层为 `pi --mode rpc`，无 ACP 包装层）调用：通过 JOJOHub `agent_ask` 等 MCP/CLI 入口传入 `agent: "pi-ro"`（或角色 `pi`），复用长连接并按 `session_id` 续接，角色提示词或只读范围随调用传入，不在目标项目根目录留临时角色文件；`pi-ro` 已硬锁只读 4 工具（`read,grep,find,ls`），裁剪写与执行能力。需要改代码、跑测试、交接或持续长聊的 Pi 委派改走 **Paseo** 的已配 Pi profile（`pi`）。
+Pi 负责提供 **Opus（审美/品位视角）及内部模型支持**。只读 Pi（`pi-ro`）经 **JOJOHub 原生 Pi RPC**（底层为 `pi --mode rpc`，无 ACP 包装层）调用：通过 JOJOHub `agent_ask` 等 MCP/CLI 入口传入 `agent: "pi-ro"`（或角色 `pi`），复用长连接并按 `session_id` 续接，角色提示词或只读范围随调用传入，不在目标项目根目录留临时角色文件；`pi-ro` 已硬锁只读 4 工具（`read,grep,find,ls`），裁剪写与执行能力。需要改代码、跑测试、交接或持续长聊的 Pi 委派改走 **Paseo** 的已配 Pi profile（`pi`）。
 
 ### Pi 模型默认与备选分档
 
@@ -47,10 +47,10 @@ Codex 和 Antigravity 主任务按本文调用本机外部 Agent：**只读探�
 
 | 档位 | 模型 ID（`pi-ro`，Paseo `pi` profile 同款参考） | 必配思考档 | 适用复杂度与场景 |
 | --- | --- | --- | --- |
-| **默认主力（常规深度/终审）** | `tencent-intranet/ttsw-gpt-6.3-astra-272k`（超长上下文备选 `tencent-intranet/gpt-6.3-astra-1m`） | `medium`（深水区按需 `high`） | 常规外部探索、重要 Grill、正式 Spec 评审、Swarm 完成后最终整仓把关与单路评审 |
-| **深度异构备选（Claude 视角）** | `tencent-intranet/claude-opus-5.6` | `medium`（深水区按需 `high`） | 双路异构互补评审、复杂设计/方案深审（内网通道排队偏慢，不用于 Swarm 中途快审） |
-| **常规/快速辅助与编码参考** | `tencent-intranet/gpt-6.2-sol` | `medium` | 常规编码参考、快速外部辅助与中等复杂度代码排查 |
-| **规则/文档/脚本务实瘦身复核与轻量探索** | `tencent-intranet/deepseek-v4.1-flash` | **`low`**（禁留默认 `high`） | Swarm 过程内切片/波次快审、本地规则/文档/Lint 脚本评审、怀疑过度防御时的瘦身/务实复核、轻量探索与精确行号追踪 |
+| **核心：Opus（审美/品位与异构深审）** | `tencent-intranet/claude-opus-5.6` | `medium`（深水区按需 `high`） | 审美与品位把关、复杂设计/方案深审、与 Codex 互补的双路异构评审（内网通道排队偏慢，不用于 Swarm 中途快审） |
+| **内部模型：常规深度/终审备选** | `tencent-intranet/ttsw-gpt-6.3-astra-272k`（超长上下文备选 `tencent-intranet/gpt-6.3-astra-1m`） | `medium`（深水区按需 `high`） | 需走内部模型时的常规外部探索、重要 Grill、正式 Spec 评审与整仓把关 |
+| **内部模型：常规/快速辅助与编码参考** | `tencent-intranet/gpt-6.2-sol` | `medium` | 内部模型编码参考、快速外部辅助与中等复杂度代码排查 |
+| **内部模型：务实瘦身复核与轻量探索** | `tencent-intranet/deepseek-v4.1-flash` | **`low`**（禁留默认 `high`） | Swarm 过程内切片/波次快审、本地规则/文档/Lint 脚本评审、怀疑过度防御时的瘦身/务实复核、轻量探索与精确行号追踪 |
 
 **Pi 派发提示**：
 - 派发审查时小 diff 直接内联，超过 2000 行 / 200KB 的超大文件明确给出起止行号（或提示按行号范围读取），减少分段翻页轮次。
